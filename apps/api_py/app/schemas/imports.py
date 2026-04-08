@@ -11,7 +11,7 @@ class ImportPairOut(BaseModel):
 
 
 class ImportPreviewRequest(BaseModel):
-    content: str
+    content: str = Field(..., max_length=1_048_576)
 
 
 class ImportPreviewOut(BaseModel):
@@ -24,7 +24,7 @@ class ImportPreviewOut(BaseModel):
 class ImportCommitRequest(BaseModel):
     projectId: str
     environment: EnvironmentEnum
-    content: str
+    content: str = Field(..., max_length=1_048_576)
     provider: str = "Imported"
     type: str = "key"
     conflictStrategy: Literal["skip", "overwrite"] = "skip"

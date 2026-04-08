@@ -11,6 +11,7 @@ from app.db.repositories.domain_repo import (
     export_secrets,
     export_secrets_all_envs,
     has_environment_export_access,
+    has_project_access,
 )
 
 
@@ -40,6 +41,9 @@ def export_project(
             detail="Viewer cannot export by default",
         )
 
+    if not has_project_access(db, str(user.id), project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+
     if not has_environment_export_access(db, str(user.id), project_id, env):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
 
@@ -65,12 +69,24 @@ def export_project(
         payload = "\n".join(
             f"{item['key_name']}={item['value_plain']}" for item in rows
         )
-        return Response(content=payload, media_type="text/plain")
+        return Response(
+            content=payload,
+            media_type="text/plain",
+            headers={
+                "Content-Disposition": 'attachment; filename="secrets.env"',
+                "Cache-Control": "no-store, no-cache, must-revalidate",
+            },
+        )
 
     if format == "json":
         payload = {item["key_name"]: item["value_plain"] for item in rows}
         return Response(
-            content=json.dumps(payload, indent=2), media_type="application/json"
+            content=json.dumps(payload, indent=2),
+            media_type="application/json",
+            headers={
+                "Content-Disposition": 'attachment; filename="secrets.json"',
+                "Cache-Control": "no-store, no-cache, must-revalidate",
+            },
         )
 
     raise HTTPException(
@@ -101,6 +117,9 @@ def export_project_all_envs(
             detail="Viewer cannot export by default",
         )
 
+    if not has_project_access(db, str(user.id), project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+
     env_data = export_secrets_all_envs(db, str(user.id), project_id, tag=tag)
 
     total_count = sum(len(rows) for rows in env_data.values())
@@ -130,14 +149,26 @@ def export_project_all_envs(
                 section_lines.append(f"{item['key_name']}={item['value_plain']}")
             sections.append("\n".join(section_lines))
         payload = "\n\n".join(sections)
-        return Response(content=payload, media_type="text/plain")
+        return Response(
+            content=payload,
+            media_type="text/plain",
+            headers={
+                "Content-Disposition": 'attachment; filename="secrets.env"',
+                "Cache-Control": "no-store, no-cache, must-revalidate",
+            },
+        )
 
     if format == "json":
         payload = {}
         for env_name, rows in env_data.items():
             payload[env_name] = {item["key_name"]: item["value_plain"] for item in rows}
         return Response(
-            content=json.dumps(payload, indent=2), media_type="application/json"
+            content=json.dumps(payload, indent=2),
+            media_type="application/json",
+            headers={
+                "Content-Disposition": 'attachment; filename="secrets.json"',
+                "Cache-Control": "no-store, no-cache, must-revalidate",
+            },
         )
 
     raise HTTPException(

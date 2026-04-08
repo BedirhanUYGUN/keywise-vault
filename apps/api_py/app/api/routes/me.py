@@ -7,9 +7,11 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db_session, user_profile_response
 from app.core.config import get_settings
 from app.core.security import get_password_hash, hash_token, verify_password
+from app.db.repositories.domain_repo import add_audit_event
 from app.db.repositories.users_repo import (
     get_active_session_by_id,
     list_active_sessions_for_user,
+    revoke_all_refresh_tokens_for_user,
     revoke_other_refresh_tokens,
     revoke_refresh_token,
 )
@@ -110,6 +112,23 @@ def change_password(
     user.password_hash = get_password_hash(payload.newPassword)
     db.add(user)
     db.commit()
+
+    # Invalidate all existing sessions after password change
+    revoke_all_refresh_tokens_for_user(db, str(user.id))
+    db.commit()
+
+    # Audit log the password change
+    add_audit_event(
+        db,
+        actor_user_id=str(user.id),
+        project_slug=None,
+        action="password_changed",
+        target_type="user",
+        target_id=str(user.id),
+        metadata={"method": "self_service"},
+    )
+    db.commit()
+
     return {"ok": True}
 
 
@@ -148,7 +167,6 @@ def revoke_my_sessions(
     else:
         # No refresh token in request context; fall back to revoking all sessions
         # since we cannot identify the current session to preserve it.
-        from app.db.repositories.users_repo import revoke_all_refresh_tokens_for_user
         revoked_count = revoke_all_refresh_tokens_for_user(db, str(user.id))
     db.commit()
     return {"revokedCount": revoked_count}

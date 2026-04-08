@@ -46,10 +46,13 @@ def create_refresh_token(user_id: str, role: str, email: str) -> str:
     )
 
 
-def create_password_reset_token(user_id: str, email: str) -> str:
+def create_password_reset_token(user_id: str, email: str, password_hash: str = "") -> str:
     settings = get_settings()
+    payload = {"sub": user_id, "email": email, "type": "password_reset"}
+    if password_hash:
+        payload["phash"] = sha256(password_hash.encode()).hexdigest()[:16]
     return _create_token(
-        payload={"sub": user_id, "email": email, "type": "password_reset"},
+        payload=payload,
         expires_delta=timedelta(minutes=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES),
     )
 

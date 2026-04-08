@@ -7,6 +7,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from app.core.config import get_settings
 
 
+# Cached singleton — key rotation requires process restart.
 @lru_cache(maxsize=1)
 def _get_aesgcm() -> AESGCM:
     settings = get_settings()

@@ -85,9 +85,12 @@ def patch_secret(
     user=Depends(require_roles(["admin", "member"])),
     db: Session = Depends(get_db_session),
 ):
-    updated = update_secret(
-        db, str(user.id), secret_id, payload.model_dump(exclude_unset=True)
-    )
+    try:
+        updated = update_secret(
+            db, str(user.id), secret_id, payload.model_dump(exclude_unset=True)
+        )
+    except PermissionError:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
     if not updated:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Secret not found"
@@ -111,7 +114,10 @@ def remove_secret(
     user=Depends(require_roles(["admin"])),
     db: Session = Depends(get_db_session),
 ):
-    deleted = delete_secret(db, str(user.id), secret_id)
+    try:
+        deleted = delete_secret(db, str(user.id), secret_id)
+    except PermissionError:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
     if not deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Secret not found"
@@ -188,6 +194,8 @@ def restore_version(
 ):
     try:
         restored = restore_secret_version(db, str(user.id), secret_id, version)
+    except PermissionError:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 

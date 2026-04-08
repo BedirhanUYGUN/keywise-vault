@@ -119,10 +119,12 @@ def has_environment_read_access(
     except ValueError:
         return False
 
+    # Non-prod: project membership implies env access.
+    # has_project_access checks ProjectMember JOIN Project, so non-existent projects return False.
     if env_enum != EnvironmentEnum.prod:
         return has_project_access(db, user_id, project_slug)
 
-    # Prod: single joined query instead of 3-4 separate queries
+    # Prod: single joined query — returns False if project/env/access row missing
     result = db.scalar(
         select(EnvironmentAccess.can_read)
         .join(Environment, Environment.id == EnvironmentAccess.environment_id)
@@ -360,12 +362,13 @@ def list_secrets(
     if secret_type:
         query = query.where(Secret.type == secret_type)
     if q:
-        like = f"%{q.lower()}%"
+        escaped_q = q.lower().replace("%", "\\%").replace("_", "\\_")
+        like = f"%{escaped_q}%"
         query = query.where(
             or_(
-                func.lower(Secret.name).like(like),
-                func.lower(Secret.provider).like(like),
-                func.lower(Secret.key_name).like(like),
+                func.lower(Secret.name).like(like, escape="\\"),
+                func.lower(Secret.provider).like(like, escape="\\"),
+                func.lower(Secret.key_name).like(like, escape="\\"),
             )
         )
 
@@ -612,6 +615,11 @@ def create_secret(db: Session, user_id: str, project_slug: str, payload: Dict) -
     if not has_environment_read_access(db, user_id, project_slug, payload["environment"]):
         raise PermissionError("Forbidden")
 
+    project_role = get_project_member_role(db, user_id, project_slug)
+    if project_role not in (RoleEnum.admin, RoleEnum.member):
+        raise PermissionError("Forbidden")
+
+    now = datetime.now(timezone.utc)
     secret = Secret(
         project_id=project_id,
         environment_id=env_id,
@@ -623,6 +631,7 @@ def create_secret(db: Session, user_id: str, project_slug: str, payload: Dict) -
         key_version=1,
         created_by=_to_uuid(user_id),
         updated_by=_to_uuid(user_id),
+        updated_at=now,
     )
     db.add(secret)
     db.flush()
@@ -655,6 +664,11 @@ def update_secret(
     secret = get_secret_for_user(db, user_id, secret_id)
     if not secret:
         return None
+
+    slug = resolve_project_slug(db, secret.project_id)
+    project_role = get_project_member_role(db, user_id, slug)
+    if project_role not in (RoleEnum.admin, RoleEnum.member):
+        raise PermissionError("Forbidden")
 
     if payload.get("name") is not None:
         secret.name = payload["name"]
@@ -714,6 +728,9 @@ def delete_secret(db: Session, user_id: str, secret_id: str) -> Optional[Dict]:
     if not secret:
         return None
     project_slug = resolve_project_slug(db, secret.project_id)
+    project_role = get_project_member_role(db, user_id, project_slug)
+    if project_role != RoleEnum.admin:
+        raise PermissionError("Forbidden")
     secret_name = secret.name
     secret_identifier = str(secret.id)
     db.delete(secret)

@@ -238,7 +238,7 @@ def request_password_reset(db: Session, *, email: str) -> None:
     if not user or not user.is_active:
         return
 
-    token = create_password_reset_token(str(user.id), user.email)
+    token = create_password_reset_token(str(user.id), user.email, user.password_hash)
     send_password_reset_email(user.email, token)
 
 
@@ -265,6 +265,16 @@ def reset_password_with_token(db: Session, *, token: str, new_password: str) -> 
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Gecersiz veya suresi dolmus sifirlama baglantisi.",
         )
+
+    expected_phash = payload.get("phash")
+    if expected_phash:
+        from hashlib import sha256 as _sha256
+        actual_phash = _sha256(user.password_hash.encode()).hexdigest()[:16]
+        if expected_phash != actual_phash:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Gecersiz veya suresi dolmus sifirlama baglantisi.",
+            )
 
     user.password_hash = get_password_hash(new_password)
     db.add(user)
