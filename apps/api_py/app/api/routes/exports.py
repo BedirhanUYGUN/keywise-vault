@@ -59,6 +59,7 @@ def export_project(
             "reason": normalized_reason,
         },
     )
+    db.commit()
 
     if format == "env":
         payload = "\n".join(
@@ -119,6 +120,7 @@ def export_project_all_envs(
             "reason": normalized_reason,
         },
     )
+    db.commit()
 
     if format == "env":
         sections = []

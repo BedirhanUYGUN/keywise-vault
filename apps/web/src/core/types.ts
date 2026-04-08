@@ -134,7 +134,9 @@ export type AuditAction =
   | "invite_rotated"
   | "invite_revoked"
   | "member_joined"
-  | "service_exported";
+  | "service_exported"
+  | "import_preview"
+  | "import_commit";
 
 export type AuditEvent = {
   id: string;

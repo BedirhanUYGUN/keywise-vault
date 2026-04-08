@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAuth } from "@core/auth/AuthContext";
 import { Check, Copy, ExternalLink, Key, Plus, RefreshCw, UserMinus, Users, X } from "lucide-react";
 import {
   addProjectMember,
@@ -32,10 +33,11 @@ const roleLabels: Record<Role, string> = {
 const roleOptions: Role[] = ["admin", "member", "viewer"];
 
 export function OrganizationPage() {
+  const { user } = useAuth();
   const { showToast, confirm } = useAppUi();
 
   const [organizations, setOrganizations] = useState<OrganizationSummary[]>([]);
-  const [selectedProjectSlug, setSelectedProjectSlug] = useState<string>("");
+  const [selectedProjectId, setSelectedProjectId] = useState<string>("");
 
   const [invites, setInvites] = useState<Invite[]>([]);
   const [managedProject, setManagedProject] = useState<ProjectDetail | null>(null);
@@ -53,8 +55,8 @@ export function OrganizationPage() {
   const [errorMessage, setErrorMessage] = useState("");
 
   const selectedOrg = useMemo(
-    () => organizations.find((org) => org.projectId === selectedProjectSlug) ?? null,
-    [organizations, selectedProjectSlug],
+    () => organizations.find((org) => org.projectId === selectedProjectId) ?? null,
+    [organizations, selectedProjectId],
   );
 
   const availableUsers = useMemo(() => {
@@ -76,9 +78,9 @@ export function OrganizationPage() {
       const items = await fetchManagedOrganizations();
       setOrganizations(items);
       if (items.length > 0) {
-        setSelectedProjectSlug((prev) => prev || items[0].projectId);
+        setSelectedProjectId((prev) => prev || items[0].projectId);
       } else {
-        setSelectedProjectSlug("");
+        setSelectedProjectId("");
       }
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
@@ -86,8 +88,8 @@ export function OrganizationPage() {
     }
   }, []);
 
-  const loadSelectedOrganizationContext = useCallback(async (projectSlug: string) => {
-    if (!projectSlug) {
+  const loadSelectedOrganizationContext = useCallback(async (projectId: string) => {
+    if (!projectId) {
       setInvites([]);
       setManagedProject(null);
       setAllUsers([]);
@@ -97,14 +99,18 @@ export function OrganizationPage() {
     setLoading(true);
     setErrorMessage("");
     try {
-      const [inviteRows, details, users] = await Promise.all([
-        fetchOrganizationInvites(projectSlug),
+      const [inviteRows, details] = await Promise.all([
+        fetchOrganizationInvites(projectId),
         fetchProjectDetails(),
-        fetchUsers(),
       ]);
       setInvites(inviteRows);
-      setAllUsers(users);
-      setManagedProject(details.find((p) => p.slug === projectSlug) ?? null);
+      setManagedProject(details.find((p) => p.id === projectId) ?? null);
+      if (user?.role === "admin") {
+        const usersData = await fetchUsers();
+        setAllUsers(usersData);
+      } else {
+        setAllUsers([]);
+      }
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
       setInvites([]);
@@ -113,15 +119,15 @@ export function OrganizationPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     void loadOrganizations();
   }, [loadOrganizations]);
 
   useEffect(() => {
-    void loadSelectedOrganizationContext(selectedProjectSlug);
-  }, [loadSelectedOrganizationContext, selectedProjectSlug]);
+    void loadSelectedOrganizationContext(selectedProjectId);
+  }, [loadSelectedOrganizationContext, selectedProjectId]);
 
   useEffect(() => {
     if (!managedProject) {
@@ -135,37 +141,37 @@ export function OrganizationPage() {
 
   const refreshAll = async () => {
     await loadOrganizations();
-    await loadSelectedOrganizationContext(selectedProjectSlug);
+    await loadSelectedOrganizationContext(selectedProjectId);
   };
 
   const handleCreateInvite = async () => {
-    if (!selectedProjectSlug) return;
+    if (!selectedProjectId) return;
     setErrorMessage("");
     try {
-      const created = await createOrganizationInvite({ projectId: selectedProjectSlug, expiresInHours, maxUses });
+      const created = await createOrganizationInvite({ projectId: selectedProjectId, expiresInHours, maxUses });
       setLatestCode(created.code);
       showToast("Yeni davet anahtarı oluşturuldu", "success");
-      await loadSelectedOrganizationContext(selectedProjectSlug);
+      await loadSelectedOrganizationContext(selectedProjectId);
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
     }
   };
 
   const handleRotateInvite = async () => {
-    if (!selectedProjectSlug) return;
+    if (!selectedProjectId) return;
     setErrorMessage("");
     try {
-      const created = await rotateOrganizationInvite({ projectId: selectedProjectSlug, expiresInHours, maxUses });
+      const created = await rotateOrganizationInvite({ projectId: selectedProjectId, expiresInHours, maxUses });
       setLatestCode(created.code);
       showToast("Aktif davet anahtarı yenilendi", "success");
-      await loadSelectedOrganizationContext(selectedProjectSlug);
+      await loadSelectedOrganizationContext(selectedProjectId);
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
     }
   };
 
   const handleRevokeInvite = async (inviteId: string) => {
-    if (!selectedProjectSlug) return;
+    if (!selectedProjectId) return;
     const approved = await confirm({
       title: "Daveti İptal Et",
       message: "Bu davet anahtarı pasif edilsin mi?",
@@ -177,9 +183,9 @@ export function OrganizationPage() {
 
     setErrorMessage("");
     try {
-      await revokeOrganizationInvite({ projectId: selectedProjectSlug, inviteId });
+      await revokeOrganizationInvite({ projectId: selectedProjectId, inviteId });
       showToast("Davet anahtarı pasif edildi", "success");
-      await loadSelectedOrganizationContext(selectedProjectSlug);
+      await loadSelectedOrganizationContext(selectedProjectId);
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
     }
@@ -276,9 +282,9 @@ export function OrganizationPage() {
               type="button"
               className={cn(
                 "w-full text-left px-4 py-3 border-b border-[var(--border)] hover:bg-[var(--accent)] transition-colors",
-                org.projectId === selectedProjectSlug && "bg-[var(--accent)] border-l-2 border-l-[var(--primary)]",
+                org.projectId === selectedProjectId && "bg-[var(--accent)] border-l-2 border-l-[var(--primary)]",
               )}
-              onClick={() => setSelectedProjectSlug(org.projectId)}
+              onClick={() => setSelectedProjectId(org.projectId)}
             >
               <div className="font-medium text-sm text-[var(--foreground)] truncate">{org.projectName}</div>
               <div className="text-xs text-[var(--muted-foreground)] mt-0.5">

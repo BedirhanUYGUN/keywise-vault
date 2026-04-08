@@ -41,6 +41,7 @@ def track_copy(
         target_id=payload.secretId,
         metadata={"secretName": payload.secretId, "projectId": project_id},
     )
+    db.commit()
     return {"ok": True}
 
 

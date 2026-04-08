@@ -840,7 +840,7 @@ def add_audit_event(
         meta=metadata or {},
     )
     db.add(event)
-    db.commit()
+    db.flush()
 
 
 def list_audit_events(

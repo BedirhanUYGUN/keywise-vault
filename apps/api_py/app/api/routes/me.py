@@ -1,0 +1,172 @@
+import re
+from typing import List
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user, get_db_session, user_profile_response
+from app.core.config import get_settings
+from app.core.security import get_password_hash, hash_token, verify_password
+from app.db.repositories.users_repo import (
+    get_active_session_by_id,
+    list_active_sessions_for_user,
+    revoke_other_refresh_tokens,
+    revoke_refresh_token,
+)
+from app.schemas.auth import (
+    PasswordChangeRequest,
+    PreferencesUpdateRequest,
+    ProfileUpdateRequest,
+    SessionOut,
+)
+
+
+router = APIRouter(prefix="/me", tags=["me"])
+
+
+@router.get("")
+def me(user=Depends(get_current_user), db: Session = Depends(get_db_session)):
+    return user_profile_response(user, db)
+
+
+@router.patch("/preferences")
+def update_preferences(
+    payload: PreferencesUpdateRequest,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    current = dict(user.preferences or {})
+    if payload.maskValues is not None:
+        current["maskValues"] = payload.maskValues
+    if payload.clipboardSeconds is not None:
+        bounded = max(5, min(300, payload.clipboardSeconds))
+        current["clipboardSeconds"] = bounded
+    user.preferences = current
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user_profile_response(user, db)
+
+
+@router.patch("/profile")
+def update_profile(
+    payload: ProfileUpdateRequest,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    display_name = payload.displayName.strip()
+    if not display_name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="displayName is required",
+        )
+
+    user.display_name = display_name
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user_profile_response(user, db)
+
+
+@router.patch("/password")
+def change_password(
+    payload: PasswordChangeRequest,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    pw = payload.newPassword
+    if len(pw) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must be at least 8 characters",
+        )
+    if not re.search(r"[a-z]", pw):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must include at least one lowercase character",
+        )
+    if not re.search(r"[A-Z]", pw):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must include at least one uppercase character",
+        )
+    if not re.search(r"\d", pw):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must include at least one digit",
+        )
+    if not re.search(r"[^A-Za-z0-9]", pw):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must include at least one special character",
+        )
+
+    if not verify_password(payload.currentPassword, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+
+    user.password_hash = get_password_hash(payload.newPassword)
+    db.add(user)
+    db.commit()
+    return {"ok": True}
+
+
+def _session_to_out(session_row) -> SessionOut:
+    return SessionOut(
+        id=str(session_row.id),
+        sessionLabel=session_row.session_label or "Unknown device",
+        userAgent=session_row.user_agent,
+        ipAddress=session_row.ip_address,
+        createdAt=session_row.created_at,
+        lastUsedAt=session_row.last_used_at,
+        expiresAt=session_row.expires_at,
+    )
+
+
+@router.get("/sessions", response_model=List[SessionOut])
+def list_my_sessions(
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    rows = list_active_sessions_for_user(db, str(user.id))
+    return [_session_to_out(item) for item in rows]
+
+
+@router.delete("/sessions")
+def revoke_my_sessions(
+    request: Request,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    settings = get_settings()
+    refresh_token = request.cookies.get(settings.REFRESH_TOKEN_COOKIE_NAME)
+    if refresh_token:
+        current_token_hash = hash_token(refresh_token)
+        revoked_count = revoke_other_refresh_tokens(db, str(user.id), current_token_hash)
+    else:
+        # No refresh token in request context; fall back to revoking all sessions
+        # since we cannot identify the current session to preserve it.
+        from app.db.repositories.users_repo import revoke_all_refresh_tokens_for_user
+        revoked_count = revoke_all_refresh_tokens_for_user(db, str(user.id))
+    db.commit()
+    return {"revokedCount": revoked_count}
+
+
+@router.delete("/sessions/{session_id}")
+def revoke_my_session(
+    session_id: str,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    token_row = get_active_session_by_id(db, str(user.id), session_id)
+    if not token_row:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Session not found",
+        )
+
+    revoke_refresh_token(db, token_row)
+    db.commit()
+    return {"ok": True}

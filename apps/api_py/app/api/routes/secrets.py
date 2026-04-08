@@ -74,6 +74,7 @@ def create_project_secret(
         target_id=created["id"],
         metadata={"secretName": created["name"]},
     )
+    db.commit()
     return created
 
 
@@ -100,6 +101,7 @@ def patch_secret(
         target_id=updated["id"],
         metadata={"secretName": updated["name"]},
     )
+    db.commit()
     return updated
 
 
@@ -123,6 +125,7 @@ def remove_secret(
         target_id=deleted["id"],
         metadata={"secretName": deleted["name"], "event": "deleted"},
     )
+    db.commit()
 
 
 @router.get("/secrets/{secret_id}/reveal", response_model=SecretRevealOut)
@@ -158,6 +161,7 @@ def reveal_secret(
         target_id=secret_id,
         metadata={"secretName": value["keyName"], "reason": normalized_reason},
     )
+    db.commit()
     return value
 
 
@@ -201,4 +205,5 @@ def restore_version(
         target_id=restored["id"],
         metadata={"secretName": restored["name"], "restoredVersion": version},
     )
+    db.commit()
     return restored

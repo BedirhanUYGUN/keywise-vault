@@ -51,18 +51,19 @@ describe("SearchPage", () => {
       </MemoryRouter>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByText("Stripe Key")).toBeInTheDocument();
-    });
-
-    const input = screen.getByPlaceholderText(/anahtar ile ara/i);
-    await user.clear(input);
+    // Component only triggers search when there is a non-empty query or active filter.
+    // Type a query first to trigger the search.
+    const input = screen.getByPlaceholderText(/Ad, sağlayıcı veya anahtar ile ara/i);
     await user.type(input, "stripe");
 
     await waitFor(() => {
       expect(mockSearchSecrets).toHaveBeenLastCalledWith(
         expect.objectContaining({ query: "stripe" }),
       );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Stripe Key")).toBeInTheDocument();
     });
   });
 });

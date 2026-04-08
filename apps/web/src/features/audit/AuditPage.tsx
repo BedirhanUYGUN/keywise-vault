@@ -24,6 +24,8 @@ const actionOptions = [
   "invite_revoked",
   "member_joined",
   "service_exported",
+  "import_preview",
+  "import_commit",
 ] as const;
 
 const actionLabels: Record<string, string> = {
@@ -40,6 +42,8 @@ const actionLabels: Record<string, string> = {
   invite_revoked: "Davet İptali",
   member_joined: "Üye Katılımı",
   service_exported: "Servis Export",
+  import_preview: "İçeri Aktarım Önizleme",
+  import_commit: "İçeri Aktarım",
 };
 
 const actionBadgeVariant: Record<string, "default" | "success" | "warning" | "destructive" | "secondary" | "outline"> = {
@@ -55,6 +59,8 @@ const actionBadgeVariant: Record<string, "default" | "success" | "warning" | "de
   invite_revoked: "destructive",
   member_joined: "success",
   service_exported: "outline",
+  import_preview: "secondary",
+  import_commit: "success",
 };
 
 export function AuditPage() {
@@ -69,23 +75,26 @@ export function AuditPage() {
   const [errorMessage, setErrorMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    if (!user) return;
+    void fetchProjects()
+      .then(setProjects)
+      .catch((error: Error) => setErrorMessage(error.message || "Projeler yüklenemedi."));
+  }, [user]);
+
   const loadAudit = async () => {
     if (!user) return;
     setErrorMessage("");
     setLoading(true);
     try {
-      const [events, projectRows] = await Promise.all([
-        fetchAudit({
-          action: actionFilter === "all" ? undefined : actionFilter,
-          projectId: projectFilter === "all" ? undefined : projectFilter,
-          userEmail: userEmailFilter || undefined,
-          from: fromDate || undefined,
-          to: toDate || undefined,
-        }),
-        fetchProjects(),
-      ]);
+      const events = await fetchAudit({
+        action: actionFilter === "all" ? undefined : actionFilter,
+        projectId: projectFilter === "all" ? undefined : projectFilter,
+        userEmail: userEmailFilter || undefined,
+        from: fromDate || undefined,
+        to: toDate || undefined,
+      });
       setAuditEvents(events);
-      setProjects(projectRows);
     } catch (error) {
       if (error instanceof Error) {
         setErrorMessage(error.message || "Denetim verileri yüklenemedi.");

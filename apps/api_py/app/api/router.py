@@ -6,6 +6,7 @@ from app.api.routes import (
     dashboard,
     exports,
     imports,
+    me,
     organizations,
     project_manage,
     projects,
@@ -18,6 +19,7 @@ from app.api.routes import (
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
+api_router.include_router(me.router)
 api_router.include_router(users.router)
 api_router.include_router(project_manage.router)
 api_router.include_router(organizations.router)

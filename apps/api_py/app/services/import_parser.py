@@ -35,7 +35,7 @@ def parse_txt_import(content: str) -> ParsedImport:
 
         key, value = line.split("=", 1)
         key = key.strip()
-        value = value.strip()
+        value = value.strip().strip('"').strip("'")
         if not key:
             skipped += 1
             continue

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -154,10 +154,12 @@ function SecretFormFields({
   form,
   onChange,
   isEdit,
+  secretTypes,
 }: {
   form: SecretFormState;
   onChange: (updates: Partial<SecretFormState>) => void;
   isEdit?: boolean;
+  secretTypes: string[];
 }) {
   return (
     <div className="grid grid-cols-1 gap-4">
@@ -184,18 +186,16 @@ function SecretFormFields({
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="field-type">Tip</Label>
-        <Input
+        <Select
           id="field-type"
-          list="secret-type-options"
-          placeholder="Örn: key, token, url"
           value={form.type}
           onChange={(e) => onChange({ type: e.target.value })}
-        />
-        <datalist id="secret-type-options">
-          {defaultTypeOptions.map((t) => (
-            <option key={t} value={t} />
+        >
+          <option value="" disabled>Tip seçin</option>
+          {secretTypes.map((t) => (
+            <option key={t} value={t}>{t.toUpperCase()}</option>
           ))}
-        </datalist>
+        </Select>
       </div>
 
       <div className="border-t border-[var(--border)] pt-4 grid grid-cols-2 gap-4">
@@ -377,17 +377,19 @@ export function ProjectsPage() {
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
 
-  const updateQuery = (updates: Record<string, string | null>) => {
-    const next = new URLSearchParams(searchParams);
-    Object.entries(updates).forEach(([key, value]) => {
-      if (value === null || value === "") {
-        next.delete(key);
-      } else {
-        next.set(key, value);
-      }
+  const updateQuery = useCallback((updates: Record<string, string | null>) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      Object.entries(updates).forEach(([key, value]) => {
+        if (value === null || value === "") {
+          next.delete(key);
+        } else {
+          next.set(key, value);
+        }
+      });
+      return next;
     });
-    setSearchParams(next);
-  };
+  }, [setSearchParams]);
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -421,9 +423,9 @@ export function ProjectsPage() {
       setActiveEnv("dev");
       updateQuery({ env: "dev", secret: null });
     }
-  }, [activeEnv, canAccessProd]);
+  }, [activeEnv, canAccessProd, updateQuery]);
 
-  const reloadSecrets = async () => {
+  const reloadSecrets = useCallback(async () => {
     if (!user || !activeProject) return;
     setLoading(true);
     setErrorMessage("");
@@ -442,11 +444,11 @@ export function ProjectsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [user, activeProject, activeEnv, providerFilter, tagFilter, typeFilter]);
 
   useEffect(() => {
     void reloadSecrets();
-  }, [activeEnv, activeProject, providerFilter, tagFilter, typeFilter, user]);
+  }, [reloadSecrets]);
 
   useEffect(() => {
     if (!querySecret) return;
@@ -629,8 +631,10 @@ export function ProjectsPage() {
     }
   };
 
-  const removeSecret = async () => {
-    if (!user || !selectedSecret) return;
+  const removeSecret = async (target?: Secret) => {
+    if (!user) return;
+    const secretToDelete = target ?? selectedSecret;
+    if (!secretToDelete) return;
     const approved = await confirm({
       title: "Anahtarı Sil",
       message: "Bu anahtar silinsin mi? Bu işlem geri alınamaz.",
@@ -640,7 +644,7 @@ export function ProjectsPage() {
     });
     if (!approved) return;
     try {
-      await deleteProjectSecret({ secretId: selectedSecret.id });
+      await deleteProjectSecret({ secretId: secretToDelete.id });
       showToast("Anahtar silindi", "success");
       setShowSecretModal(false);
       setSelectedSecretId("");
@@ -826,6 +830,7 @@ export function ProjectsPage() {
             <SecretFormFields
               form={createForm}
               onChange={(updates) => setCreateForm((prev) => ({ ...prev, ...updates }))}
+              secretTypes={secretTypes}
             />
             <div className="mt-6 flex items-center gap-2">
               <Button onClick={() => void submitCreate()}>Oluştur</Button>
@@ -1045,8 +1050,7 @@ export function ProjectsPage() {
                           destructive
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleRowSelect(secret);
-                            void removeSecret();
+                            void removeSecret(secret);
                           }}
                         >
                           <Trash2 className="mr-2 h-3.5 w-3.5" />
@@ -1348,6 +1352,7 @@ export function ProjectsPage() {
                   form={editForm}
                   onChange={(updates) => setEditForm((prev) => ({ ...prev, ...updates }))}
                   isEdit
+                  secretTypes={secretTypes}
                 />
                 <div className="flex items-center gap-2 border-t border-[var(--border)] pt-4">
                   <Button onClick={() => void submitEdit()}>Kaydet</Button>

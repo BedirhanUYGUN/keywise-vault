@@ -10,7 +10,7 @@ type AuthContextValue = {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 };
 
@@ -68,8 +68,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setLoading(false);
         }
       },
-      logout: () => {
-        void logoutSession();
+      logout: async () => {
+        try {
+          await logoutSession();
+        } catch {
+          // ignore network errors on logout
+        }
         setUser(null);
       },
       refreshUser: async () => {

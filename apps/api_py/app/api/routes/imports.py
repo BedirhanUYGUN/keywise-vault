@@ -29,7 +29,7 @@ def _key_to_name(key: str) -> str:
 @router.post("/preview", response_model=ImportPreviewOut)
 def preview_import(
     payload: ImportPreviewRequest,
-    user=Depends(require_roles(["admin"])),
+    user=Depends(require_roles(["admin", "member"])),
     db: Session = Depends(get_db_session),
 ):
     parsed = parse_txt_import(payload.content)
@@ -45,6 +45,7 @@ def preview_import(
             "skipped": parsed.skipped,
         },
     )
+    db.commit()
 
     return {
         "heading": parsed.project_heading,
@@ -60,7 +61,7 @@ def preview_import(
 @router.post("/commit", response_model=ImportCommitOut)
 def commit_import(
     payload: ImportCommitRequest,
-    user=Depends(require_roles(["admin"])),
+    user=Depends(require_roles(["admin", "member"])),
     db: Session = Depends(get_db_session),
 ):
     if not has_environment_read_access(
@@ -126,6 +127,7 @@ def commit_import(
             "conflictStrategy": payload.conflictStrategy,
         },
     )
+    db.commit()
 
     return {
         "projectId": payload.projectId,

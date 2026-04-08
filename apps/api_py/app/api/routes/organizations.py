@@ -85,6 +85,7 @@ def create_invite(
             "expiresInHours": payload.expiresInHours,
         },
     )
+    db.commit()
     return result
 
 
@@ -129,6 +130,7 @@ def rotate_invite(
             "expiresInHours": payload.expiresInHours,
         },
     )
+    db.commit()
     return result
 
 
@@ -154,3 +156,4 @@ def revoke_invite(
         target_id=invite_id,
         metadata={"secretName": "Invite"},
     )
+    db.commit()

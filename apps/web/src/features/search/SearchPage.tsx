@@ -39,6 +39,12 @@ export function SearchPage() {
 
   useEffect(() => {
     if (!user) return;
+
+    if (!query.trim() && providerFilter === "all" && tagFilter === "all" && environmentFilter === "all" && typeFilter === "all") {
+      setResults([]);
+      return;
+    }
+
     setErrorMessage("");
     setLoading(true);
 

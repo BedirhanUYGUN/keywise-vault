@@ -49,6 +49,7 @@ type RequestOptions = {
   query?: Record<string, string | undefined>;
   body?: unknown;
   responseType?: "json" | "text";
+  _isRetry?: boolean;
 };
 
 export type ProjectSummary = Project & { keyCount: number; prodAccess: boolean };
@@ -198,7 +199,11 @@ function buildUrl(path: string, query?: Record<string, string | undefined>) {
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const isDesktop = isTauriRuntime();
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const headers: Record<string, string> = {};
+
+  if (options.body) {
+    headers["Content-Type"] = "application/json";
+  }
 
   if (isDesktop) {
     const accessToken = await getStoredAccessToken();
@@ -211,6 +216,15 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     body: options.body ? JSON.stringify(options.body) : undefined,
     ...(isDesktop ? {} : { credentials: "include" as RequestCredentials }),
   });
+
+  if (response.status === 401 && !options._isRetry) {
+    try {
+      await refreshSession();
+      return request<T>(path, { ...options, _isRetry: true });
+    } catch {
+      // refresh failed — fall through to throw the original 401 error below
+    }
+  }
 
   if (!response.ok) {
     const contentType = response.headers.get("content-type") ?? "";

@@ -118,7 +118,7 @@ def login_with_password(
         access_token = create_access_token(str(user.id), user.role.value, user.email)
         refresh_token = create_refresh_token(str(user.id), user.role.value, user.email)
 
-        expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+        expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
         create_refresh_token_record(
             db,
             str(user.id),
@@ -147,7 +147,7 @@ def login_with_password(
     access_token = create_access_token(str(user.id), user.role.value, user.email)
     refresh_token = create_refresh_token(str(user.id), user.role.value, user.email)
 
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     create_refresh_token_record(
         db,
         str(user.id),
@@ -177,6 +177,7 @@ def refresh_access_token(
 ):
     from app.core.security import decode_token
 
+    settings = get_settings()
     payload = decode_token(refresh_token)
     if not payload or payload.get("type") != "refresh":
         raise HTTPException(
@@ -201,7 +202,7 @@ def refresh_access_token(
     access_token = create_access_token(str(user.id), user.role.value, user.email)
     new_refresh_token = create_refresh_token(str(user.id), user.role.value, user.email)
 
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     create_refresh_token_record(
         db,
         str(user.id),

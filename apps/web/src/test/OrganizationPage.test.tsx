@@ -29,6 +29,12 @@ vi.mock("@core/api/client", () => ({
   revokeOrganizationInvite: (...args: unknown[]) => mockRevokeOrganizationInvite(...args),
 }));
 
+vi.mock("@core/auth/AuthContext", () => ({
+  useAuth: () => ({
+    user: { id: "u1", email: "admin@nova.com", name: "Admin", role: "admin", assignments: [], preferences: {} },
+  }),
+}));
+
 vi.mock("@core/ui/AppUiContext", () => ({
   useAppUi: () => ({ showToast: (...args: unknown[]) => mockShowToast(...args), confirm: () => Promise.resolve(true), dismissConfirm: () => {}, confirmDialog: null }),
 }));

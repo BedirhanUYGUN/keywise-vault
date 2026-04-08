@@ -70,9 +70,13 @@ export function ProjectManagePage() {
     setErrorMessage("");
     try {
       const p = await fetchProjectDetails();
-      const u = await fetchUsers();
       setProjects(p);
-      setAllUsers(u);
+      if (user?.role === "admin") {
+        const u = await fetchUsers();
+        setAllUsers(u);
+      } else {
+        setAllUsers([]);
+      }
       setSelectedId((prev) => {
         if (prev && p.some((project) => project.id === prev)) return prev;
         return p[0]?.id ?? null;

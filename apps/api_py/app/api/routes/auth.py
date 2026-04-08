@@ -4,11 +4,10 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db_session, user_profile_response
+from app.api.deps import get_db_session
 from app.core.config import get_settings
 from app.core.cookies import clear_auth_cookies, set_auth_cookies
 from app.schemas.auth import (
-    AuthUserOut,
     LoginRequest,
     PasswordResetConfirmSchema,
     PasswordResetRequestSchema,
@@ -36,7 +35,7 @@ def _resolve_client_ip(request: Request) -> str:
     if forwarded_for:
         parts = [item.strip() for item in forwarded_for.split(",") if item.strip()]
         if parts:
-            return parts[-1]
+            return parts[0].strip()
     return request.client.host if request.client else "unknown"
 
 
@@ -176,11 +175,6 @@ def logout(
     response = JSONResponse(content={"message": "logged_out"})
     clear_auth_cookies(response)
     return response
-
-
-@router.get("/me", response_model=AuthUserOut)
-def me(user=Depends(get_current_user), db: Session = Depends(get_db_session)):
-    return user_profile_response(user, db)
 
 
 @router.post("/register", response_model=RegisterOut, status_code=201)

@@ -130,7 +130,7 @@ describe("AuthContext", () => {
       expect(screen.getByTestId("auth")).toHaveTextContent("giriş-yapildi");
     });
 
-    act(() => {
+    await act(async () => {
       screen.getByText("logout").click();
     });
 

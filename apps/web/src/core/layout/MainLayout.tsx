@@ -358,12 +358,14 @@ export function MainLayout() {
       <Modal open={showShortcuts} onClose={() => setShowShortcuts(false)} title="Klavye Kısayolları">
         <div className="space-y-2">
           {[
-            { keys: ["Ctrl", "1"], desc: "Projeler sayfası" },
-            { keys: ["Ctrl", "2"], desc: "Arama sayfası" },
-            { keys: ["Ctrl", "3"], desc: "Ayarlar sayfası" },
-            { keys: ["Ctrl", "4"], desc: "Kullanıcılar sayfası (admin)" },
-            { keys: ["Ctrl", "Shift", "L"], desc: "Oturumu kapat" },
-            { keys: ["Shift", "?"], desc: "Bu pencereyi aç/kapat" },
+            { keys: ["Shift", "?"], desc: "Bu pencereyi aç/kapat", desktopOnly: false },
+            ...(isTauriRuntime() ? [
+              { keys: ["Ctrl", "1"], desc: "Projeler sayfası", desktopOnly: true },
+              { keys: ["Ctrl", "2"], desc: "Arama sayfası", desktopOnly: true },
+              { keys: ["Ctrl", "3"], desc: "Ayarlar sayfası", desktopOnly: true },
+              { keys: ["Ctrl", "4"], desc: "Kullanıcılar sayfası (admin)", desktopOnly: true },
+              { keys: ["Ctrl", "Shift", "L"], desc: "Oturumu kapat", desktopOnly: true },
+            ] : []),
           ].map((shortcut, i) => (
             <div key={i} className="flex items-center justify-between py-1">
               <div className="flex items-center gap-1">

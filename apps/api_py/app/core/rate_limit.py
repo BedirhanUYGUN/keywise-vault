@@ -1,3 +1,7 @@
+# TODO: This in-memory rate limiter is not shared across multiple workers/processes.
+# For production with multiple Uvicorn workers, replace with Redis-based rate limiting
+# (e.g., using aioredis or redis-py with a sorted set for sliding window).
+
 from collections import defaultdict, deque
 from threading import Lock
 from time import time

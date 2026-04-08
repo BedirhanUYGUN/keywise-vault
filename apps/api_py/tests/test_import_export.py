@@ -42,9 +42,9 @@ class TestImportPreview:
         assert resp.status_code == 200
         assert resp.json()["totalPairs"] == 0
 
-    def test_preview_member_erisemez(self, client, db):
-        _make_user(db, email="member@test.com", role=RoleEnum.member)
-        token = _login(client, "member@test.com")
+    def test_preview_viewer_erisemez(self, client, db):
+        _make_user(db, email="viewer@test.com", role=RoleEnum.viewer)
+        token = _login(client, "viewer@test.com")
 
         resp = client.post(
             "/imports/preview",

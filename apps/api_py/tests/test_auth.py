@@ -60,7 +60,10 @@ class TestLogin:
 
         monkeypatch.setattr(
             "app.services.auth_service.get_settings",
-            lambda: SimpleNamespace(SUPABASE_AUTH_ENABLED=True),
+            lambda: SimpleNamespace(
+                SUPABASE_AUTH_ENABLED=True,
+                ACCESS_TOKEN_EXPIRE_MINUTES=30,
+            ),
         )
 
         state = {"attempt": 0}

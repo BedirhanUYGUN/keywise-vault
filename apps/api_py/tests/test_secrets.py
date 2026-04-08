@@ -111,7 +111,8 @@ class TestSecretCRUD:
         assert resp.status_code == 200
         assert resp.json()["value"] == "super-secret-value"
 
-    def test_secret_reveal_reason_gerekli(self, client, db):
+    def test_secret_reveal_reason_gerekli_admin_bypass(self, client, db):
+        """Admin reason vermeden reveal edebilir (otomatik 'Admin erişimi' sebebi atanir)."""
         admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
@@ -121,6 +122,23 @@ class TestSecretCRUD:
         secret_id = create_resp.json()["id"]
 
         resp = client.get(f"/secrets/{secret_id}/reveal", headers=_auth_header(token))
+        assert resp.status_code == 200
+        assert resp.json()["value"] == "super-secret-value"
+
+    def test_secret_reveal_reason_gerekli_member_icin(self, client, db):
+        """Member reason vermeden reveal edemez, 400 donmeli."""
+        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        member = _make_user(db, email="member@test.com", role=RoleEnum.member)
+        project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
+        _assign_member(db, project_id=project.id, user_id=admin.id)
+        _assign_member(db, project_id=project.id, user_id=member.id, role=RoleEnum.member)
+        admin_token = _login(client, "admin@test.com")
+        member_token = _login(client, "member@test.com")
+
+        create_resp = _create_secret(client, admin_token, "proj", value="super-secret-value")
+        secret_id = create_resp.json()["id"]
+
+        resp = client.get(f"/secrets/{secret_id}/reveal", headers=_auth_header(member_token))
         assert resp.status_code == 400
 
     def test_secret_surumleri_listelenir_ve_geri_yuklenir(self, client, db):

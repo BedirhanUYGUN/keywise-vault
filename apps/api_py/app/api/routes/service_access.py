@@ -53,6 +53,7 @@ def service_export_project(
             "tag": tag,
         },
     )
+    db.commit()
 
     if format == "env":
         payload = "\n".join(f"{item['key_name']}={item['value_plain']}" for item in rows)

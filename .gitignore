@@ -22,12 +22,16 @@ pnpm-debug.log*
 
 # Environment variables
 .env
+*.env
 .env.local
 .env.development.local
 .env.test.local
 .env.production
 .env.production.local
+apps/web/.env
+apps/api_py/.env
 !.env.example
+!*.env.example
 
 # IDEs and Editors
 .vscode/
