@@ -28,26 +28,29 @@ def get_dashboard_stats(
     is_admin = user.role == RoleEnum.admin
     user_id = user.id
 
+    # Reusable subquery for non-admin users (computed once, used in all queries)
+    accessible_project_ids = (
+        select(ProjectMember.project_id).where(ProjectMember.user_id == user_id).scalar_subquery()
+        if not is_admin
+        else None
+    )
+
     # --- Total secrets ---
     if is_admin:
-        total_secrets = int(
-            db.scalar(select(func.count(Secret.id))) or 0
-        )
+        total_secrets = int(db.scalar(select(func.count(Secret.id))) or 0)
     else:
         total_secrets = int(
             db.scalar(
-                select(func.count(Secret.id))
-                .join(ProjectMember, ProjectMember.project_id == Secret.project_id)
-                .where(ProjectMember.user_id == user_id)
+                select(func.count(Secret.id)).where(
+                    Secret.project_id.in_(accessible_project_ids)
+                )
             )
             or 0
         )
 
     # --- Total projects ---
     if is_admin:
-        total_projects = int(
-            db.scalar(select(func.count(Project.id))) or 0
-        )
+        total_projects = int(db.scalar(select(func.count(Project.id))) or 0)
     else:
         total_projects = int(
             db.scalar(
@@ -61,15 +64,9 @@ def get_dashboard_stats(
     # --- Total members (distinct users across accessible projects) ---
     if is_admin:
         total_members = int(
-            db.scalar(
-                select(func.count(func.distinct(ProjectMember.user_id)))
-            )
-            or 0
+            db.scalar(select(func.count(func.distinct(ProjectMember.user_id)))) or 0
         )
     else:
-        accessible_project_ids = select(ProjectMember.project_id).where(
-            ProjectMember.user_id == user_id
-        )
         total_members = int(
             db.scalar(
                 select(func.count(func.distinct(ProjectMember.user_id))).where(
@@ -80,26 +77,14 @@ def get_dashboard_stats(
         )
 
     # --- Recent activity (last 10 audit events) ---
-    if is_admin:
-        audit_query = (
-            select(AuditEvent, User.email, Project.slug)
-            .join(User, User.id == AuditEvent.actor_user_id, isouter=True)
-            .join(Project, Project.id == AuditEvent.project_id, isouter=True)
-            .order_by(AuditEvent.created_at.desc())
-            .limit(10)
-        )
-    else:
-        accessible_project_ids_sub = select(ProjectMember.project_id).where(
-            ProjectMember.user_id == user_id
-        )
-        audit_query = (
-            select(AuditEvent, User.email, Project.slug)
-            .join(User, User.id == AuditEvent.actor_user_id, isouter=True)
-            .join(Project, Project.id == AuditEvent.project_id, isouter=True)
-            .where(AuditEvent.project_id.in_(accessible_project_ids_sub))
-            .order_by(AuditEvent.created_at.desc())
-            .limit(10)
-        )
+    audit_query = (
+        select(AuditEvent, User.email, Project.slug)
+        .join(User, User.id == AuditEvent.actor_user_id, isouter=True)
+        .join(Project, Project.id == AuditEvent.project_id, isouter=True)
+    )
+    if not is_admin:
+        audit_query = audit_query.where(AuditEvent.project_id.in_(accessible_project_ids))
+    audit_query = audit_query.order_by(AuditEvent.created_at.desc()).limit(10)
 
     audit_rows = db.execute(audit_query).all()
     recent_activity: List[Dict] = [
@@ -115,20 +100,13 @@ def get_dashboard_stats(
     ]
 
     # --- Secrets by environment ---
-    if is_admin:
-        env_query = (
-            select(Environment.name, func.count(Secret.id))
-            .join(Secret, Secret.environment_id == Environment.id)
-            .group_by(Environment.name)
-        )
-    else:
-        env_query = (
-            select(Environment.name, func.count(Secret.id))
-            .join(Secret, Secret.environment_id == Environment.id)
-            .join(ProjectMember, ProjectMember.project_id == Secret.project_id)
-            .where(ProjectMember.user_id == user_id)
-            .group_by(Environment.name)
-        )
+    env_query = (
+        select(Environment.name, func.count(Secret.id))
+        .join(Secret, Secret.environment_id == Environment.id)
+    )
+    if not is_admin:
+        env_query = env_query.where(Secret.project_id.in_(accessible_project_ids))
+    env_query = env_query.group_by(Environment.name)
 
     env_rows = db.execute(env_query).all()
     secrets_by_environment: Dict[str, int] = {
@@ -136,17 +114,10 @@ def get_dashboard_stats(
     }
 
     # --- Secrets by provider ---
-    if is_admin:
-        provider_query = (
-            select(Secret.provider, func.count(Secret.id)).group_by(Secret.provider)
-        )
-    else:
-        provider_query = (
-            select(Secret.provider, func.count(Secret.id))
-            .join(ProjectMember, ProjectMember.project_id == Secret.project_id)
-            .where(ProjectMember.user_id == user_id)
-            .group_by(Secret.provider)
-        )
+    provider_query = select(Secret.provider, func.count(Secret.id))
+    if not is_admin:
+        provider_query = provider_query.where(Secret.project_id.in_(accessible_project_ids))
+    provider_query = provider_query.group_by(Secret.provider)
 
     provider_rows = db.execute(provider_query).all()
     secrets_by_provider: Dict[str, int] = {

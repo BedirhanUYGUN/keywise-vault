@@ -119,24 +119,21 @@ def has_environment_read_access(
     except ValueError:
         return False
 
-    project_id = resolve_project_id(db, project_slug)
-    if not project_id:
-        return False
-
-    env_id = resolve_environment_id(db, project_id, env_enum)
-    if not env_id:
-        return False
-
     if env_enum != EnvironmentEnum.prod:
         return has_project_access(db, user_id, project_slug)
 
-    can_read = db.scalar(
-        select(EnvironmentAccess.can_read).where(
-            EnvironmentAccess.environment_id == env_id,
+    # Prod: single joined query instead of 3-4 separate queries
+    result = db.scalar(
+        select(EnvironmentAccess.can_read)
+        .join(Environment, Environment.id == EnvironmentAccess.environment_id)
+        .join(Project, Project.id == Environment.project_id)
+        .where(
+            Project.slug == project_slug,
+            Environment.name == env_enum,
             EnvironmentAccess.user_id == _to_uuid(user_id),
         )
     )
-    return bool(can_read)
+    return bool(result)
 
 
 def has_environment_export_access(
@@ -150,91 +147,128 @@ def has_environment_export_access(
     except ValueError:
         return False
 
-    project_id = resolve_project_id(db, project_slug)
-    if not project_id:
-        return False
-
-    env_id = resolve_environment_id(db, project_id, env_enum)
-    if not env_id:
-        return False
-
-    can_export = db.scalar(
-        select(EnvironmentAccess.can_export).where(
-            EnvironmentAccess.environment_id == env_id,
+    # Single joined query instead of 3 separate queries
+    result = db.scalar(
+        select(EnvironmentAccess.can_export)
+        .join(Environment, Environment.id == EnvironmentAccess.environment_id)
+        .join(Project, Project.id == Environment.project_id)
+        .where(
+            Project.slug == project_slug,
+            Environment.name == env_enum,
             EnvironmentAccess.user_id == _to_uuid(user_id),
         )
     )
-    return bool(can_export)
+    return bool(result)
 
 
 def get_assignments(db: Session, user_id: str) -> List[Dict]:
+    user_uuid = _to_uuid(user_id)
     rows = db.execute(
-        select(Project.slug, Project.id)
+        select(
+            Project.slug,
+            func.coalesce(EnvironmentAccess.can_read, False).label("prod_access"),
+        )
         .join(ProjectMember, ProjectMember.project_id == Project.id)
-        .where(ProjectMember.user_id == _to_uuid(user_id))
+        .outerjoin(
+            Environment,
+            and_(
+                Environment.project_id == Project.id,
+                Environment.name == EnvironmentEnum.prod,
+            ),
+        )
+        .outerjoin(
+            EnvironmentAccess,
+            and_(
+                EnvironmentAccess.environment_id == Environment.id,
+                EnvironmentAccess.user_id == user_uuid,
+            ),
+        )
+        .where(ProjectMember.user_id == user_uuid)
     ).all()
 
-    output: List[Dict] = []
-    for row in rows:
-        prod_env = db.scalar(
-            select(Environment.id).where(
-                Environment.project_id == row.id,
-                Environment.name == EnvironmentEnum.prod,
-            )
-        )
-        if not prod_env:
-            prod_access = False
-        else:
-            prod_access = bool(
-                db.scalar(
-                    select(EnvironmentAccess.can_read).where(
-                        EnvironmentAccess.environment_id == prod_env,
-                        EnvironmentAccess.user_id == _to_uuid(user_id),
-                    )
-                )
-            )
-        output.append({"projectId": row.slug, "prodAccess": prod_access})
-
-    return output
+    return [{"projectId": slug, "prodAccess": bool(prod_access)} for slug, prod_access in rows]
 
 
 def list_projects_for_user(db: Session, user_id: str) -> List[Dict]:
-    projects = db.execute(
-        select(Project)
-        .join(ProjectMember, ProjectMember.project_id == Project.id)
-        .where(ProjectMember.user_id == _to_uuid(user_id))
-        .order_by(Project.name.asc())
-    ).scalars()
+    user_uuid = _to_uuid(user_id)
+
+    projects = (
+        db.execute(
+            select(Project)
+            .join(ProjectMember, ProjectMember.project_id == Project.id)
+            .where(ProjectMember.user_id == user_uuid)
+            .order_by(Project.name.asc())
+        )
+        .scalars()
+        .all()
+    )
+
+    if not projects:
+        return []
+
+    project_ids = [p.id for p in projects]
+
+    # Batch fetch tags (1 query)
+    all_tags = db.execute(
+        select(ProjectTag.project_id, ProjectTag.tag).where(
+            ProjectTag.project_id.in_(project_ids)
+        )
+    ).all()
+    tags_map: Dict = {}
+    for pid, t in all_tags:
+        tags_map.setdefault(pid, []).append(t)
+
+    # Batch fetch prod env access (1 query)
+    accessible_prod_env_ids = set(
+        db.execute(
+            select(EnvironmentAccess.environment_id).where(
+                EnvironmentAccess.user_id == user_uuid,
+                EnvironmentAccess.can_read.is_(True),
+            )
+        ).scalars()
+    )
+
+    # Batch fetch secret counts per project+environment (1 query)
+    count_rows = db.execute(
+        select(
+            Secret.project_id,
+            Environment.name.label("env_name"),
+            Secret.environment_id,
+            func.count(Secret.id).label("cnt"),
+        )
+        .join(Environment, Environment.id == Secret.environment_id)
+        .where(Secret.project_id.in_(project_ids))
+        .group_by(Secret.project_id, Environment.name, Secret.environment_id)
+    ).all()
+
+    # Compute accessible key counts per project
+    key_count_map: Dict = {}
+    for pid, env_name, env_id, cnt in count_rows:
+        if env_name == EnvironmentEnum.prod and env_id not in accessible_prod_env_ids:
+            continue
+        key_count_map[pid] = key_count_map.get(pid, 0) + cnt
+
+    # Build prod access per project (1 query)
+    prod_env_map = dict(
+        db.execute(
+            select(Environment.project_id, Environment.id).where(
+                Environment.project_id.in_(project_ids),
+                Environment.name == EnvironmentEnum.prod,
+            )
+        ).all()
+    )
 
     output: List[Dict] = []
     for project in projects:
-        tags = [
-            item.tag
-            for item in db.execute(
-                select(ProjectTag).where(ProjectTag.project_id == project.id)
-            ).scalars()
-        ]
-        prod_access = has_environment_read_access(
-            db, user_id, project.slug, EnvironmentEnum.prod
-        )
-
-        secret_rows = db.execute(
-            select(Secret, Environment.name)
-            .join(Environment, Environment.id == Secret.environment_id)
-            .where(Secret.project_id == project.id)
-        ).all()
-        key_count = 0
-        for _, env_name in secret_rows:
-            if env_name == EnvironmentEnum.prod and not prod_access:
-                continue
-            key_count += 1
+        prod_env_id = prod_env_map.get(project.id)
+        prod_access = prod_env_id is not None and prod_env_id in accessible_prod_env_ids
 
         output.append(
             {
                 "id": project.slug,
                 "name": project.name,
-                "tags": tags,
-                "keyCount": key_count,
+                "tags": tags_map.get(project.id, []),
+                "keyCount": key_count_map.get(project.id, 0),
                 "prodAccess": prod_access,
             }
         )
@@ -302,6 +336,8 @@ def list_secrets(
     secret_type: Optional[str] = None,
     q: Optional[str] = None,
 ) -> List[Dict]:
+    user_uuid = _to_uuid(user_id)
+
     query = (
         select(Secret, Environment.name, Project.slug)
         .join(Project, Project.id == Secret.project_id)
@@ -309,7 +345,7 @@ def list_secrets(
             ProjectMember,
             and_(
                 ProjectMember.project_id == Project.id,
-                ProjectMember.user_id == _to_uuid(user_id),
+                ProjectMember.user_id == user_uuid,
             ),
         )
         .join(Environment, Environment.id == Secret.environment_id)
@@ -333,26 +369,104 @@ def list_secrets(
             )
         )
 
+    # Tag filter at SQL level
+    if tag:
+        query = query.where(
+            select(SecretTag.id).where(
+                SecretTag.secret_id == Secret.id,
+                SecretTag.tag == tag,
+            ).exists()
+        )
+
     rows = db.execute(query.order_by(Secret.updated_at.desc())).all()
 
-    output: List[Dict] = []
+    if not rows:
+        return []
+
+    # Pre-fetch prod environment access (1 query instead of N*4)
+    accessible_prod_env_ids = set(
+        db.execute(
+            select(EnvironmentAccess.environment_id).where(
+                EnvironmentAccess.user_id == user_uuid,
+                EnvironmentAccess.can_read.is_(True),
+            )
+        ).scalars()
+    )
+
+    # Filter prod access in Python (but access check is now O(1) set lookup)
+    filtered_rows = []
     for secret, env_name, slug in rows:
-        if env_name == EnvironmentEnum.prod and not has_environment_read_access(
-            db, user_id, slug, EnvironmentEnum.prod
-        ):
+        if env_name == EnvironmentEnum.prod and secret.environment_id not in accessible_prod_env_ids:
             continue
+        filtered_rows.append((secret, env_name, slug))
 
-        if tag:
-            tags = [
-                item.tag
-                for item in db.execute(
-                    select(SecretTag).where(SecretTag.secret_id == secret.id)
-                ).scalars()
-            ]
-            if tag not in tags:
-                continue
+    if not filtered_rows:
+        return []
 
-        output.append(_to_secret_out(db, secret, env_name))
+    secret_ids = [s.id for s, _, _ in filtered_rows]
+
+    # Batch fetch tags (1 query)
+    all_tags = db.execute(
+        select(SecretTag.secret_id, SecretTag.tag).where(
+            SecretTag.secret_id.in_(secret_ids)
+        )
+    ).all()
+    tags_map: Dict = {}
+    for sid, t in all_tags:
+        tags_map.setdefault(sid, []).append(t)
+
+    # Batch fetch notes (1 query)
+    all_notes = db.execute(
+        select(SecretNote.secret_id, SecretNote.content).where(
+            SecretNote.secret_id.in_(secret_ids)
+        )
+    ).all()
+    notes_map = {sid: content for sid, content in all_notes}
+
+    # Batch fetch updater names (1 query)
+    updater_ids = {s.updated_by for s, _, _ in filtered_rows if s.updated_by}
+    updater_map: Dict = {}
+    if updater_ids:
+        updater_rows = db.execute(
+            select(User.id, User.display_name).where(User.id.in_(updater_ids))
+        ).all()
+        updater_map = {uid: name for uid, name in updater_rows}
+
+    # Batch fetch last_copied_at (1 query)
+    copied_subq = db.execute(
+        select(
+            AuditEvent.target_id,
+            func.max(AuditEvent.created_at).label("last_copied"),
+        )
+        .where(
+            AuditEvent.action == "secret_copied",
+            AuditEvent.target_id.in_(secret_ids),
+        )
+        .group_by(AuditEvent.target_id)
+    ).all()
+    copied_map = {tid: ts for tid, ts in copied_subq}
+
+    # Build output (0 extra queries)
+    output: List[Dict] = []
+    for secret, env_name, slug in filtered_rows:
+        output.append(
+            {
+                "id": str(secret.id),
+                "projectId": slug,
+                "name": secret.name,
+                "provider": secret.provider,
+                "type": secret.type,
+                "environment": env_name,
+                "keyName": secret.key_name,
+                "version": secret.key_version,
+                "valueMasked": mask_value(decrypt_secret_value(secret.value_encrypted)),
+                "updatedAt": secret.updated_at,
+                "tags": tags_map.get(secret.id, []),
+                "notes": notes_map.get(secret.id, ""),
+                "updatedByName": updater_map.get(secret.updated_by),
+                "lastCopiedAt": copied_map.get(secret.id),
+            }
+        )
     return output
 
 
@@ -396,22 +510,6 @@ def list_secret_versions(db: Session, user_id: str, secret_id: str) -> Optional[
     if not secret:
         return None
 
-    current_created_by_name = None
-    if secret.updated_by:
-        current_created_by_name = db.scalar(
-            select(User.display_name).where(User.id == secret.updated_by)
-        )
-
-    versions = [
-        {
-            "version": secret.key_version,
-            "maskedValue": mask_value(decrypt_secret_value(secret.value_encrypted)),
-            "createdAt": secret.updated_at,
-            "createdByName": current_created_by_name,
-            "isCurrent": True,
-        }
-    ]
-
     history_rows = (
         db.execute(
             select(SecretVersion)
@@ -421,12 +519,31 @@ def list_secret_versions(db: Session, user_id: str, secret_id: str) -> Optional[
         .scalars()
         .all()
     )
+
+    # Batch fetch all user display names (1 query instead of N)
+    creator_ids = set()
+    if secret.updated_by:
+        creator_ids.add(secret.updated_by)
+    creator_ids.update(v.created_by for v in history_rows if v.created_by)
+
+    name_map: Dict = {}
+    if creator_ids:
+        name_rows = db.execute(
+            select(User.id, User.display_name).where(User.id.in_(creator_ids))
+        ).all()
+        name_map = {uid: name for uid, name in name_rows}
+
+    versions = [
+        {
+            "version": secret.key_version,
+            "maskedValue": mask_value(decrypt_secret_value(secret.value_encrypted)),
+            "createdAt": secret.updated_at,
+            "createdByName": name_map.get(secret.updated_by),
+            "isCurrent": True,
+        }
+    ]
+
     for version_row in history_rows:
-        created_by_name = None
-        if version_row.created_by:
-            created_by_name = db.scalar(
-                select(User.display_name).where(User.id == version_row.created_by)
-            )
         versions.append(
             {
                 "version": version_row.version,
@@ -434,7 +551,7 @@ def list_secret_versions(db: Session, user_id: str, secret_id: str) -> Optional[
                     decrypt_secret_value(version_row.value_encrypted)
                 ),
                 "createdAt": version_row.created_at,
-                "createdByName": created_by_name,
+                "createdByName": name_map.get(version_row.created_by),
                 "isCurrent": False,
             }
         )
@@ -919,9 +1036,55 @@ def _project_detail(db: Session, project: Project) -> Dict:
     }
 
 
+def _batch_project_details(db: Session, projects: List[Project]) -> List[Dict]:
+    if not projects:
+        return []
+
+    project_ids = [p.id for p in projects]
+
+    # Batch fetch tags (1 query)
+    all_tags = db.execute(
+        select(ProjectTag.project_id, ProjectTag.tag).where(
+            ProjectTag.project_id.in_(project_ids)
+        )
+    ).all()
+    tags_map: Dict = {}
+    for pid, t in all_tags:
+        tags_map.setdefault(pid, []).append(t)
+
+    # Batch fetch members (1 query)
+    all_members = db.execute(
+        select(ProjectMember, User)
+        .join(User, User.id == ProjectMember.user_id)
+        .where(ProjectMember.project_id.in_(project_ids))
+    ).all()
+    members_map: Dict = {}
+    for pm, u in all_members:
+        members_map.setdefault(pm.project_id, []).append(
+            {
+                "userId": str(pm.user_id),
+                "email": u.email,
+                "displayName": u.display_name,
+                "role": pm.role,
+            }
+        )
+
+    return [
+        {
+            "id": str(p.id),
+            "slug": p.slug,
+            "name": p.name,
+            "description": p.description or "",
+            "tags": tags_map.get(p.id, []),
+            "members": members_map.get(p.id, []),
+        }
+        for p in projects
+    ]
+
+
 def list_all_projects(db: Session) -> List[Dict]:
     projects = db.execute(select(Project).order_by(Project.name.asc())).scalars().all()
-    return [_project_detail(db, p) for p in projects]
+    return _batch_project_details(db, projects)
 
 
 def list_managed_projects_for_user(db: Session, user_id: str) -> List[Dict]:
@@ -938,7 +1101,7 @@ def list_managed_projects_for_user(db: Session, user_id: str) -> List[Dict]:
         .scalars()
         .all()
     )
-    return [_project_detail(db, p) for p in projects]
+    return _batch_project_details(db, projects)
 
 
 def can_manage_project(db: Session, user_id: str, project_id: str) -> bool:
@@ -1092,26 +1255,33 @@ def add_member_to_project(
             )
         )
 
-    # Non-prod ortamlara otomatik erisim ver
-    envs = (
-        db.execute(select(Environment).where(Environment.project_id == project.id))
+    # Non-prod ortamlara otomatik erisim ver (batch)
+    user_uuid = _to_uuid(user_id)
+    non_restricted_env_ids = (
+        db.execute(
+            select(Environment.id).where(
+                Environment.project_id == project.id,
+                Environment.restricted.is_(False),
+            )
+        )
         .scalars()
         .all()
     )
-    for env in envs:
-        if env.restricted:
-            continue
-        existing_access = db.scalar(
-            select(EnvironmentAccess).where(
-                EnvironmentAccess.environment_id == env.id,
-                EnvironmentAccess.user_id == _to_uuid(user_id),
+    existing_access_env_ids = set(
+        db.execute(
+            select(EnvironmentAccess.environment_id).where(
+                EnvironmentAccess.user_id == user_uuid,
+                EnvironmentAccess.environment_id.in_(non_restricted_env_ids),
             )
-        )
-        if not existing_access:
+        ).scalars()
+    ) if non_restricted_env_ids else set()
+
+    for env_id in non_restricted_env_ids:
+        if env_id not in existing_access_env_ids:
             db.add(
                 EnvironmentAccess(
-                    environment_id=env.id,
-                    user_id=_to_uuid(user_id),
+                    environment_id=env_id,
+                    user_id=user_uuid,
                     can_read=True,
                     can_export=True,
                 )
@@ -1127,32 +1297,28 @@ def add_member_to_project(
 
 
 def remove_member_from_project(db: Session, project_id: str, user_id: str) -> bool:
+    project_uuid = _to_uuid(project_id)
+    user_uuid = _to_uuid(user_id)
+
     member = db.scalar(
         select(ProjectMember).where(
-            ProjectMember.project_id == _to_uuid(project_id),
-            ProjectMember.user_id == _to_uuid(user_id),
+            ProjectMember.project_id == project_uuid,
+            ProjectMember.user_id == user_uuid,
         )
     )
     if not member:
         return False
 
-    # Ortam erisimlerini de temizle
-    envs = (
-        db.execute(
-            select(Environment).where(Environment.project_id == _to_uuid(project_id))
-        )
-        .scalars()
-        .all()
+    # Ortam erisimlerini tek DELETE ile temizle
+    env_ids_subq = select(Environment.id).where(
+        Environment.project_id == project_uuid
     )
-    for env in envs:
-        access = db.scalar(
-            select(EnvironmentAccess).where(
-                EnvironmentAccess.environment_id == env.id,
-                EnvironmentAccess.user_id == _to_uuid(user_id),
-            )
+    db.execute(
+        EnvironmentAccess.__table__.delete().where(
+            EnvironmentAccess.environment_id.in_(env_ids_subq),
+            EnvironmentAccess.user_id == user_uuid,
         )
-        if access:
-            db.delete(access)
+    )
 
     db.delete(member)
     db.commit()
@@ -1220,38 +1386,39 @@ def _project_invite_to_out(invite: ProjectInvite) -> Dict:
 
 
 def list_managed_organizations_for_user(db: Session, user_id: str) -> List[Dict]:
-    rows = (
-        db.execute(
-            select(Project)
-            .join(ProjectMember, ProjectMember.project_id == Project.id)
-            .where(
-                ProjectMember.user_id == _to_uuid(user_id),
-                ProjectMember.role == RoleEnum.admin,
-            )
-            .order_by(Project.name.asc())
+    # Admin projects with member counts in a single query
+    member_count_subq = (
+        select(
+            ProjectMember.project_id,
+            func.count(ProjectMember.id).label("member_count"),
         )
-        .scalars()
-        .all()
+        .group_by(ProjectMember.project_id)
+        .subquery()
     )
 
-    output: List[Dict] = []
-    for project in rows:
-        member_count = int(
-            db.scalar(
-                select(func.count(ProjectMember.id)).where(
-                    ProjectMember.project_id == project.id
-                )
-            )
-            or 0
+    rows = db.execute(
+        select(
+            Project.slug,
+            Project.name,
+            func.coalesce(member_count_subq.c.member_count, 0).label("member_count"),
         )
-        output.append(
-            {
-                "projectId": project.slug,
-                "projectName": project.name,
-                "memberCount": member_count,
-            }
+        .join(ProjectMember, ProjectMember.project_id == Project.id)
+        .outerjoin(member_count_subq, member_count_subq.c.project_id == Project.id)
+        .where(
+            ProjectMember.user_id == _to_uuid(user_id),
+            ProjectMember.role == RoleEnum.admin,
         )
-    return output
+        .order_by(Project.name.asc())
+    ).all()
+
+    return [
+        {
+            "projectId": slug,
+            "projectName": name,
+            "memberCount": int(member_count),
+        }
+        for slug, name, member_count in rows
+    ]
 
 
 def list_project_invites_for_admin(

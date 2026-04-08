@@ -1,4 +1,5 @@
 import base64
+from functools import lru_cache
 from os import urandom
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -6,7 +7,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from app.core.config import get_settings
 
 
-def _get_key() -> bytes:
+@lru_cache(maxsize=1)
+def _get_aesgcm() -> AESGCM:
     settings = get_settings()
     if not settings.SECRET_ENCRYPTION_KEY:
         raise ValueError(
@@ -21,18 +23,18 @@ def _get_key() -> bytes:
         raise ValueError(
             "SECRET_ENCRYPTION_KEY must decode to exactly 32 bytes (AES-256)"
         )
-    return key
+    return AESGCM(key)
 
 
 def encrypt_secret_value(value: str) -> bytes:
-    aesgcm = AESGCM(_get_key())
+    aesgcm = _get_aesgcm()
     nonce = urandom(12)
     ciphertext = aesgcm.encrypt(nonce, value.encode("utf-8"), None)
     return nonce + ciphertext
 
 
 def decrypt_secret_value(payload: bytes) -> str:
-    aesgcm = AESGCM(_get_key())
+    aesgcm = _get_aesgcm()
     nonce = payload[:12]
     ciphertext = payload[12:]
     plaintext = aesgcm.decrypt(nonce, ciphertext, None)

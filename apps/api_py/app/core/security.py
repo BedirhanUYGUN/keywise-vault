@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from typing import Dict, Optional
@@ -20,8 +21,6 @@ def get_password_hash(password: str) -> str:
 
 
 def _create_token(payload: Dict[str, str], expires_delta: timedelta) -> str:
-    import uuid
-
     settings = get_settings()
     to_encode = payload.copy()
     expire = datetime.now(timezone.utc) + expires_delta

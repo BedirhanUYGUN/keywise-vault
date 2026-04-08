@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Union, cast
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.security import get_password_hash
@@ -96,38 +96,28 @@ def get_active_session_by_id(
 
 
 def revoke_other_refresh_tokens(db: Session, user_id: str, keep_token_hash: str) -> int:
-    tokens = (
-        db.execute(
-            select(RefreshToken).where(
-                RefreshToken.user_id == user_id,
-                RefreshToken.revoked_at.is_(None),
-                RefreshToken.token_hash != keep_token_hash,
-            )
+    result = db.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.user_id == user_id,
+            RefreshToken.revoked_at.is_(None),
+            RefreshToken.token_hash != keep_token_hash,
         )
-        .scalars()
-        .all()
+        .values(revoked_at=datetime.now(timezone.utc))
     )
-    for token in tokens:
-        token.revoked_at = datetime.now(timezone.utc)
-        db.add(token)
-    return len(tokens)
+    return result.rowcount
 
 
 def revoke_all_refresh_tokens_for_user(db: Session, user_id: str) -> int:
-    tokens = (
-        db.execute(
-            select(RefreshToken).where(
-                RefreshToken.user_id == user_id,
-                RefreshToken.revoked_at.is_(None),
-            )
+    result = db.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.user_id == user_id,
+            RefreshToken.revoked_at.is_(None),
         )
-        .scalars()
-        .all()
+        .values(revoked_at=datetime.now(timezone.utc))
     )
-    for token in tokens:
-        token.revoked_at = datetime.now(timezone.utc)
-        db.add(token)
-    return len(tokens)
+    return result.rowcount
 
 
 # ---------------------------------------------------------------------------

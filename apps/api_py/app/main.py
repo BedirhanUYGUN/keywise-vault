@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
@@ -6,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db_session
 from app.api.router import api_router
 from app.core.config import get_settings
+from app.db.session import engine
 
 
 import logging as _logging
@@ -20,11 +23,18 @@ if IS_PRODUCTION and not settings.RESEND_API_KEY and not settings.SMTP_HOST:
         "RESEND_API_KEY veya SMTP_HOST ayarlayin."
     )
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+    engine.dispose()
+
+
 app = FastAPI(
     title=settings.APP_NAME,
     docs_url=None if IS_PRODUCTION else "/docs",
     redoc_url=None if IS_PRODUCTION else "/redoc",
     openapi_url=None if IS_PRODUCTION else "/openapi.json",
+    lifespan=lifespan,
 )
 
 app.add_middleware(

@@ -175,8 +175,6 @@ def refresh_access_token(
     user_agent: Optional[str] = None,
     ip_address: Optional[str] = None,
 ):
-    from app.core.security import decode_token
-
     settings = get_settings()
     payload = decode_token(refresh_token)
     if not payload or payload.get("type") != "refresh":

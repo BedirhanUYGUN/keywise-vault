@@ -19,6 +19,11 @@ class Settings(BaseSettings):
     API_PREFIX: str = ""
 
     DATABASE_URL: str = ""
+    DB_POOL_SIZE: int = 5
+    DB_MAX_OVERFLOW: int = 10
+    DB_POOL_TIMEOUT: int = 30
+    DB_POOL_RECYCLE: int = 300
+    DB_POOL_PRE_PING: bool = True
 
     JWT_SECRET_KEY: str = ""
     JWT_ALGORITHM: str = "HS256"
