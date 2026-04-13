@@ -18,5 +18,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     css: true,
+    pool: 'forks',
+    teardownTimeout: 3000,
   },
 })
