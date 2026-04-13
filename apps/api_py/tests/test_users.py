@@ -45,7 +45,7 @@ class TestUserCreate:
                 "email": "new@test.com",
                 "displayName": "Yeni Kullanici",
                 "role": "member",
-                "password": "sifre123",
+                "password": "Sifre123!",
             },
             headers=_auth_header(token),
         )
@@ -67,7 +67,7 @@ class TestUserCreate:
                 "email": "existing@test.com",
                 "displayName": "Tekrar",
                 "role": "member",
-                "password": "sifre",
+                "password": "Sifre123!",
             },
             headers=_auth_header(token),
         )
