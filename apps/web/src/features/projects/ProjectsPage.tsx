@@ -546,7 +546,7 @@ export function ProjectsPage() {
   };
 
   const requestCopySecret = (secret: Secret, mode: CopyMode) => {
-    if (user.role === "admin") {
+    if (user?.role === "admin") {
       void copySecret(secret, mode, "Admin erişimi");
       return;
     }
@@ -556,7 +556,7 @@ export function ProjectsPage() {
 
   const copySelectedSecret = () => {
     if (!selectedSecret) return;
-    const reason = user.role === "admin" ? "Admin erişimi" : revealReason;
+    const reason = user?.role === "admin" ? "Admin erişimi" : revealReason;
     void copySecret(selectedSecret, snippetFormat, reason);
   };
 
