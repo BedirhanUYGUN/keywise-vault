@@ -46,6 +46,14 @@ export type Secret = {
   lastCopiedAt: string | null;
 };
 
+export type PaginatedResponse<T> = {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+};
+
 export type SecretVersion = {
   version: number;
   maskedValue: string;

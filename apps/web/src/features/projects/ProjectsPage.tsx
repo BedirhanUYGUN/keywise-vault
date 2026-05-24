@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -28,23 +28,21 @@ import {
   deleteProjectSecret,
   fetchSecretVersions,
   fetchProjectSecrets,
-  fetchProjects,
   revealSecretValue,
   restoreSecretVersion,
   trackCopyEvent,
-  type ProjectSummary,
   updateProjectSecret,
 } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
 import { formatDateTimeTr } from "@core/format";
-import type { Environment, Secret, SecretType, SecretVersion } from "@core/types";
+import { useProjectData } from "@core/projects/ProjectDataContext";
+import type { Environment, Secret, SecretVersion } from "@core/types";
 import { ExportModal } from "@core/ui/ExportModal";
 import { ImportModal } from "@core/ui/ImportModal";
 import { useAppUi } from "@core/ui/AppUiContext";
 import { Modal } from "@core/ui/Modal";
 import { Spinner } from "@core/ui/Spinner";
 import { Button } from "@core/ui/Button";
-import { Input } from "@core/ui/Input";
 import { Label } from "@core/ui/Label";
 import { Textarea } from "@core/ui/Textarea";
 import { Select } from "@core/ui/Select";
@@ -53,9 +51,13 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@core
 import { Tabs, TabsList, TabsTrigger } from "@core/ui/Tabs";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@core/ui/DropdownMenu";
 import { cn } from "@core/ui/cn";
+import { ProjectCardsGrid } from "./components/ProjectCardsGrid";
+import { SecretFormFields, emptyForm, type SecretFormState } from "./components/SecretFormFields";
+import { envBadgeVariant, parseTags, toEnvironment, typeBadgeVariant } from "./projectHelpers";
 
 const envTabs: Environment[] = ["local", "dev", "prod"];
 const defaultTypeOptions = ["key", "token", "endpoint", "url", "credential", "certificate"];
+const SECRET_PAGE_SIZE = 20;
 
 type SortKey = "name" | "provider" | "type" | "environment" | "updatedAt";
 type SortDir = "asc" | "desc";
@@ -69,32 +71,6 @@ const copyFormatOptions: Array<{ value: CopyMode; label: string; helper: string 
   { value: "python", label: "Python", helper: "Python değişkeni" },
   { value: "node", label: "Node.js", helper: "process.env ataması" },
 ];
-
-function toEnvironment(value: string | null): Environment | null {
-  if (value === "local" || value === "dev" || value === "prod") {
-    return value;
-  }
-  return null;
-}
-
-function parseTags(raw: string) {
-  return raw
-    .split(",")
-    .map((item) => item.trim())
-    .filter((item) => item !== "");
-}
-
-function envBadgeVariant(env: Environment): "default" | "warning" | "destructive" | "secondary" {
-  if (env === "prod") return "destructive";
-  if (env === "dev") return "warning";
-  return "secondary";
-}
-
-function typeBadgeVariant(type: SecretType): "default" | "secondary" | "outline" {
-  if (type === "token") return "default";
-  if (type === "endpoint") return "outline";
-  return "secondary";
-}
 
 // ─── Sub-components ──────────────────────────────────────────────────────────
 
@@ -140,190 +116,12 @@ function SortableHeader({
   );
 }
 
-type SecretFormState = {
-  name: string;
-  provider: string;
-  type: SecretType;
-  keyName: string;
-  value: string;
-  tags: string;
-  notes: string;
-};
-
-const emptyForm: SecretFormState = {
-  name: "",
-  provider: "",
-  type: "key",
-  keyName: "",
-  value: "",
-  tags: "",
-  notes: "",
-};
-
-function SecretFormFields({
-  form,
-  onChange,
-  isEdit,
-  secretTypes,
-}: {
-  form: SecretFormState;
-  onChange: (updates: Partial<SecretFormState>) => void;
-  isEdit?: boolean;
-  secretTypes: string[];
-}) {
-  return (
-    <div className="grid grid-cols-1 gap-4">
-      <div className="grid grid-cols-2 gap-4">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="field-name">Anahtar Adı</Label>
-          <Input
-            id="field-name"
-            placeholder="Örn: Stripe API Key"
-            value={form.name}
-            onChange={(e) => onChange({ name: e.target.value })}
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="field-provider">Servis Sağlayıcı</Label>
-          <Input
-            id="field-provider"
-            placeholder="Örn: AWS, Stripe"
-            value={form.provider}
-            onChange={(e) => onChange({ provider: e.target.value })}
-          />
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="field-type">Tip</Label>
-        <Select
-          id="field-type"
-          value={form.type}
-          onChange={(e) => onChange({ type: e.target.value })}
-        >
-          <option value="" disabled>Tip seçin</option>
-          {secretTypes.map((t) => (
-            <option key={t} value={t}>{t.toUpperCase()}</option>
-          ))}
-        </Select>
-      </div>
-
-      <div className="border-t border-[var(--border)] pt-4 grid grid-cols-2 gap-4">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="field-keyname">Ortam Değişken Adı</Label>
-          <Input
-            id="field-keyname"
-            placeholder="Örn: STRIPE_SECRET_KEY"
-            value={form.keyName}
-            onChange={(e) => onChange({ keyName: e.target.value })}
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="field-value">
-            {isEdit ? "Yeni Gizli Değer" : "Gizli Anahtar Değeri"}
-          </Label>
-          <Input
-            id="field-value"
-            type="password"
-            placeholder={isEdit ? "Boş bırakırsanız mevcut değer korunur" : "Gizli anahtar değeri"}
-            value={form.value}
-            onChange={(e) => onChange({ value: e.target.value })}
-          />
-        </div>
-      </div>
-
-      <div className="border-t border-[var(--border)] pt-4 grid grid-cols-1 gap-4">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="field-tags">
-            <span className="flex items-center gap-1.5">
-              <Tag className="h-3.5 w-3.5" />
-              Etiketler
-            </span>
-          </Label>
-          <Input
-            id="field-tags"
-            placeholder="Virgülle ayırın: backend, production"
-            value={form.tags}
-            onChange={(e) => onChange({ tags: e.target.value })}
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="field-notes">
-            <span className="flex items-center gap-1.5">
-              <FileText className="h-3.5 w-3.5" />
-              Notlar
-            </span>
-          </Label>
-          <Textarea
-            id="field-notes"
-            placeholder="Ek notlar (isteğe bağlı)"
-            rows={3}
-            value={form.notes}
-            onChange={(e) => onChange({ notes: e.target.value })}
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ─── Copy format card ─────────────────────────────────────────────────────────
-
-// ─── Project cards grid (landing view) ─────────────────────────────────────────
-
-function ProjectCardsGrid({
-  projects,
-  onSelect,
-}: {
-  projects: ProjectSummary[];
-  onSelect: (id: string) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-6 p-6">
-      <div>
-        <h1 className="text-xl font-semibold text-[var(--foreground)]">Projeler</h1>
-        <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
-          {projects.length} proje
-        </p>
-      </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {projects.map((project) => (
-          <Card
-            key={project.id}
-            className="cursor-pointer transition-colors hover:border-[var(--primary)]/50"
-            onClick={() => onSelect(project.id)}
-          >
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">{project.name}</CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-2">
-              {project.tags.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {project.tags.map((tag) => (
-                    <Badge key={tag} variant="secondary">{tag}</Badge>
-                  ))}
-                </div>
-              )}
-              <div className="flex items-center gap-2 text-sm text-[var(--muted-foreground)]">
-                <Key className="h-3.5 w-3.5" />
-                <span>{project.keyCount} anahtar</span>
-              </div>
-              {project.prodAccess && (
-                <Badge variant="outline" className="w-fit text-xs">PROD</Badge>
-              )}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// ─── Main page ────────────────────────────────────────────────────────────────
+// Main page
 
 export function ProjectsPage() {
   const { user } = useAuth();
   const { copyWithTimer, showToast, confirm } = useAppUi();
+  const { projects, loading: projectsLoading, error: projectsError } = useProjectData();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const queryProject = searchParams.get("project");
@@ -334,8 +132,14 @@ export function ProjectsPage() {
   const [snippetFormat, setSnippetFormat] = useState<CopyMode>("env");
   const [selectedSecretId, setSelectedSecretId] = useState<string>(querySecret ?? "");
 
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [visibleSecrets, setVisibleSecrets] = useState<Secret[]>([]);
+  const [secretPage, setSecretPage] = useState({
+    total: 0,
+    limit: SECRET_PAGE_SIZE,
+    offset: 0,
+    hasMore: false,
+  });
+  const [pageOffset, setPageOffset] = useState(0);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
@@ -390,15 +194,6 @@ export function ProjectsPage() {
   };
 
   useEffect(() => {
-    if (!user) return;
-    void fetchProjects()
-      .then((rows) => setProjects(rows))
-      .catch((error: Error) => {
-        setErrorMessage(error.message || "Projeler yüklenemedi.");
-      });
-  }, [user]);
-
-  useEffect(() => {
     if (queryEnv) setActiveEnv(queryEnv);
   }, [queryEnv]);
 
@@ -414,26 +209,39 @@ export function ProjectsPage() {
     }
   }, [activeEnv, canAccessProd, updateQuery]);
 
-  const reloadSecrets = useCallback(async () => {
-    if (!user || !activeProject) return;
+  useEffect(() => {
+    setPageOffset(0);
+  }, [activeProject?.id, activeEnv, providerFilter, tagFilter, typeFilter]);
+
+  const reloadSecrets = useCallback(async (nextOffset = pageOffset) => {
+    if (!user?.id || !activeProject) return;
     setLoading(true);
     setErrorMessage("");
     try {
-      const rows = await fetchProjectSecrets({
+      const page = await fetchProjectSecrets({
         projectId: activeProject.id,
         env: activeEnv,
         provider: providerFilter === "all" ? undefined : providerFilter,
         tag: tagFilter === "all" ? undefined : tagFilter,
         type: typeFilter === "all" ? undefined : typeFilter,
+        limit: SECRET_PAGE_SIZE,
+        offset: nextOffset,
       });
-      setVisibleSecrets(rows);
+      setVisibleSecrets(page.items);
+      setSecretPage({
+        total: page.total,
+        limit: page.limit,
+        offset: page.offset,
+        hasMore: page.hasMore,
+      });
     } catch (error) {
       if (error instanceof Error) setErrorMessage(error.message || "Anahtarlar yüklenemedi.");
       setVisibleSecrets([]);
+      setSecretPage({ total: 0, limit: SECRET_PAGE_SIZE, offset: nextOffset, hasMore: false });
     } finally {
       setLoading(false);
     }
-  }, [user, activeProject, activeEnv, providerFilter, tagFilter, typeFilter]);
+  }, [user?.id, activeProject, activeEnv, providerFilter, tagFilter, typeFilter, pageOffset]);
 
   useEffect(() => {
     void reloadSecrets();
@@ -604,7 +412,8 @@ export function ProjectsPage() {
       setShowCreateForm(false);
       setCreateForm(emptyForm);
       showToast("Anahtar oluşturuldu", "success");
-      await reloadSecrets();
+      setPageOffset(0);
+      await reloadSecrets(0);
     } catch (error) {
       if (error instanceof Error) setErrorMessage(error.message);
     }
@@ -627,7 +436,7 @@ export function ProjectsPage() {
       });
       setSecretModalMode("detail");
       showToast("Anahtar güncellendi", "success");
-      await reloadSecrets();
+      await reloadSecrets(pageOffset);
     } catch (error) {
       if (error instanceof Error) setErrorMessage(error.message);
     }
@@ -651,7 +460,7 @@ export function ProjectsPage() {
       setShowSecretModal(false);
       setSelectedSecretId("");
       updateQuery({ secret: null });
-      await reloadSecrets();
+      await reloadSecrets(pageOffset);
     } catch (error) {
       if (error instanceof Error) setErrorMessage(error.message);
     }
@@ -671,7 +480,7 @@ export function ProjectsPage() {
       const restored = await restoreSecretVersion({ secretId: selectedSecret.id, version });
       setSelectedSecretId(restored.id);
       showToast(`v${version} geri yüklendi`, "success");
-      await reloadSecrets();
+      await reloadSecrets(pageOffset);
       const versions = await fetchSecretVersions(restored.id);
       setSecretVersions(versions);
       setSecretModalMode("detail");
@@ -704,6 +513,18 @@ export function ProjectsPage() {
 
   // ─── Empty state (no project) ───────────────────────────────────────────────
   if (!activeProject) {
+    if (projectsLoading) {
+      return <Spinner text="Projeler yükleniyor..." />;
+    }
+    if (projectsError) {
+      return (
+        <div className="p-6">
+          <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive)]">
+            {projectsError}
+          </div>
+        </div>
+      );
+    }
     if (projects.length === 0) {
       return (
         <div className="flex h-full items-center justify-center p-8">
@@ -764,7 +585,7 @@ export function ProjectsPage() {
           <div>
             <h1 className="text-xl font-semibold text-[var(--foreground)]">{activeProject.name}</h1>
             <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
-              {visibleSecrets.length} anahtar
+              {secretPage.total} anahtar
             </p>
           </div>
         </div>
@@ -1064,6 +885,32 @@ export function ProjectsPage() {
               );
             })
           )}
+        </div>
+      )}
+
+      {!loading && secretPage.total > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--muted-foreground)]">
+          <span>
+            {secretPage.offset + 1}-{Math.min(secretPage.offset + secretPage.limit, secretPage.total)} / {secretPage.total}
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPageOffset((current) => Math.max(0, current - SECRET_PAGE_SIZE))}
+              disabled={secretPage.offset === 0}
+            >
+              Önceki
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPageOffset((current) => current + SECRET_PAGE_SIZE)}
+              disabled={!secretPage.hasMore}
+            >
+              Sonraki
+            </Button>
+          </div>
         </div>
       )}
 
@@ -1420,8 +1267,12 @@ export function ProjectsPage() {
         projectId={activeProject.id}
         projectName={activeProject.name}
         activeEnv={activeEnv}
-        onImported={() => void reloadSecrets()}
+        onImported={() => {
+          setPageOffset(0);
+          void reloadSecrets(0);
+        }}
       />
     </div>
   );
 }
+

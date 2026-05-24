@@ -1,20 +1,39 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "@core/auth/AuthContext";
 import { RequireAuth, RequireRole } from "@core/auth/RouteGuards";
 import { MainLayout } from "@core/layout/MainLayout";
+import { ProjectDataProvider } from "@core/projects/ProjectDataContext";
 import { AppUiProvider } from "@core/ui/AppUiContext";
+import { Spinner } from "@core/ui/Spinner";
 import { ToastViewport } from "@core/ui/ToastViewport";
 import { LoginPage } from "@features/auth/LoginPage";
 import { ResetPasswordPage } from "@features/auth/ResetPasswordPage";
 import { RegisterPage } from "@features/auth/RegisterPage";
-import { AuditPage } from "@features/audit/AuditPage";
-import { NotFoundPage } from "@features/not-found/NotFoundPage";
-import { ProjectManagePage } from "@features/project-manage/ProjectManagePage";
-import { ProjectsPage } from "@features/projects/ProjectsPage";
-import { OrganizationPage } from "@features/organization/OrganizationPage";
-import { SearchPage } from "@features/search/SearchPage";
-import { SettingsPage } from "@features/settings/SettingsPage";
-import { UsersPage } from "@features/users/UsersPage";
+
+const AuditPage = lazy(() => import("@features/audit/AuditPage").then((module) => ({ default: module.AuditPage })));
+const NotFoundPage = lazy(() => import("@features/not-found/NotFoundPage").then((module) => ({ default: module.NotFoundPage })));
+const ProjectsPage = lazy(() => import("@features/projects/ProjectsPage").then((module) => ({ default: module.ProjectsPage })));
+const SearchPage = lazy(() => import("@features/search/SearchPage").then((module) => ({ default: module.SearchPage })));
+const SettingsPage = lazy(() => import("@features/settings/SettingsPage").then((module) => ({ default: module.SettingsPage })));
+const TeamAccessPage = lazy(() => import("@features/team-access/TeamAccessPage").then((module) => ({ default: module.TeamAccessPage })));
+const UsersPage = lazy(() => import("@features/users/UsersPage").then((module) => ({ default: module.UsersPage })));
+
+function ProtectedLayout() {
+  return (
+    <ProjectDataProvider enabled>
+      <MainLayout />
+    </ProjectDataProvider>
+  );
+}
+
+function RouteFallback() {
+  return (
+    <div className="flex min-h-[16rem] items-center justify-center">
+      <Spinner text="Sayfa yukleniyor..." />
+    </div>
+  );
+}
 
 function App() {
   return (
@@ -27,24 +46,25 @@ function App() {
             <Route path="/reset-password" element={<ResetPasswordPage />} />
 
             <Route element={<RequireAuth />}>
-              <Route element={<MainLayout />}>
-                <Route path="/" element={<ProjectsPage />} />
-                <Route path="/projects" element={<ProjectsPage />} />
-                <Route path="/search" element={<SearchPage />} />
-                <Route path="/settings" element={<SettingsPage />} />
+              <Route element={<ProtectedLayout />}>
+                <Route path="/" element={<Suspense fallback={<RouteFallback />}><ProjectsPage /></Suspense>} />
+                <Route path="/projects" element={<Suspense fallback={<RouteFallback />}><ProjectsPage /></Suspense>} />
+                <Route path="/search" element={<Suspense fallback={<RouteFallback />}><SearchPage /></Suspense>} />
+                <Route path="/settings" element={<Suspense fallback={<RouteFallback />}><SettingsPage /></Suspense>} />
                 <Route path="/import" element={<Navigate to="/projects" replace />} />
 
                 <Route element={<RequireRole allowed={["admin", "member"]} />}>
-                  <Route path="/organizations" element={<OrganizationPage />} />
-                  <Route path="/project-manage" element={<ProjectManagePage />} />
+                  <Route path="/team-access" element={<Suspense fallback={<RouteFallback />}><TeamAccessPage /></Suspense>} />
+                  <Route path="/organizations" element={<Navigate to="/team-access" replace />} />
+                  <Route path="/project-manage" element={<Navigate to="/team-access" replace />} />
                 </Route>
 
                 <Route element={<RequireRole allowed={["admin"]} />}>
-                  <Route path="/users" element={<UsersPage />} />
-                  <Route path="/audit" element={<AuditPage />} />
+                  <Route path="/users" element={<Suspense fallback={<RouteFallback />}><UsersPage /></Suspense>} />
+                  <Route path="/audit" element={<Suspense fallback={<RouteFallback />}><AuditPage /></Suspense>} />
                 </Route>
 
-                <Route path="*" element={<NotFoundPage />} />
+                <Route path="*" element={<Suspense fallback={<RouteFallback />}><NotFoundPage /></Suspense>} />
               </Route>
             </Route>
           </Routes>

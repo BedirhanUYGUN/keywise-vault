@@ -1,22 +1,27 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, Check, FolderOpen, Key, Plus, Save, Trash2, Users, X } from "lucide-react";
+import { AlertCircle, Check, Copy, ExternalLink, FolderOpen, Key, Plus, RefreshCw, Save, Trash2, Users, X } from "lucide-react";
 import {
   addProjectMember,
   createServiceToken,
+  createOrganizationInvite,
   createProject,
   deleteProject,
+  fetchOrganizationInvites,
   fetchServiceTokens,
   fetchProjectDetails,
   fetchUsers,
+  revokeOrganizationInvite,
   removeProjectMember,
   revokeServiceToken,
+  rotateOrganizationInvite,
   updateEnvironmentAccess,
   updateProjectMemberRole,
   updateProject,
 } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
 import { formatDateTimeTr } from "@core/format";
-import type { Environment, ManagedUser, ProjectDetail, Role, ServiceTokenInfo } from "@core/types";
+import { useProjectData } from "@core/projects/ProjectDataContext";
+import type { Environment, Invite, ManagedUser, ProjectDetail, Role, ServiceTokenInfo } from "@core/types";
 import { useAppUi } from "@core/ui/AppUiContext";
 import { Badge } from "@core/ui/Badge";
 import { Button } from "@core/ui/Button";
@@ -25,15 +30,19 @@ import { Input } from "@core/ui/Input";
 import { Label } from "@core/ui/Label";
 import { Select } from "@core/ui/Select";
 import { Spinner } from "@core/ui/Spinner";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@core/ui/Tabs";
 import { cn } from "@core/ui/cn";
 
 const roleOptions: Role[] = ["admin", "member", "viewer"];
 const roleLabels: Record<Role, string> = { admin: "Yönetici", member: "Üye", viewer: "İzleyici" };
 const envOptions: Environment[] = ["local", "dev", "prod"];
 
-export function ProjectManagePage() {
+type TeamAccessTab = "projects" | "members" | "invites" | "tokens";
+
+export function TeamAccessPage() {
   const { user } = useAuth();
   const { showToast, confirm } = useAppUi();
+  const { refreshProjects } = useProjectData();
 
   const [projects, setProjects] = useState<ProjectDetail[]>([]);
   const [allUsers, setAllUsers] = useState<ManagedUser[]>([]);
@@ -58,6 +67,11 @@ export function ProjectManagePage() {
   const [serviceTokens, setServiceTokens] = useState<ServiceTokenInfo[]>([]);
   const [serviceTokenName, setServiceTokenName] = useState("");
   const [latestServiceToken, setLatestServiceToken] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<TeamAccessTab>("projects");
+  const [invites, setInvites] = useState<Invite[]>([]);
+  const [expiresInHours, setExpiresInHours] = useState(720);
+  const [maxUses, setMaxUses] = useState(0);
+  const [latestInviteCode, setLatestInviteCode] = useState<string | null>(null);
 
   const parseErrorMessage = (message: string) => {
     if (message.includes("Forbidden") || message.includes("403")) {
@@ -111,10 +125,14 @@ export function ProjectManagePage() {
   useEffect(() => {
     if (!selected) {
       setServiceTokens([]);
+      setInvites([]);
       return;
     }
     void fetchServiceTokens(selected.id)
       .then((rows) => setServiceTokens(rows))
+      .catch((error: Error) => setErrorMessage(parseErrorMessage(error.message)));
+    void fetchOrganizationInvites(selected.id)
+      .then((rows) => setInvites(rows))
       .catch((error: Error) => setErrorMessage(parseErrorMessage(error.message)));
   }, [selectedId]);
 
@@ -135,6 +153,7 @@ export function ProjectManagePage() {
       setCreateForm({ name: "", slug: "", description: "", tags: "" });
       showToast("Proje oluşturuldu", "success");
       await loadData();
+      await refreshProjects();
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
     }
@@ -153,6 +172,7 @@ export function ProjectManagePage() {
       setEditMode(false);
       showToast("Proje güncellendi", "success");
       await loadData();
+      await refreshProjects();
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
     }
@@ -174,6 +194,7 @@ export function ProjectManagePage() {
       setSelectedId(null);
       showToast("Proje silindi", "success");
       await loadData();
+      await refreshProjects();
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
     }
@@ -187,6 +208,7 @@ export function ProjectManagePage() {
       setAddMemberUserId("");
       showToast("Üye eklendi", "success");
       await loadData();
+      await refreshProjects();
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
     }
@@ -207,6 +229,7 @@ export function ProjectManagePage() {
       await removeProjectMember({ projectId: selected.id, userId });
       showToast("Üye çıkarıldı", "success");
       await loadData();
+      await refreshProjects();
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
     }
@@ -223,6 +246,7 @@ export function ProjectManagePage() {
       });
       showToast("Üye rolü güncellendi", "success");
       await loadData();
+      await refreshProjects();
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
     }
@@ -240,6 +264,7 @@ export function ProjectManagePage() {
         canExport: accessExport,
       });
       showToast("Ortam erişimi güncellendi", "success");
+      await refreshProjects();
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
     }
@@ -278,6 +303,79 @@ export function ProjectManagePage() {
     }
   };
 
+  const refreshInvites = async () => {
+    if (!selected) return;
+    setInvites(await fetchOrganizationInvites(selected.id));
+  };
+
+  const handleCreateInvite = async () => {
+    if (!selected) return;
+    try {
+      setErrorMessage("");
+      const created = await createOrganizationInvite({ projectId: selected.id, expiresInHours, maxUses });
+      setLatestInviteCode(created.code);
+      showToast("Yeni davet anahtarı oluşturuldu", "success");
+      await refreshInvites();
+    } catch (error) {
+      if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
+    }
+  };
+
+  const handleRotateInvite = async () => {
+    if (!selected) return;
+    try {
+      setErrorMessage("");
+      const created = await rotateOrganizationInvite({ projectId: selected.id, expiresInHours, maxUses });
+      setLatestInviteCode(created.code);
+      showToast("Aktif davet anahtarı yenilendi", "success");
+      await refreshInvites();
+    } catch (error) {
+      if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
+    }
+  };
+
+  const handleRevokeInvite = async (inviteId: string) => {
+    if (!selected) return;
+    const approved = await confirm({
+      title: "Daveti İptal Et",
+      message: "Bu davet anahtarı pasif edilsin mi?",
+      confirmLabel: "Pasif Et",
+      cancelLabel: "Vazgeç",
+      variant: "danger",
+    });
+    if (!approved) return;
+
+    try {
+      setErrorMessage("");
+      await revokeOrganizationInvite({ projectId: selected.id, inviteId });
+      showToast("Davet anahtarı pasif edildi", "success");
+      await refreshInvites();
+    } catch (error) {
+      if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
+    }
+  };
+
+  const copyLatestInviteCode = async () => {
+    if (!latestInviteCode) return;
+    try {
+      await navigator.clipboard.writeText(latestInviteCode);
+      showToast("Davet anahtarı panoya kopyalandı", "success");
+    } catch {
+      showToast("Kopyalama başarısız oldu", "error");
+    }
+  };
+
+  const copyLatestInviteLink = async () => {
+    if (!latestInviteCode) return;
+    const inviteLink = `${window.location.origin}/register?inviteCode=${encodeURIComponent(latestInviteCode)}`;
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      showToast("Davet bağlantısı panoya kopyalandı", "success");
+    } catch {
+      showToast("Bağlantı kopyalanamadı", "error");
+    }
+  };
+
   if (!user) return null;
 
   const availableUsers = selected
@@ -289,7 +387,7 @@ export function ProjectManagePage() {
       {/* Left panel: project list */}
       <div className="w-72 shrink-0 border-r border-[var(--border)] flex flex-col overflow-hidden">
         <div className="flex items-center justify-between px-4 py-4 border-b border-[var(--border)]">
-          <h1 className="text-base font-semibold text-[var(--foreground)]">Proje Yönetimi</h1>
+          <h1 className="text-base font-semibold text-[var(--foreground)]">Ekip & Erişim</h1>
           <Button
             size="sm"
             variant={showCreate ? "outline" : "default"}
@@ -411,6 +509,35 @@ export function ProjectManagePage() {
               </div>
             </div>
 
+            <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as TeamAccessTab)} className="space-y-4">
+              <TabsList className="flex w-full justify-start overflow-x-auto">
+                <TabsTrigger value="projects">Projeler</TabsTrigger>
+                <TabsTrigger value="members">Üyeler</TabsTrigger>
+                <TabsTrigger value="invites">Davetler</TabsTrigger>
+                <TabsTrigger value="tokens">Servis Tokenları</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="projects" className="space-y-4">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-sm">Proje Özeti</CardTitle>
+                  </CardHeader>
+                  <CardContent className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
+                    <div>
+                      <span className="text-xs text-[var(--muted-foreground)]">Slug</span>
+                      <p className="font-medium text-[var(--foreground)]">{selected.slug}</p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-[var(--muted-foreground)]">Üye</span>
+                      <p className="font-medium text-[var(--foreground)]">{selected.members.length}</p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-[var(--muted-foreground)]">Etiket</span>
+                      <p className="font-medium text-[var(--foreground)]">{selected.tags.length || "-"}</p>
+                    </div>
+                  </CardContent>
+                </Card>
+
             {/* Edit form */}
             {editMode && (
               <Card>
@@ -453,8 +580,10 @@ export function ProjectManagePage() {
                 </CardContent>
               </Card>
             )}
+              </TabsContent>
 
             {/* Members */}
+              <TabsContent value="members" className="space-y-4">
             <Card>
               <CardHeader>
                 <CardTitle className="text-sm flex items-center gap-2">
@@ -592,8 +721,117 @@ export function ProjectManagePage() {
                 </div>
               </CardContent>
             </Card>
+              </TabsContent>
+
+              <TabsContent value="invites" className="space-y-4">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-sm flex items-center gap-2">
+                      <Key className="h-4 w-4" />
+                      Davet Anahtarı Ayarları
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="invite-expires-hours">Geçerlilik (saat)</Label>
+                        <Input
+                          id="invite-expires-hours"
+                          type="number"
+                          min={1}
+                          max={8760}
+                          value={expiresInHours}
+                          onChange={(event) => setExpiresInHours(Number(event.target.value || 1))}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="invite-max-uses">Kullanım Limiti (0 = sınırsız)</Label>
+                        <Input
+                          id="invite-max-uses"
+                          type="number"
+                          min={0}
+                          max={10000}
+                          value={maxUses}
+                          onChange={(event) => setMaxUses(Number(event.target.value || 0))}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" onClick={() => void handleCreateInvite()}>
+                        <Plus className="h-3.5 w-3.5" />
+                        Anahtar Üret
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => void handleRotateInvite()}>
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Anahtar Yenile
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {latestInviteCode && (
+                  <Card className="border-[var(--primary)]/30">
+                    <CardHeader>
+                      <CardTitle className="text-sm">Son Üretilen Davet Anahtarı</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <code className="block rounded bg-[var(--muted)] px-3 py-2 font-mono text-sm break-all">
+                        {latestInviteCode}
+                      </code>
+                      <div className="flex flex-wrap gap-2">
+                        <Button size="sm" variant="outline" onClick={() => void copyLatestInviteCode()}>
+                          <Copy className="h-3.5 w-3.5" />
+                          Kopyala
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => void copyLatestInviteLink()}>
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Davet Linki Kopyala
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-sm">Mevcut Davet Anahtarları</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2">
+                    {invites.length === 0 && (
+                      <p className="text-sm text-[var(--muted-foreground)]">Davet anahtarı bulunmuyor.</p>
+                    )}
+                    {invites.map((invite) => (
+                      <div
+                        key={invite.id}
+                        className="flex flex-wrap items-center gap-3 rounded-md border border-[var(--border)] px-3 py-2"
+                      >
+                        <Badge variant={invite.isActive ? "success" : "secondary"}>
+                          {invite.isActive ? "Aktif" : "Pasif"}
+                        </Badge>
+                        <span className="text-xs text-[var(--muted-foreground)]">
+                          Kullanım: {invite.usedCount}/{invite.maxUses === 0 ? "sınırsız" : invite.maxUses}
+                        </span>
+                        <span className="text-xs text-[var(--muted-foreground)]">
+                          Bitiş: {formatDateTimeTr(invite.expiresAt, "Yok")}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          onClick={() => void handleRevokeInvite(invite.id)}
+                          disabled={!invite.isActive}
+                          className="ml-auto"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          Pasif Et
+                        </Button>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              </TabsContent>
 
             {/* Service tokens */}
+              <TabsContent value="tokens" className="space-y-4">
             <Card>
               <CardHeader>
                 <CardTitle className="text-sm flex items-center gap-2">
@@ -671,6 +909,8 @@ export function ProjectManagePage() {
                 </div>
               </CardContent>
             </Card>
+              </TabsContent>
+            </Tabs>
           </div>
         ) : (
           <div className="flex flex-col items-center justify-center h-full py-16 text-center px-6">

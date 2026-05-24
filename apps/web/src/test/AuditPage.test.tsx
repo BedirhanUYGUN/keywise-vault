@@ -17,6 +17,16 @@ vi.mock("@core/auth/AuthContext", () => ({
   }),
 }));
 
+vi.mock("@core/projects/ProjectDataContext", () => ({
+  useProjectData: () => ({
+    projects: [{ id: "apollo", name: "Apollo", tags: [], keyCount: 1, prodAccess: true }],
+    loading: false,
+    error: "",
+    refreshProjects: vi.fn(),
+    getProjectById: vi.fn(),
+  }),
+}));
+
 describe("AuditPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();

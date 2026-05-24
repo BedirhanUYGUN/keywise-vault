@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { ProjectManagePage } from "@features/project-manage/ProjectManagePage";
+import { TeamAccessPage } from "@features/team-access/TeamAccessPage";
 import type { ManagedUser, ProjectDetail } from "@core/types";
 
 // --- Mock data ---
@@ -24,6 +24,10 @@ const mockAllUsers: ManagedUser[] = [
 // --- Mock'lar ---
 const mockFetchProjectDetails = vi.fn();
 const mockFetchUsers = vi.fn();
+const mockFetchOrganizationInvites = vi.fn();
+const mockCreateOrganizationInvite = vi.fn();
+const mockRotateOrganizationInvite = vi.fn();
+const mockRevokeOrganizationInvite = vi.fn();
 const mockCreateProject = vi.fn();
 const mockUpdateProject = vi.fn();
 const mockDeleteProject = vi.fn();
@@ -35,10 +39,15 @@ const mockRemoveProjectMember = vi.fn();
 const mockRevokeServiceToken = vi.fn();
 const mockUpdateEnvironmentAccess = vi.fn();
 const mockShowToast = vi.fn();
+const mockRefreshProjects = vi.fn();
 
 vi.mock("@core/api/client", () => ({
   fetchProjectDetails: (...args: unknown[]) => mockFetchProjectDetails(...args),
   fetchUsers: (...args: unknown[]) => mockFetchUsers(...args),
+  fetchOrganizationInvites: (...args: unknown[]) => mockFetchOrganizationInvites(...args),
+  createOrganizationInvite: (...args: unknown[]) => mockCreateOrganizationInvite(...args),
+  rotateOrganizationInvite: (...args: unknown[]) => mockRotateOrganizationInvite(...args),
+  revokeOrganizationInvite: (...args: unknown[]) => mockRevokeOrganizationInvite(...args),
   createProject: (...args: unknown[]) => mockCreateProject(...args),
   updateProject: (...args: unknown[]) => mockUpdateProject(...args),
   deleteProject: (...args: unknown[]) => mockDeleteProject(...args),
@@ -58,20 +67,38 @@ vi.mock("@core/auth/AuthContext", () => ({
   }),
 }));
 
+vi.mock("@core/projects/ProjectDataContext", () => ({
+  useProjectData: () => ({ refreshProjects: mockRefreshProjects }),
+}));
+
 vi.mock("@core/ui/AppUiContext", () => ({
   useAppUi: () => ({ showToast: mockShowToast, confirm: () => Promise.resolve(true), dismissConfirm: () => {}, confirmDialog: null }),
 }));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockRefreshProjects.mockResolvedValue(undefined);
   mockFetchProjectDetails.mockResolvedValue(mockProjects);
   mockFetchUsers.mockResolvedValue(mockAllUsers);
   mockFetchServiceTokens.mockResolvedValue([]);
+  mockFetchOrganizationInvites.mockResolvedValue([]);
+  mockCreateOrganizationInvite.mockResolvedValue({
+    id: "inv-1",
+    projectId: "p1",
+    isActive: true,
+    maxUses: 0,
+    usedCount: 0,
+    expiresAt: null,
+    lastUsedAt: null,
+    createdAt: "2026-01-01T00:00:00Z",
+    codePreview: "hidden",
+    code: "Aa1!Bb2@Cc3#",
+  });
 });
 
-describe("ProjectManagePage", () => {
+describe("TeamAccessPage", () => {
   it("proje listesini gosterir", async () => {
-    render(<ProjectManagePage />);
+    render(<TeamAccessPage />);
 
     await waitFor(() => {
       expect(screen.getAllByText("Apollo API").length).toBeGreaterThanOrEqual(1);
@@ -80,7 +107,7 @@ describe("ProjectManagePage", () => {
 
   it("yeni proje olusturma formu acilir", async () => {
     const user = userEvent.setup();
-    render(<ProjectManagePage />);
+    render(<TeamAccessPage />);
 
     await waitFor(() => expect(screen.getAllByText("Apollo API").length).toBeGreaterThanOrEqual(1));
     // The button is labeled "Yeni" (not "Yeni Proje") in the new UI
@@ -100,7 +127,7 @@ describe("ProjectManagePage", () => {
       members: [],
     });
     const user = userEvent.setup();
-    render(<ProjectManagePage />);
+    render(<TeamAccessPage />);
 
     await waitFor(() => expect(screen.getAllByText("Apollo API").length).toBeGreaterThanOrEqual(1));
     await user.click(screen.getByRole("button", { name: /Yeni/i }));
@@ -119,11 +146,12 @@ describe("ProjectManagePage", () => {
 
   it("proje secildiginde detay goruntulenir", async () => {
     const user = userEvent.setup();
-    render(<ProjectManagePage />);
+    render(<TeamAccessPage />);
 
     await waitFor(() => expect(screen.getAllByText("Apollo API").length).toBeGreaterThanOrEqual(1));
     // Click the project name button in the left panel (first occurrence)
     await user.click(screen.getAllByText("Apollo API")[0]);
+    await user.click(screen.getByRole("tab", { name: /Üyeler/i }));
 
     // After selection, slug and member email appear (slug appears in both panels — use getAllByText)
     await waitFor(() => {
@@ -135,7 +163,7 @@ describe("ProjectManagePage", () => {
   it("proje silinir", async () => {
     mockDeleteProject.mockResolvedValueOnce(undefined);
     const user = userEvent.setup();
-    render(<ProjectManagePage />);
+    render(<TeamAccessPage />);
 
     await waitFor(() => expect(screen.getAllByText("Apollo API").length).toBeGreaterThanOrEqual(1));
 
@@ -147,6 +175,22 @@ describe("ProjectManagePage", () => {
     await waitFor(() => {
       expect(mockDeleteProject).toHaveBeenCalledWith("p1");
       expect(mockShowToast).toHaveBeenCalledWith("Proje silindi", "success");
+    });
+  });
+
+  it("davetler sekmesinde yeni davet anahtari uretir", async () => {
+    const user = userEvent.setup();
+    render(<TeamAccessPage />);
+
+    await waitFor(() => expect(screen.getAllByText("Apollo API").length).toBeGreaterThanOrEqual(1));
+    await user.click(screen.getByRole("tab", { name: /Davetler/i }));
+    await user.click(screen.getByRole("button", { name: /Anahtar Üret/i }));
+
+    await waitFor(() => {
+      expect(mockCreateOrganizationInvite).toHaveBeenCalledWith(
+        expect.objectContaining({ projectId: "p1" }),
+      );
+      expect(screen.getByText("Aa1!Bb2@Cc3#")).toBeInTheDocument();
     });
   });
 });

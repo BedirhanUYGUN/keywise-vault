@@ -7,6 +7,7 @@ import type {
   InviteCreateResult,
   ManagedUser,
   OrganizationSummary,
+  PaginatedResponse,
   Project,
   ProjectDetail,
   ProjectMemberOut,
@@ -52,6 +53,7 @@ type RequestOptions = {
   responseType?: "json" | "text";
   skipAuthRefresh?: boolean;
   _isRetry?: boolean;
+  signal?: AbortSignal;
 };
 
 export type ProjectSummary = Project & { keyCount: number; prodAccess: boolean };
@@ -224,6 +226,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     method: options.method ?? "GET",
     headers,
     body: options.body ? JSON.stringify(options.body) : undefined,
+    signal: options.signal,
     ...(isDesktop ? {} : { credentials: "include" as RequestCredentials }),
   });
 
@@ -418,14 +421,20 @@ export function fetchProjectSecrets(params: {
   provider?: string;
   tag?: string;
   type?: string;
+  limit?: number;
+  offset?: number;
+  signal?: AbortSignal;
 }) {
-  return request<Secret[]>(`/projects/${params.projectId}/secrets`, {
+  return request<PaginatedResponse<Secret>>(`/projects/${params.projectId}/secrets`, {
     query: {
       env: params.env,
       provider: params.provider,
       tag: params.tag,
       type: params.type,
+      limit: params.limit?.toString(),
+      offset: params.offset?.toString(),
     },
+    signal: params.signal,
   });
 }
 
@@ -474,15 +483,21 @@ export function searchSecrets(params: {
   tag?: string;
   environment?: Environment;
   type?: string;
+  limit?: number;
+  offset?: number;
+  signal?: AbortSignal;
 }) {
-  return request<Secret[]>("/search", {
+  return request<PaginatedResponse<Secret>>("/search", {
     query: {
       q: params.query,
       provider: params.provider,
       tag: params.tag,
       environment: params.environment,
       type: params.type,
+      limit: params.limit?.toString(),
+      offset: params.offset?.toString(),
     },
+    signal: params.signal,
   });
 }
 

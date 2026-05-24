@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ExternalLink, Search, X } from "lucide-react";
-import { fetchProjects, searchSecrets, type ProjectSummary } from "@core/api/client";
+import { searchSecrets } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
+import { useProjectData } from "@core/projects/ProjectDataContext";
 import type { Environment, Secret, SecretType } from "@core/types";
 import { Badge } from "@core/ui/Badge";
 import { Button } from "@core/ui/Button";
@@ -12,6 +13,15 @@ import { Spinner } from "@core/ui/Spinner";
 
 const environments: Array<Environment | "all"> = ["all", "local", "dev", "prod"];
 const secretTypes: Array<SecretType | "all"> = ["all", "key", "token", "endpoint"];
+const SEARCH_PAGE_SIZE = 20;
+
+type SearchCriteria = {
+  query: string;
+  providerFilter: string;
+  tagFilter: string;
+  environmentFilter: Environment | "all";
+  typeFilter: SecretType | "all";
+};
 
 const envBadgeVariant: Record<string, "default" | "success" | "warning" | "destructive" | "secondary" | "outline"> = {
   local: "secondary",
@@ -21,65 +31,104 @@ const envBadgeVariant: Record<string, "default" | "success" | "warning" | "destr
 
 export function SearchPage() {
   const { user } = useAuth();
+  const { projects } = useProjectData();
   const [query, setQuery] = useState("");
   const [providerFilter, setProviderFilter] = useState("all");
   const [tagFilter, setTagFilter] = useState("all");
   const [environmentFilter, setEnvironmentFilter] = useState<Environment | "all">("all");
   const [typeFilter, setTypeFilter] = useState<SecretType | "all">("all");
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [results, setResults] = useState<Secret[]>([]);
+  const [resultPage, setResultPage] = useState({
+    total: 0,
+    limit: SEARCH_PAGE_SIZE,
+    offset: 0,
+    hasMore: false,
+  });
+  const [pageOffset, setPageOffset] = useState(0);
+  const [appliedCriteria, setAppliedCriteria] = useState<SearchCriteria | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
 
-  useEffect(() => {
-    if (!user) return;
-    void fetchProjects()
-      .then(setProjects)
-      .catch((error: Error) => setErrorMessage(error.message));
-  }, [user]);
-
   const providers = useMemo(() => Array.from(new Set(results.map((item) => item.provider))), [results]);
   const tags = useMemo(() => Array.from(new Set(results.flatMap((item) => item.tags))), [results]);
 
-  const hasCriteria = () => (
-    Boolean(query.trim()) ||
-    providerFilter !== "all" ||
-    tagFilter !== "all" ||
-    environmentFilter !== "all" ||
-    typeFilter !== "all"
+  const hasCriteria = useMemo(
+    () => Boolean(query.trim()) ||
+      providerFilter !== "all" ||
+      tagFilter !== "all" ||
+      environmentFilter !== "all" ||
+      typeFilter !== "all",
+    [query, providerFilter, tagFilter, environmentFilter, typeFilter],
   );
 
-  const runSearch = async () => {
-    if (!user) return;
-    setHasSearched(true);
+  useEffect(() => {
+    if (!user?.id || !appliedCriteria) return;
 
-    if (!hasCriteria()) {
-      setResults([]);
+    const controller = new AbortController();
+
+    const runSearch = async () => {
+      setHasSearched(true);
       setErrorMessage("");
+      setLoading(true);
+
+      try {
+        const page = await searchSecrets({
+          query: appliedCriteria.query,
+          provider: appliedCriteria.providerFilter === "all" ? undefined : appliedCriteria.providerFilter,
+          tag: appliedCriteria.tagFilter === "all" ? undefined : appliedCriteria.tagFilter,
+          environment: appliedCriteria.environmentFilter === "all" ? undefined : appliedCriteria.environmentFilter,
+          type: appliedCriteria.typeFilter === "all" ? undefined : appliedCriteria.typeFilter,
+          limit: SEARCH_PAGE_SIZE,
+          offset: pageOffset,
+          signal: controller.signal,
+        });
+        setResults(page.items);
+        setResultPage({
+          total: page.total,
+          limit: page.limit,
+          offset: page.offset,
+          hasMore: page.hasMore,
+        });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setResults([]);
+        setResultPage({ total: 0, limit: SEARCH_PAGE_SIZE, offset: pageOffset, hasMore: false });
+        if (error instanceof Error) {
+          setErrorMessage(error.message || "Arama başarısız.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+
+    void runSearch();
+
+    return () => {
+      controller.abort();
+    };
+  }, [appliedCriteria, pageOffset, user?.id]);
+
+  const applySearch = () => {
+    if (!hasCriteria) {
+      setAppliedCriteria(null);
+      setResults([]);
+      setResultPage({ total: 0, limit: SEARCH_PAGE_SIZE, offset: 0, hasMore: false });
+      setPageOffset(0);
+      setErrorMessage("");
+      setHasSearched(true);
+      setLoading(false);
       return;
     }
 
-    setErrorMessage("");
-    setLoading(true);
-
-    try {
-      const secrets = await searchSecrets({
-        query,
-        provider: providerFilter === "all" ? undefined : providerFilter,
-        tag: tagFilter === "all" ? undefined : tagFilter,
-        environment: environmentFilter === "all" ? undefined : environmentFilter,
-        type: typeFilter === "all" ? undefined : typeFilter,
-      });
-      setResults(secrets);
-    } catch (error) {
-      setResults([]);
-      if (error instanceof Error) {
-        setErrorMessage(error.message || "Arama başarısız.");
-      }
-    } finally {
-      setLoading(false);
-    }
+    setPageOffset(0);
+    setAppliedCriteria({
+      query: query.trim(),
+      providerFilter,
+      tagFilter,
+      environmentFilter,
+      typeFilter,
+    });
   };
 
   const clearFilters = () => {
@@ -89,6 +138,9 @@ export function SearchPage() {
     setEnvironmentFilter("all");
     setTypeFilter("all");
     setResults([]);
+    setResultPage({ total: 0, limit: SEARCH_PAGE_SIZE, offset: 0, hasMore: false });
+    setPageOffset(0);
+    setAppliedCriteria(null);
     setErrorMessage("");
     setHasSearched(false);
   };
@@ -106,7 +158,7 @@ export function SearchPage() {
         className="flex flex-wrap gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          void runSearch();
+          applySearch();
         }}
       >
         <div className="relative flex-1 min-w-[200px]">
@@ -231,16 +283,36 @@ export function SearchPage() {
             <p className="text-sm text-[var(--muted-foreground)] max-w-sm">
               {hasSearched
                 ? "Mevcut filtrelerle eşleşen anahtar bulunamadı. Filtrelerinizi değiştirmeyi deneyin."
-                : "Sorgu veya filtreleri seçip Ara butonuna basın."}
+                : "Sorgu yazın veya filtre seçin; sonuçları görmek için Ara butonuna basın."}
             </p>
           </div>
         )}
       </div>
 
       {results.length > 0 && !loading && (
-        <p className="text-xs text-[var(--muted-foreground)] text-right">
-          {results.length} sonuç bulundu
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--muted-foreground)]">
+          <span>
+            {resultPage.offset + 1}-{Math.min(resultPage.offset + resultPage.limit, resultPage.total)} / {resultPage.total} sonuç
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setPageOffset((current) => Math.max(0, current - SEARCH_PAGE_SIZE))}
+              disabled={resultPage.offset === 0}
+            >
+              Önceki
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setPageOffset((current) => current + SEARCH_PAGE_SIZE)}
+              disabled={!resultPage.hasMore}
+            >
+              Sonraki
+            </Button>
+          </div>
+        </div>
       )}
     </div>
   );

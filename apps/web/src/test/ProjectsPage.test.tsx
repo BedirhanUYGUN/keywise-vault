@@ -21,7 +21,7 @@ const mockSecrets: Secret[] = [
     environment: "dev",
     keyName: "STRIPE_KEY",
     version: 1,
-    valueMasked: "sk_***xxx",
+    valueMasked: "********",
     updatedAt: "2025-06-01T12:00:00Z",
     tags: ["payment"],
     notes: "Test key",
@@ -37,7 +37,7 @@ const mockSecrets: Secret[] = [
     environment: "dev",
     keyName: "DATABASE_URL",
     version: 2,
-    valueMasked: "postgres://***",
+    valueMasked: "********",
     updatedAt: "2025-06-02T12:00:00Z",
     tags: ["infra"],
     notes: "",
@@ -58,6 +58,11 @@ const mockRestoreSecretVersion = vi.fn();
 const mockTrackCopyEvent = vi.fn();
 const mockShowToast = vi.fn();
 const mockCopyWithTimer = vi.fn();
+let mockProjectData = {
+  projects: mockProjectList,
+  loading: false,
+  error: "",
+};
 
 vi.mock("@core/api/client", () => ({
   fetchProjects: (...args: unknown[]) => mockFetchProjects(...args),
@@ -76,6 +81,10 @@ vi.mock("@core/auth/AuthContext", () => ({
     user: { id: "u1", email: "admin@test.com", name: "Admin", role: "admin", assignments: [], preferences: {} },
     loading: false,
   }),
+}));
+
+vi.mock("@core/projects/ProjectDataContext", () => ({
+  useProjectData: () => mockProjectData,
 }));
 
 vi.mock("@core/ui/AppUiContext", () => ({
@@ -102,8 +111,15 @@ function renderPage(initialEntries: string[] = ["/projects?project=p1"]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockProjectData = { projects: mockProjectList, loading: false, error: "" };
   mockFetchProjects.mockResolvedValue(mockProjectList);
-  mockFetchProjectSecrets.mockResolvedValue(mockSecrets);
+  mockFetchProjectSecrets.mockResolvedValue({
+    items: mockSecrets,
+    total: 2,
+    limit: 20,
+    offset: 0,
+    hasMore: false,
+  });
   mockFetchSecretVersions.mockResolvedValue([]);
 });
 
@@ -127,6 +143,33 @@ describe("ProjectsPage", () => {
       // Stripe Key appears in the list
       expect(screen.getAllByText("Stripe Key").length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText("DB URL")).toBeInTheDocument();
+    });
+  });
+
+  it("sayfa degisiminde limit ve offset ile secret listesini yeniler", async () => {
+    const user = userEvent.setup();
+    mockFetchProjectSecrets.mockResolvedValueOnce({
+      items: mockSecrets,
+      total: 25,
+      limit: 20,
+      offset: 0,
+      hasMore: true,
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(mockFetchProjectSecrets).toHaveBeenLastCalledWith(
+        expect.objectContaining({ projectId: "p1", limit: 20, offset: 0 }),
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: /sonraki/i }));
+
+    await waitFor(() => {
+      expect(mockFetchProjectSecrets).toHaveBeenLastCalledWith(
+        expect.objectContaining({ projectId: "p1", limit: 20, offset: 20 }),
+      );
     });
   });
 
@@ -191,7 +234,7 @@ describe("ProjectsPage", () => {
   });
 
   it("atanmış proje yoksa uyari gosterir", async () => {
-    mockFetchProjects.mockResolvedValueOnce([]);
+    mockProjectData = { projects: [], loading: false, error: "" };
     renderPage(["/projects"]);
 
     await waitFor(() => {
@@ -214,8 +257,7 @@ describe("ProjectsPage", () => {
       { id: "p1", name: "Apollo API", tags: ["api", "backend"], keyCount: 3, prodAccess: true },
       { id: "p2", name: "Web App", tags: [], keyCount: 0, prodAccess: false },
     ];
-    mockFetchProjects.mockReset();
-    mockFetchProjects.mockResolvedValue(multiProjects);
+    mockProjectData = { projects: multiProjects, loading: false, error: "" };
     renderPage(["/projects"]);
 
     await waitFor(() => {

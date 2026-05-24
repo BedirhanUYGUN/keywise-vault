@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { ClipboardList, Filter } from "lucide-react";
-import { fetchAudit, fetchProjects, type ProjectSummary } from "@core/api/client";
+import { fetchAudit } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
 import { formatDateTimeTr } from "@core/format";
+import { useProjectData } from "@core/projects/ProjectDataContext";
 import type { AuditEvent } from "@core/types";
 import { Badge } from "@core/ui/Badge";
 import { Button } from "@core/ui/Button";
@@ -67,8 +68,8 @@ const actionBadgeVariant: Record<string, "default" | "success" | "warning" | "de
 
 export function AuditPage() {
   const { user } = useAuth();
+  const { projects, error: projectsError } = useProjectData();
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [actionFilter, setActionFilter] = useState<(typeof actionOptions)[number]>("all");
   const [projectFilter, setProjectFilter] = useState("all");
   const [userEmailFilter, setUserEmailFilter] = useState("");
@@ -83,13 +84,6 @@ export function AuditPage() {
   });
   const [errorMessage, setErrorMessage] = useState("");
   const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (!user) return;
-    void fetchProjects()
-      .then(setProjects)
-      .catch((error: Error) => setErrorMessage(error.message || "Projeler yüklenemedi."));
-  }, [user?.id]);
 
   const loadAudit = async () => {
     if (!user) return;
@@ -210,6 +204,11 @@ export function AuditPage() {
       {errorMessage && (
         <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive)]">
           {errorMessage}
+        </div>
+      )}
+      {projectsError && (
+        <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive)]">
+          {projectsError}
         </div>
       )}
       {loading && <Spinner text="Denetim kayıtları yükleniyor..." />}

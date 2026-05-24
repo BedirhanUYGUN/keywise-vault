@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { fetchProjects, type ProjectSummary } from "../api/client";
+import { useProjectData } from "../projects/ProjectDataContext";
 import { isTauriRuntime } from "../platform/runtime";
 import { Modal } from "../ui/Modal";
 import { cn } from "../ui/cn";
@@ -11,8 +11,6 @@ import {
   Settings,
   Users,
   ClipboardList,
-  Building2,
-  FolderCog,
   LogOut,
   Menu,
   X,
@@ -25,11 +23,12 @@ import {
 const pageTitles: Record<string, string> = {
   "/": "Projeler",
   "/projects": "Projeler",
-  "/organizations": "Organizasyonlar",
+  "/team-access": "Ekip & Erişim",
+  "/organizations": "Ekip & Erişim",
   "/search": "Arama",
   "/settings": "Ayarlar",
   "/users": "Kullanıcılar",
-  "/project-manage": "Proje Yönetimi",
+  "/project-manage": "Ekip & Erişim",
   "/audit": "Denetim Kaydı",
 };
 
@@ -45,8 +44,7 @@ type NavItem = {
 
 const navItems: NavItem[] = [
   { to: "/", label: "Projeler", icon: FolderKey },
-  { to: "/organizations", label: "Organizasyonlar", icon: Building2, roles: ["admin", "member"] },
-  { to: "/project-manage", label: "Proje Yönetimi", icon: FolderCog, roles: ["admin", "member"] },
+  { to: "/team-access", label: "Ekip & Erişim", icon: Users, roles: ["admin", "member"] },
   { to: "/search", label: "Arama", icon: Search },
   { to: "/settings", label: "Ayarlar", icon: Settings },
   { to: "/users", label: "Kullanıcılar", icon: Users, adminOnly: true },
@@ -73,7 +71,7 @@ export function MainLayout() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user, logout } = useAuth();
-  const [assignedProjects, setAssignedProjects] = useState<ProjectSummary[]>([]);
+  const { projects } = useProjectData();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const { theme, toggle: toggleTheme } = useTheme();
@@ -82,13 +80,6 @@ export function MainLayout() {
     const pageTitle = pageTitles[pathname];
     document.title = pageTitle ? `${brandName} - ${pageTitle}` : brandName;
   }, [pathname]);
-
-  useEffect(() => {
-    if (!user) return;
-    void fetchProjects()
-      .then(setAssignedProjects)
-      .catch(() => setAssignedProjects([]));
-  }, [user]);
 
   useEffect(() => {
     setSidebarOpen(false);
@@ -139,18 +130,18 @@ export function MainLayout() {
     const pageTitle = pageTitles[pathname] ?? pathname;
     const parts: string[] = [pageTitle];
 
-    if (pathname === "/projects") {
+    if (pathname === "/" || pathname === "/projects") {
       const projectId = searchParams.get("project");
       const env = searchParams.get("env");
       if (projectId) {
-        const project = assignedProjects.find((p) => p.id === projectId);
+        const project = projects.find((p) => p.id === projectId);
         if (project) parts.push(project.name);
       }
       if (env) parts.push(env.toUpperCase());
     }
 
     return parts;
-  }, [pathname, searchParams, assignedProjects]);
+  }, [pathname, searchParams, projects]);
 
   if (!user) return null;
 
@@ -259,7 +250,7 @@ export function MainLayout() {
           <div className="flex items-center gap-1 text-sm">
             {breadcrumb.map((part, index) => {
               const isLast = index === breadcrumb.length - 1;
-              const isClickableRoot = index === 0 && !isLast && pathname === "/projects" && searchParams.has("project");
+              const isClickableRoot = index === 0 && !isLast && (pathname === "/" || pathname === "/projects") && searchParams.has("project");
 
               return (
                 <span key={index} className="flex items-center gap-1">
