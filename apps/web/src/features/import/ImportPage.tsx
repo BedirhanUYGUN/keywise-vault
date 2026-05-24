@@ -43,7 +43,7 @@ export function ImportPage() {
   const [tags, setTags] = useState("imported");
   const [conflictStrategy, setConflictStrategy] = useState<"skip" | "overwrite">("skip");
 
-  const [content, setContent] = useState("[Apollo API]\nSTRIPE_API_KEY=sk_live_xxx\nVERCEL_DEPLOY_HOOK=https://...");
+  const [content, setContent] = useState("");
   const [preview, setPreview] = useState<ImportPreviewResponse | null>(null);
   const [summary, setSummary] = useState<ImportCommitResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
@@ -408,7 +408,7 @@ export function ImportPage() {
                 <div key={`${item.key}-${item.value}`} className="font-mono text-xs text-[var(--foreground)]">
                   <span className="text-[var(--primary)]">{item.key}</span>
                   <span className="text-[var(--muted-foreground)]">=</span>
-                  <span>{item.value}</span>
+                  <span>{"*".repeat(Math.min(Math.max(item.value.length, 6), 16))}</span>
                 </div>
               ))}
             </div>

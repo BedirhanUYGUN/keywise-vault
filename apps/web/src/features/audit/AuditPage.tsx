@@ -4,6 +4,7 @@ import { fetchAudit, fetchProjects, type ProjectSummary } from "@core/api/client
 import { useAuth } from "@core/auth/AuthContext";
 import type { AuditEvent } from "@core/types";
 import { Badge } from "@core/ui/Badge";
+import { Button } from "@core/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/ui/Card";
 import { Input } from "@core/ui/Input";
 import { Label } from "@core/ui/Label";
@@ -72,6 +73,13 @@ export function AuditPage() {
   const [userEmailFilter, setUserEmailFilter] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const [appliedFilters, setAppliedFilters] = useState({
+    action: "all" as (typeof actionOptions)[number],
+    project: "all",
+    userEmail: "",
+    from: "",
+    to: "",
+  });
   const [errorMessage, setErrorMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -80,7 +88,7 @@ export function AuditPage() {
     void fetchProjects()
       .then(setProjects)
       .catch((error: Error) => setErrorMessage(error.message || "Projeler yüklenemedi."));
-  }, [user]);
+  }, [user?.id]);
 
   const loadAudit = async () => {
     if (!user) return;
@@ -88,11 +96,11 @@ export function AuditPage() {
     setLoading(true);
     try {
       const events = await fetchAudit({
-        action: actionFilter === "all" ? undefined : actionFilter,
-        projectId: projectFilter === "all" ? undefined : projectFilter,
-        userEmail: userEmailFilter || undefined,
-        from: fromDate || undefined,
-        to: toDate || undefined,
+        action: appliedFilters.action === "all" ? undefined : appliedFilters.action,
+        projectId: appliedFilters.project === "all" ? undefined : appliedFilters.project,
+        userEmail: appliedFilters.userEmail || undefined,
+        from: appliedFilters.from || undefined,
+        to: appliedFilters.to || undefined,
       });
       setAuditEvents(events);
     } catch (error) {
@@ -106,7 +114,17 @@ export function AuditPage() {
 
   useEffect(() => {
     void loadAudit();
-  }, [actionFilter, fromDate, projectFilter, toDate, user, userEmailFilter]);
+  }, [appliedFilters, user?.id]);
+
+  const applyFilters = () => {
+    setAppliedFilters({
+      action: actionFilter,
+      project: projectFilter,
+      userEmail: userEmailFilter.trim(),
+      from: fromDate,
+      to: toDate,
+    });
+  };
 
   if (!user) return null;
 
@@ -175,6 +193,11 @@ export function AuditPage() {
                 onChange={(e) => setToDate(e.target.value)}
               />
             </div>
+          </div>
+          <div className="flex justify-end">
+            <Button onClick={applyFilters} disabled={loading}>
+              Filtrele
+            </Button>
           </div>
         </CardContent>
       </Card>

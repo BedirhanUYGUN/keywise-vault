@@ -59,6 +59,15 @@ const defaultTypeOptions = ["key", "token", "endpoint", "url", "credential", "ce
 type SortKey = "name" | "provider" | "type" | "environment" | "updatedAt";
 type SortDir = "asc" | "desc";
 type SecretModalMode = "detail" | "edit";
+type CopyMode = "value" | "env" | "json" | "python" | "node";
+
+const copyFormatOptions: Array<{ value: CopyMode; label: string; helper: string }> = [
+  { value: "value", label: "Düz değer", helper: "Ham secret değeri" },
+  { value: "env", label: "ENV", helper: "KEY=value" },
+  { value: "json", label: "JSON", helper: "JSON nesnesi" },
+  { value: "python", label: "Python", helper: "Python değişkeni" },
+  { value: "node", label: "Node.js", helper: "process.env ataması" },
+];
 
 function toEnvironment(value: string | null): Environment | null {
   if (value === "local" || value === "dev" || value === "prod") {
@@ -259,30 +268,6 @@ function SecretFormFields({
 
 // ─── Copy format card ─────────────────────────────────────────────────────────
 
-function CopyFormatCard({
-  icon,
-  title,
-  subtitle,
-  onClick,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  subtitle: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex flex-col items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--muted)] p-3 text-center transition-colors hover:border-[var(--primary)] hover:bg-[var(--accent)] cursor-pointer"
-    >
-      <span className="text-lg">{icon}</span>
-      <span className="text-xs font-semibold text-[var(--foreground)]">{title}</span>
-      <span className="text-[10px] text-[var(--muted-foreground)]">{subtitle}</span>
-    </button>
-  );
-}
-
 // ─── Project cards grid (landing view) ─────────────────────────────────────────
 
 function ProjectCardsGrid({
@@ -345,7 +330,7 @@ export function ProjectsPage() {
   const queryEnv = toEnvironment(searchParams.get("env"));
 
   const [activeEnv, setActiveEnv] = useState<Environment>(queryEnv ?? "dev");
-  const [snippetFormat, setSnippetFormat] = useState<"json" | "python" | "node">("json");
+  const [snippetFormat, setSnippetFormat] = useState<CopyMode>("env");
   const [selectedSecretId, setSelectedSecretId] = useState<string>(querySecret ?? "");
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -371,6 +356,9 @@ export function ProjectsPage() {
   const [isRevealing, setIsRevealing] = useState(false);
   const [showPlainValue, setShowPlainValue] = useState(false);
   const [revealReason, setRevealReason] = useState("");
+  const [pendingCopyRequest, setPendingCopyRequest] = useState<{ secret: Secret; mode: CopyMode } | null>(null);
+  const [copyReason, setCopyReason] = useState("");
+  const [copyingSecret, setCopyingSecret] = useState(false);
   const [secretVersions, setSecretVersions] = useState<SecretVersion[]>([]);
   const [loadingVersions, setLoadingVersions] = useState(false);
 
@@ -524,23 +512,17 @@ export function ProjectsPage() {
     return revealed.value;
   };
 
-  const copySecret = async (secret: Secret, mode: "value" | "env" | "json" | "python" | "node") => {
+  const copySecret = async (secret: Secret, mode: CopyMode, reason: string) => {
     if (!user) return;
+    const normalizedReason = reason.trim();
+    if (user.role !== "admin" && normalizedReason.length < 3) {
+      setErrorMessage("Kopyalama için neden alanını doldurun.");
+      return;
+    }
+    setCopyingSecret(true);
     try {
-      const isAdmin = user?.role === "admin";
-      let reason: string;
-      if (isAdmin) {
-        reason = "Admin erişimi";
-      } else {
-        const prompted = window.prompt(
-          "Bu anahtarı neden görüntülemek/kopyalamak istediğinizi kısaca yazın:",
-          "Lokal geliştirme doğrulaması",
-        );
-        if (!prompted || prompted.trim().length < 3) return;
-        reason = prompted.trim();
-      }
-
-      const value = await readSecretValue(secret.id, reason);
+      const auditReason = normalizedReason || "Admin erişimi";
+      const value = await readSecretValue(secret.id, auditReason);
       let payload = value;
       if (mode === "env") payload = `${secret.keyName}=${value}`;
       if (mode === "json") payload = JSON.stringify({ [secret.keyName]: value }, null, 2);
@@ -554,9 +536,28 @@ export function ProjectsPage() {
           await trackCopyEvent({ projectId: secret.projectId, secretId: secret.id });
         },
       });
+      setPendingCopyRequest(null);
+      setCopyReason("");
     } catch (error) {
       if (error instanceof Error) setErrorMessage(error.message);
+    } finally {
+      setCopyingSecret(false);
     }
+  };
+
+  const requestCopySecret = (secret: Secret, mode: CopyMode) => {
+    if (user.role === "admin") {
+      void copySecret(secret, mode, "Admin erişimi");
+      return;
+    }
+    setPendingCopyRequest({ secret, mode });
+    setCopyReason("");
+  };
+
+  const copySelectedSecret = () => {
+    if (!selectedSecret) return;
+    const reason = user.role === "admin" ? "Admin erişimi" : revealReason;
+    void copySecret(selectedSecret, snippetFormat, reason);
   };
 
   const toggleReveal = async () => {
@@ -733,7 +734,11 @@ export function ProjectsPage() {
 
   // ─── Snippet preview text ───────────────────────────────────────────────────
   const snippetText = selectedSecret
-    ? snippetFormat === "json"
+    ? snippetFormat === "value"
+      ? selectedSecret.valueMasked
+      : snippetFormat === "env"
+        ? `${selectedSecret.keyName}=${selectedSecret.valueMasked}`
+        : snippetFormat === "json"
       ? `{"${selectedSecret.keyName}": "${selectedSecret.valueMasked}"}`
       : snippetFormat === "python"
         ? `${selectedSecret.keyName} = "${selectedSecret.valueMasked}"`
@@ -1019,7 +1024,7 @@ export function ProjectsPage() {
                     <DropdownMenuItem
                       onClick={(e) => {
                         e.stopPropagation();
-                        void copySecret(secret, "value");
+                        requestCopySecret(secret, "value");
                       }}
                     >
                       <Copy className="mr-2 h-3.5 w-3.5" />
@@ -1028,7 +1033,7 @@ export function ProjectsPage() {
                     <DropdownMenuItem
                       onClick={(e) => {
                         e.stopPropagation();
-                        void copySecret(secret, "env");
+                        requestCopySecret(secret, "env");
                       }}
                     >
                       <Terminal className="mr-2 h-3.5 w-3.5" />
@@ -1037,7 +1042,7 @@ export function ProjectsPage() {
                     <DropdownMenuItem
                       onClick={(e) => {
                         e.stopPropagation();
-                        void copySecret(secret, "json");
+                        requestCopySecret(secret, "json");
                       }}
                     >
                       <Braces className="mr-2 h-3.5 w-3.5" />
@@ -1164,59 +1169,33 @@ export function ProjectsPage() {
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="pt-0 flex flex-col gap-4">
-                    <div className="grid grid-cols-5 gap-2">
-                      <CopyFormatCard
-                        icon={<Copy className="h-4 w-4" />}
-                        title="Düz Değer"
-                        subtitle="Ham değer"
-                        onClick={() => void copySecret(selectedSecret, "value")}
-                      />
-                      <CopyFormatCard
-                        icon={<Terminal className="h-4 w-4" />}
-                        title="ENV"
-                        subtitle="KEY=value"
-                        onClick={() => void copySecret(selectedSecret, "env")}
-                      />
-                      <CopyFormatCard
-                        icon={<Braces className="h-4 w-4" />}
-                        title="JSON"
-                        subtitle="Nesne"
-                        onClick={() => void copySecret(selectedSecret, "json")}
-                      />
-                      <CopyFormatCard
-                        icon={<span className="text-sm">🐍</span>}
-                        title="Python"
-                        subtitle="Değişken"
-                        onClick={() => void copySecret(selectedSecret, "python")}
-                      />
-                      <CopyFormatCard
-                        icon={<span className="text-sm">🟢</span>}
-                        title="Node.js"
-                        subtitle="process.env"
-                        onClick={() => void copySecret(selectedSecret, "node")}
-                      />
+                    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                      <div className="flex flex-col gap-1.5">
+                        <Label htmlFor="copy-format">Format</Label>
+                        <Select
+                          id="copy-format"
+                          value={snippetFormat}
+                          onChange={(e) => setSnippetFormat(e.target.value as CopyMode)}
+                        >
+                          {copyFormatOptions.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label} - {option.helper}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                      <Button onClick={copySelectedSecret} disabled={copyingSecret}>
+                        <Copy className="h-3.5 w-3.5" />
+                        {copyingSecret ? "Kopyalanıyor..." : "Kopyala"}
+                      </Button>
                     </div>
 
                     {/* Snippet preview */}
                     <div className="rounded-md border border-[var(--border)] overflow-hidden">
                       <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--muted)] px-3 py-1.5">
-                        <div className="flex gap-1">
-                          {(["json", "python", "node"] as const).map((fmt) => (
-                            <button
-                              key={fmt}
-                              type="button"
-                              onClick={() => setSnippetFormat(fmt)}
-                              className={cn(
-                                "rounded px-2 py-0.5 text-xs font-medium transition-colors cursor-pointer",
-                                snippetFormat === fmt
-                                  ? "bg-[var(--primary)] text-white"
-                                  : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
-                              )}
-                            >
-                              {fmt === "node" ? "Node.js" : fmt.charAt(0).toUpperCase() + fmt.slice(1)}
-                            </button>
-                          ))}
-                        </div>
+                        <span className="text-xs font-medium text-[var(--muted-foreground)]">
+                          {copyFormatOptions.find((option) => option.value === snippetFormat)?.label}
+                        </span>
                         <span className="text-[10px] text-[var(--muted-foreground)]">önizleme</span>
                       </div>
                       <pre className="overflow-x-auto px-3 py-3 font-mono text-xs text-[var(--foreground)] bg-[var(--background)]">
@@ -1372,6 +1351,58 @@ export function ProjectsPage() {
                 </div>
               </div>
             )}
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={pendingCopyRequest !== null}
+        onClose={() => {
+          if (!copyingSecret) {
+            setPendingCopyRequest(null);
+            setCopyReason("");
+          }
+        }}
+        title="Kopyalama Nedeni"
+      >
+        {pendingCopyRequest && (
+          <div className="flex flex-col gap-4">
+            <div className="rounded-md border border-[var(--border)] bg-[var(--muted)] px-3 py-2">
+              <p className="text-sm font-medium text-[var(--foreground)]">
+                {pendingCopyRequest.secret.name}
+              </p>
+              <p className="font-mono text-xs text-[var(--muted-foreground)]">
+                {pendingCopyRequest.secret.keyName}
+              </p>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="copy-reason">Neden</Label>
+              <Textarea
+                id="copy-reason"
+                rows={3}
+                value={copyReason}
+                onChange={(e) => setCopyReason(e.target.value)}
+                placeholder="Örn: Lokal doğrulama için geçici olarak kopyalıyorum"
+              />
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-4">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setPendingCopyRequest(null);
+                  setCopyReason("");
+                }}
+                disabled={copyingSecret}
+              >
+                Vazgeç
+              </Button>
+              <Button
+                onClick={() => void copySecret(pendingCopyRequest.secret, pendingCopyRequest.mode, copyReason)}
+                disabled={copyingSecret || copyReason.trim().length < 3}
+              >
+                {copyingSecret ? "Kopyalanıyor..." : "Kopyala"}
+              </Button>
+            </div>
           </div>
         )}
       </Modal>

@@ -44,25 +44,26 @@ describe("ImportPage", () => {
     });
   });
 
-  it("önizleme ve commit akislarini calistirir", async () => {
+  it("bos icerikle acilir ve kullanici icerik girince onizleme ile commit akislarini calistirir", async () => {
     const user = userEvent.setup();
     render(<ImportPage />);
 
-    // The page has default content pre-filled in the textarea
-    // so "Önizle" button (variant="outline") should be enabled
-    // Wait for projects to load first
     await waitFor(() => expect(mockFetchProjects).toHaveBeenCalled());
 
-    // Button text is "Önizle" (not "Önizleme")
+    expect(screen.getByRole("button", { name: "Önizle" })).toBeDisabled();
+
+    await user.type(
+      screen.getByPlaceholderText(/KEY=value satırları/i),
+      "API_KEY=val",
+    );
+
     await user.click(screen.getByRole("button", { name: "Önizle" }));
 
     await waitFor(() => {
-      expect(mockPreviewImport).toHaveBeenCalled();
-      // Preview result shows "Toplam çift:" label
+      expect(mockPreviewImport).toHaveBeenCalledWith("API_KEY=val");
       expect(screen.getByText(/toplam çift/i)).toBeInTheDocument();
     });
 
-    // After preview, "İçeri Aktar" button becomes enabled
     await user.click(screen.getByRole("button", { name: "İçeri Aktar" }));
 
     await waitFor(() => {

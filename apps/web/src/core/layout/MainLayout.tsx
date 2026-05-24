@@ -4,7 +4,6 @@ import { useAuth } from "../auth/AuthContext";
 import { fetchProjects, type ProjectSummary } from "../api/client";
 import { isTauriRuntime } from "../platform/runtime";
 import { Modal } from "../ui/Modal";
-import { Input } from "../ui/Input";
 import { cn } from "../ui/cn";
 import {
   FolderKey,
@@ -80,7 +79,6 @@ export function MainLayout() {
   const [searchParams] = useSearchParams();
   const { user, logout } = useAuth();
   const [assignedProjects, setAssignedProjects] = useState<ProjectSummary[]>([]);
-  const [projectQuery, setProjectQuery] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const { theme, toggle: toggleTheme } = useTheme();
@@ -161,10 +159,6 @@ export function MainLayout() {
 
   if (!user) return null;
 
-  const filteredProjects = assignedProjects.filter((project) =>
-    project.name.toLowerCase().includes(projectQuery.trim().toLowerCase()),
-  );
-
   const visibleNavItems = navItems.filter((item) => {
     if (item.adminOnly) return user.role === "admin";
     if (item.roles) return item.roles.includes(user.role);
@@ -232,42 +226,6 @@ export function MainLayout() {
                 {item.label}
               </NavLink>
             ))}
-          </div>
-
-          {/* Projects section */}
-          <div className="mt-6">
-            <div className="mb-2 px-3 text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-              Atanan Projeler
-            </div>
-            <div className="px-1">
-              <Input
-                placeholder="Proje ara..."
-                value={projectQuery}
-                onChange={(e) => setProjectQuery(e.target.value)}
-                className="h-8 text-xs"
-              />
-            </div>
-            <div className="mt-2 max-h-48 space-y-0.5 overflow-y-auto">
-              {filteredProjects.map((project) => (
-                <Link
-                  key={project.id}
-                  className="flex items-center justify-between rounded-md px-3 py-1.5 text-sm transition-colors hover:bg-[var(--sidebar-hover)]"
-                  to={`/projects?project=${project.id}`}
-                >
-                  <div className="flex flex-col truncate">
-                    <span className="truncate font-medium text-[var(--foreground)]">{project.name}</span>
-                    {project.tags.length > 0 && (
-                      <span className="truncate text-xs text-[var(--muted-foreground)]">
-                        {project.tags.join(" - ")}
-                      </span>
-                    )}
-                  </div>
-                  <span className="ml-2 shrink-0 rounded-full bg-[var(--muted)] px-2 py-0.5 text-xs font-medium text-[var(--muted-foreground)]">
-                    {project.keyCount}
-                  </span>
-                </Link>
-              ))}
-            </div>
           </div>
         </nav>
 

@@ -33,16 +33,21 @@ describe("AuditPage", () => {
     ]);
   });
 
-  it("audit listesini gosterir ve action filtresi uygular", async () => {
+  it("filtreleri sadece Filtrele butonuna basilinca uygular", async () => {
     const user = userEvent.setup();
     render(<AuditPage />);
 
     await waitFor(() => {
       expect(screen.getByText("STRIPE_KEY")).toBeInTheDocument();
     });
+    expect(mockFetchAudit).toHaveBeenCalledTimes(1);
 
     const actionSelect = screen.getAllByRole("combobox")[0];
     await user.selectOptions(actionSelect, "secret_deleted");
+
+    expect(mockFetchAudit).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: /filtrele/i }));
 
     await waitFor(() => {
       expect(mockFetchAudit).toHaveBeenLastCalledWith(
