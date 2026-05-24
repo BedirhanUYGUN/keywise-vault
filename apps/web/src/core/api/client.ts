@@ -28,7 +28,8 @@ import {
   setStoredTokens,
 } from "../platform/tokenStorage";
 
-const RAW_API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:4000";
+const DEFAULT_API_BASE_URL = import.meta.env.DEV ? "http://localhost:4000" : "/api";
+const RAW_API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? DEFAULT_API_BASE_URL;
 const API_BASE_URL = RAW_API_BASE_URL.startsWith("/") || RAW_API_BASE_URL.startsWith("http://") || RAW_API_BASE_URL.startsWith("https://")
   ? RAW_API_BASE_URL
   : `https://${RAW_API_BASE_URL}`;
