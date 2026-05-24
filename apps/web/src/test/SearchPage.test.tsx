@@ -42,7 +42,7 @@ describe("SearchPage", () => {
     ]);
   });
 
-  it("arama sonuclarini gosterir ve sorguyu gonderir", async () => {
+  it("arama butonuna basildiginda sorguyu gonderir", async () => {
     const user = userEvent.setup();
 
     render(
@@ -51,10 +51,12 @@ describe("SearchPage", () => {
       </MemoryRouter>,
     );
 
-    // Component only triggers search when there is a non-empty query or active filter.
-    // Type a query first to trigger the search.
-    const input = screen.getByPlaceholderText(/Ad, sağlayıcı veya anahtar ile ara/i);
+    const input = screen.getByLabelText(/arama sorgusu/i);
     await user.type(input, "stripe");
+
+    expect(mockSearchSecrets).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /ara/i }));
 
     await waitFor(() => {
       expect(mockSearchSecrets).toHaveBeenLastCalledWith(
@@ -62,8 +64,28 @@ describe("SearchPage", () => {
       );
     });
 
-    await waitFor(() => {
-      expect(screen.getByText("Stripe Key")).toBeInTheDocument();
-    });
+    expect(await screen.findByText("Stripe Key")).toBeInTheDocument();
+  });
+
+  it("temizle butonu filtreleri ve sonuclari sifirlar", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <MemoryRouter>
+        <SearchPage />
+      </MemoryRouter>,
+    );
+
+    const input = screen.getByLabelText(/arama sorgusu/i);
+    await user.type(input, "stripe");
+    await user.click(screen.getByRole("button", { name: /ara/i }));
+
+    expect(await screen.findByText("Stripe Key")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /temizle/i }));
+
+    expect(input).toHaveValue("");
+    expect(screen.queryByText("Stripe Key")).not.toBeInTheDocument();
+    expect(screen.getByText(/arama kriteri girin/i)).toBeInTheDocument();
   });
 });

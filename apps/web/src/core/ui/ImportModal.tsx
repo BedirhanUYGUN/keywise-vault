@@ -153,8 +153,8 @@ export function ImportModal({ open, onClose, projectId, projectName, activeEnv, 
       <div className="space-y-4">
         {/* Environment selector */}
         <div className="space-y-2">
-          <Label>Ortam</Label>
-          <Select value={env} onChange={(e) => setEnv(e.target.value as Environment)}>
+          <Label htmlFor="import-environment">Ortam</Label>
+          <Select id="import-environment" value={env} onChange={(e) => setEnv(e.target.value as Environment)}>
             <option value="local">LOCAL</option>
             <option value="dev">DEV</option>
             <option value="prod">PROD</option>
@@ -181,8 +181,9 @@ export function ImportModal({ open, onClose, projectId, projectName, activeEnv, 
 
         {/* Textarea */}
         <div className="space-y-2">
-          <Label>veya yapıştır</Label>
+          <Label htmlFor="import-content">veya yapıştır</Label>
           <Textarea
+            id="import-content"
             rows={6}
             value={content}
             onChange={(e) => setContent(e.target.value)}

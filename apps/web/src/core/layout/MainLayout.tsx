@@ -10,7 +10,6 @@ import {
   Search,
   Settings,
   Users,
-  Upload,
   ClipboardList,
   Building2,
   FolderCog,
@@ -18,21 +17,19 @@ import {
   Menu,
   X,
   Keyboard,
-  LayoutDashboard,
   ChevronRight,
   Moon,
   Sun,
 } from "lucide-react";
 
 const pageTitles: Record<string, string> = {
-  "/": "Dashboard",
+  "/": "Projeler",
   "/projects": "Projeler",
   "/organizations": "Organizasyonlar",
   "/search": "Arama",
   "/settings": "Ayarlar",
   "/users": "Kullanıcılar",
   "/project-manage": "Proje Yönetimi",
-  "/import": "İçeri Aktar",
   "/audit": "Denetim Kaydı",
 };
 
@@ -47,14 +44,12 @@ type NavItem = {
 };
 
 const navItems: NavItem[] = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/projects", label: "Projeler", icon: FolderKey },
+  { to: "/", label: "Projeler", icon: FolderKey },
   { to: "/organizations", label: "Organizasyonlar", icon: Building2, roles: ["admin", "member"] },
   { to: "/project-manage", label: "Proje Yönetimi", icon: FolderCog, roles: ["admin", "member"] },
   { to: "/search", label: "Arama", icon: Search },
   { to: "/settings", label: "Ayarlar", icon: Settings },
   { to: "/users", label: "Kullanıcılar", icon: Users, adminOnly: true },
-  { to: "/import", label: "İçeri Aktar", icon: Upload, adminOnly: true },
   { to: "/audit", label: "Denetim Kaydı", icon: ClipboardList, adminOnly: true },
 ];
 
@@ -123,7 +118,7 @@ export function MainLayout() {
       if (isTypingTarget || target?.isContentEditable) return;
 
       switch (event.key) {
-        case "1": event.preventDefault(); navigate("/projects"); break;
+        case "1": event.preventDefault(); navigate("/"); break;
         case "2": event.preventDefault(); navigate("/search"); break;
         case "3": event.preventDefault(); navigate("/settings"); break;
         case "4":

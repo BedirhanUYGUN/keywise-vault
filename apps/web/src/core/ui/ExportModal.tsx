@@ -122,16 +122,16 @@ export function ExportModal({ open, onClose, projectId, projectName, activeEnv, 
     <Modal open={open} onClose={handleClose} title="Dışarı Aktar">
       <div className="space-y-4">
         <div className="space-y-2">
-          <Label>Kapsam</Label>
-          <Select value={scope} onChange={(e) => { setScope(e.target.value as ExportScope); setProdConfirmed(false); }}>
+          <Label htmlFor="export-scope">Kapsam</Label>
+          <Select id="export-scope" value={scope} onChange={(e) => { setScope(e.target.value as ExportScope); setProdConfirmed(false); }}>
             <option value="current">Mevcut ortam ({activeEnv.toUpperCase()})</option>
             <option value="all">Tüm ortamlar</option>
           </Select>
         </div>
 
         <div className="space-y-2">
-          <Label>Format</Label>
-          <Select value={format} onChange={(e) => setFormat(e.target.value as ExportFormat)}>
+          <Label htmlFor="export-format">Format</Label>
+          <Select id="export-format" value={format} onChange={(e) => setFormat(e.target.value as ExportFormat)}>
             <option value="env">.env</option>
             <option value="json">JSON</option>
           </Select>
@@ -139,8 +139,8 @@ export function ExportModal({ open, onClose, projectId, projectName, activeEnv, 
 
         {availableTags.length > 0 && (
           <div className="space-y-2">
-            <Label>Etiket Filtresi</Label>
-            <Select value={selectedTag} onChange={(e) => setSelectedTag(e.target.value)}>
+            <Label htmlFor="export-tag">Etiket Filtresi</Label>
+            <Select id="export-tag" value={selectedTag} onChange={(e) => setSelectedTag(e.target.value)}>
               <option value="all">Tüm etiketler</option>
               {availableTags.map((tag) => (
                 <option key={tag} value={tag}>{tag}</option>
@@ -150,8 +150,9 @@ export function ExportModal({ open, onClose, projectId, projectName, activeEnv, 
         )}
 
         <div className="space-y-2">
-          <Label>Dışarı aktarma nedeni</Label>
+          <Label htmlFor="export-reason">Dışarı aktarma nedeni</Label>
           <Textarea
+            id="export-reason"
             rows={3}
             value={reason}
             onChange={(e) => setReason(e.target.value)}

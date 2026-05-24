@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ExternalLink, Search } from "lucide-react";
+import { ExternalLink, Search, X } from "lucide-react";
 import { fetchProjects, searchSecrets, type ProjectSummary } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
 import type { Environment, Secret, SecretType } from "@core/types";
 import { Badge } from "@core/ui/Badge";
+import { Button } from "@core/ui/Button";
 import { Input } from "@core/ui/Input";
 import { Select } from "@core/ui/Select";
 import { Spinner } from "@core/ui/Spinner";
@@ -29,6 +30,7 @@ export function SearchPage() {
   const [results, setResults] = useState<Secret[]>([]);
   const [errorMessage, setErrorMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -37,34 +39,59 @@ export function SearchPage() {
       .catch((error: Error) => setErrorMessage(error.message));
   }, [user]);
 
-  useEffect(() => {
-    if (!user) return;
+  const providers = useMemo(() => Array.from(new Set(results.map((item) => item.provider))), [results]);
+  const tags = useMemo(() => Array.from(new Set(results.flatMap((item) => item.tags))), [results]);
 
-    if (!query.trim() && providerFilter === "all" && tagFilter === "all" && environmentFilter === "all" && typeFilter === "all") {
+  const hasCriteria = () => (
+    Boolean(query.trim()) ||
+    providerFilter !== "all" ||
+    tagFilter !== "all" ||
+    environmentFilter !== "all" ||
+    typeFilter !== "all"
+  );
+
+  const runSearch = async () => {
+    if (!user) return;
+    setHasSearched(true);
+
+    if (!hasCriteria()) {
       setResults([]);
+      setErrorMessage("");
       return;
     }
 
     setErrorMessage("");
     setLoading(true);
 
-    void searchSecrets({
-      query,
-      provider: providerFilter === "all" ? undefined : providerFilter,
-      tag: tagFilter === "all" ? undefined : tagFilter,
-      environment: environmentFilter === "all" ? undefined : environmentFilter,
-      type: typeFilter === "all" ? undefined : typeFilter,
-    })
-      .then(setResults)
-      .catch((error: Error) => {
-        setResults([]);
+    try {
+      const secrets = await searchSecrets({
+        query,
+        provider: providerFilter === "all" ? undefined : providerFilter,
+        tag: tagFilter === "all" ? undefined : tagFilter,
+        environment: environmentFilter === "all" ? undefined : environmentFilter,
+        type: typeFilter === "all" ? undefined : typeFilter,
+      });
+      setResults(secrets);
+    } catch (error) {
+      setResults([]);
+      if (error instanceof Error) {
         setErrorMessage(error.message || "Arama başarısız.");
-      })
-      .finally(() => setLoading(false));
-  }, [environmentFilter, providerFilter, query, tagFilter, typeFilter, user]);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  const providers = useMemo(() => Array.from(new Set(results.map((item) => item.provider))), [results]);
-  const tags = useMemo(() => Array.from(new Set(results.flatMap((item) => item.tags))), [results]);
+  const clearFilters = () => {
+    setQuery("");
+    setProviderFilter("all");
+    setTagFilter("all");
+    setEnvironmentFilter("all");
+    setTypeFilter("all");
+    setResults([]);
+    setErrorMessage("");
+    setHasSearched(false);
+  };
 
   if (!user) return null;
 
@@ -75,21 +102,28 @@ export function SearchPage() {
         <h1 className="text-2xl font-semibold text-[var(--foreground)]">Genel Arama</h1>
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-wrap gap-3">
+      <form
+        className="flex flex-wrap gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void runSearch();
+        }}
+      >
         <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--muted-foreground)]" />
           <Input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(event) => setQuery(event.target.value)}
             placeholder="Ad, sağlayıcı veya anahtar ile ara..."
             className="pl-8"
+            aria-label="Arama sorgusu"
           />
         </div>
         <Select
           value={providerFilter}
-          onChange={(e) => setProviderFilter(e.target.value)}
+          onChange={(event) => setProviderFilter(event.target.value)}
           className="w-auto min-w-[150px]"
+          aria-label="Sağlayıcı filtresi"
         >
           <option value="all">Tüm sağlayıcılar</option>
           {providers.map((provider) => (
@@ -100,8 +134,9 @@ export function SearchPage() {
         </Select>
         <Select
           value={tagFilter}
-          onChange={(e) => setTagFilter(e.target.value)}
+          onChange={(event) => setTagFilter(event.target.value)}
           className="w-auto min-w-[130px]"
+          aria-label="Etiket filtresi"
         >
           <option value="all">Tüm etiketler</option>
           {tags.map((tag) => (
@@ -112,8 +147,9 @@ export function SearchPage() {
         </Select>
         <Select
           value={environmentFilter}
-          onChange={(e) => setEnvironmentFilter(e.target.value as Environment | "all")}
+          onChange={(event) => setEnvironmentFilter(event.target.value as Environment | "all")}
           className="w-auto min-w-[130px]"
+          aria-label="Ortam filtresi"
         >
           {environments.map((env) => (
             <option key={env} value={env}>
@@ -123,8 +159,9 @@ export function SearchPage() {
         </Select>
         <Select
           value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value as SecretType | "all")}
+          onChange={(event) => setTypeFilter(event.target.value as SecretType | "all")}
           className="w-auto min-w-[120px]"
+          aria-label="Tip filtresi"
         >
           {secretTypes.map((type) => (
             <option key={type} value={type}>
@@ -132,7 +169,15 @@ export function SearchPage() {
             </option>
           ))}
         </Select>
-      </div>
+        <Button type="submit" disabled={loading}>
+          <Search className="h-4 w-4" />
+          Ara
+        </Button>
+        <Button type="button" variant="outline" onClick={clearFilters} disabled={loading}>
+          <X className="h-4 w-4" />
+          Temizle
+        </Button>
+      </form>
 
       {errorMessage && (
         <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive)]">
@@ -141,10 +186,9 @@ export function SearchPage() {
       )}
       {loading && <Spinner text="Arama yapılıyor..." />}
 
-      {/* Results */}
       <div className="space-y-2">
         {results.map((item) => {
-          const projectName = projects.find((p) => p.id === item.projectId)?.name ?? item.projectId;
+          const projectName = projects.find((project) => project.id === item.projectId)?.name ?? item.projectId;
           return (
             <Link
               key={item.id}
@@ -182,10 +226,12 @@ export function SearchPage() {
           <div className="flex flex-col items-center justify-center py-16 text-center">
             <Search className="h-12 w-12 text-[var(--muted-foreground)]/40 mb-4" />
             <h3 className="text-base font-medium text-[var(--foreground)] mb-1">
-              Sonuç bulunamadı
+              {hasSearched ? "Sonuç bulunamadı" : "Arama kriteri girin"}
             </h3>
             <p className="text-sm text-[var(--muted-foreground)] max-w-sm">
-              Mevcut filtrelerle eşleşen anahtar bulunamadı. Filtrelerinizi değiştirmeyi deneyin.
+              {hasSearched
+                ? "Mevcut filtrelerle eşleşen anahtar bulunamadı. Filtrelerinizi değiştirmeyi deneyin."
+                : "Sorgu veya filtreleri seçip Ara butonuna basın."}
             </p>
           </div>
         )}

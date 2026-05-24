@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@core/auth/AuthContext";
+import { formatDateTimeTr } from "@core/format";
 import { Check, Copy, ExternalLink, Key, Plus, RefreshCw, UserMinus, Users, X } from "lucide-react";
 import {
   addProjectMember,
@@ -491,7 +492,7 @@ export function OrganizationPage() {
                       Kullanım: {invite.usedCount}/{invite.maxUses === 0 ? "sınırsız" : invite.maxUses}
                     </span>
                     <span className="text-xs text-[var(--muted-foreground)]">
-                      Bitiş: {invite.expiresAt ? new Date(invite.expiresAt).toLocaleString() : "Yok"}
+                      Bitiş: {formatDateTimeTr(invite.expiresAt, "Yok")}
                     </span>
                     <Button
                       size="sm"

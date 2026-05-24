@@ -1,11 +1,11 @@
-import { Link, useNavigate } from "react-router-dom";
-import { useAuth } from "@core/auth/AuthContext";
 import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { requestPasswordReset } from "@core/api/client";
+import { useAuth } from "@core/auth/AuthContext";
 import { Button } from "@core/ui/Button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@core/ui/Card";
 import { Input } from "@core/ui/Input";
 import { Label } from "@core/ui/Label";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@core/ui/Card";
 import { FolderKey, Loader2 } from "lucide-react";
 
 export function LoginPage() {
@@ -91,7 +91,7 @@ export function LoginPage() {
             </div>
           )}
 
-          <form className="space-y-4" onSubmit={(e) => void handleSubmit(e)}>
+          <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
             <div className="space-y-2">
               <Label htmlFor="email">E-posta</Label>
               <Input
@@ -99,7 +99,7 @@ export function LoginPage() {
                 type="email"
                 placeholder="ornek@sirket.com"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(event) => setEmail(event.target.value)}
                 autoComplete="email"
                 autoFocus
                 disabled={loading}
@@ -113,7 +113,7 @@ export function LoginPage() {
                 type="password"
                 placeholder="Şifrenizi girin"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(event) => setPassword(event.target.value)}
                 autoComplete="current-password"
                 disabled={loading}
               />
@@ -123,7 +123,9 @@ export function LoginPage() {
               {loading && <Loader2 className="h-4 w-4 animate-spin" />}
               {loading ? "Giriş yapılıyor..." : "Giriş Yap"}
             </Button>
+          </form>
 
+          <div className="mt-4 space-y-4">
             <button
               type="button"
               className="w-full text-center text-sm text-[var(--primary)] hover:underline cursor-pointer"
@@ -143,6 +145,7 @@ export function LoginPage() {
                       placeholder="ornek@sirket.com"
                       value={resetEmail}
                       onChange={(event) => setResetEmail(event.target.value)}
+                      autoComplete="email"
                       disabled={loading}
                     />
                   </div>
@@ -155,14 +158,14 @@ export function LoginPage() {
                 )}
               </div>
             )}
+          </div>
 
-            <p className="text-center text-sm text-[var(--muted-foreground)]">
-              Hesabın yok mu?{" "}
-              <Link to="/register" className="text-[var(--primary)] hover:underline">
-                Kayıt Ol
-              </Link>
-            </p>
-          </form>
+          <p className="mt-4 text-center text-sm text-[var(--muted-foreground)]">
+            Hesabın yok mu?{" "}
+            <Link to="/register" className="text-[var(--primary)] hover:underline">
+              Kayıt Ol
+            </Link>
+          </p>
         </CardContent>
       </Card>
     </div>

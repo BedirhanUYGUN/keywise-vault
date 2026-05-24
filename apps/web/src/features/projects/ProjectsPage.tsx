@@ -36,6 +36,7 @@ import {
   updateProjectSecret,
 } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
+import { formatDateTimeTr } from "@core/format";
 import type { Environment, Secret, SecretType, SecretVersion } from "@core/types";
 import { ExportModal } from "@core/ui/ExportModal";
 import { ImportModal } from "@core/ui/ImportModal";
@@ -973,12 +974,7 @@ export function ProjectsPage() {
 
                   {/* Updated at */}
                   <span className="text-xs text-[var(--muted-foreground)]">
-                    {new Date(secret.updatedAt).toLocaleString("tr-TR", {
-                      day: "2-digit",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                    {formatDateTimeTr(secret.updatedAt)}
                   </span>
 
                   {/* Edit button */}
@@ -1222,7 +1218,7 @@ export function ProjectsPage() {
                         <span className="text-xs text-[var(--muted-foreground)]">Son Kopyalanma</span>
                         <span className="text-sm font-medium">
                           {selectedSecret.lastCopiedAt
-                            ? new Date(selectedSecret.lastCopiedAt).toLocaleString("tr-TR")
+                            ? formatDateTimeTr(selectedSecret.lastCopiedAt)
                             : "-"}
                         </span>
                       </div>
@@ -1303,7 +1299,7 @@ export function ProjectsPage() {
                               {ver.maskedValue}
                             </code>
                             <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
-                              <span>{new Date(ver.createdAt).toLocaleString("tr-TR")}</span>
+                              <span>{formatDateTimeTr(ver.createdAt)}</span>
                               <span>•</span>
                               <span>{ver.createdByName || "Bilinmiyor"}</span>
                             </div>

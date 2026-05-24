@@ -4,7 +4,6 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LoginPage } from "@features/auth/LoginPage";
 
-// --- Mock'lar ---
 const mockLogin = vi.fn();
 const mockNavigate = vi.fn();
 const mockRequestPasswordReset = vi.fn();
@@ -44,7 +43,7 @@ describe("LoginPage", () => {
 
   it("baslik ve form elemanlari gorunur", () => {
     renderPage();
-    // CardTitle renders as a div (not a heading), use getAllByText since both title div and button share the same text
+
     expect(screen.getAllByText(/Giriş Yap/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByPlaceholderText(/ornek@sirket/i)).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Şifrenizi girin/i)).toBeInTheDocument();
@@ -116,5 +115,22 @@ describe("LoginPage", () => {
     await waitFor(() => {
       expect(screen.getByText(/bağlanılamıyor/i)).toBeInTheDocument();
     });
+  });
+
+  it("sifre sifirlama formunu ayri submit eder", async () => {
+    mockRequestPasswordReset.mockResolvedValueOnce(undefined);
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole("button", { name: /Şifremi unuttum/i }));
+    await user.type(screen.getByLabelText(/Şifre sıfırlama e-postası/i), "admin@test.com");
+    await user.click(screen.getByRole("button", { name: /Sıfırlama Bağlantısı Gönder/i }));
+
+    await waitFor(() => {
+      expect(mockRequestPasswordReset).toHaveBeenCalledWith(
+        expect.objectContaining({ email: "admin@test.com" }),
+      );
+    });
+    expect(mockLogin).not.toHaveBeenCalled();
   });
 });

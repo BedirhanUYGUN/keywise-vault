@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Eye, EyeOff, KeyRound, Monitor, Save, Settings2, Shield, User } from "lucide-react";
 import { changePassword, fetchSessions, revokeAllSessions, revokeSession, updatePreferences, updateProfile } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
+import { formatDateTimeTr } from "@core/format";
 import type { SessionInfo } from "@core/types";
 import { useAppUi } from "@core/ui/AppUiContext";
 import { Badge } from "@core/ui/Badge";
@@ -422,10 +423,10 @@ export function SettingsPage() {
                         {session.ipAddress || "IP bilinmiyor"}
                       </p>
                       <p className="text-xs text-[var(--muted-foreground)] pl-6">
-                        Oluşturuldu: {new Date(session.createdAt).toLocaleString()}
+                        Oluşturuldu: {formatDateTimeTr(session.createdAt)}
                       </p>
                       <p className="text-xs text-[var(--muted-foreground)] pl-6">
-                        Son kullanım: {session.lastUsedAt ? new Date(session.lastUsedAt).toLocaleString() : "-"}
+                        Son kullanım: {formatDateTimeTr(session.lastUsedAt)}
                       </p>
                     </div>
                     <Button

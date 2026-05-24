@@ -15,6 +15,7 @@ import {
   updateProject,
 } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
+import { formatDateTimeTr } from "@core/format";
 import type { Environment, ManagedUser, ProjectDetail, Role, ServiceTokenInfo } from "@core/types";
 import { useAppUi } from "@core/ui/AppUiContext";
 import { Badge } from "@core/ui/Badge";
@@ -651,7 +652,7 @@ export function ProjectManagePage() {
                         <div className="text-sm font-medium text-[var(--foreground)]">{token.name}</div>
                         <div className="text-xs text-[var(--muted-foreground)] font-mono">{token.tokenPreview}</div>
                         <div className="text-xs text-[var(--muted-foreground)]">
-                          Son kullanım: {token.lastUsedAt ? new Date(token.lastUsedAt).toLocaleString() : "Henüz kullanılmadı"}
+                          Son kullanım: {formatDateTimeTr(token.lastUsedAt, "Henüz kullanılmadı")}
                         </div>
                       </div>
                       {token.revokedAt ? (

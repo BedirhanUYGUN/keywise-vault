@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ClipboardList, Filter } from "lucide-react";
 import { fetchAudit, fetchProjects, type ProjectSummary } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
+import { formatDateTimeTr } from "@core/format";
 import type { AuditEvent } from "@core/types";
 import { Badge } from "@core/ui/Badge";
 import { Button } from "@core/ui/Button";
@@ -146,8 +147,9 @@ export function AuditPage() {
         <CardContent className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <div className="space-y-1.5">
-              <Label>İşlem Türü</Label>
+              <Label htmlFor="audit-action">İşlem Türü</Label>
               <Select
+                id="audit-action"
                 value={actionFilter}
                 onChange={(e) => setActionFilter(e.target.value as (typeof actionOptions)[number])}
               >
@@ -159,8 +161,8 @@ export function AuditPage() {
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label>Proje</Label>
-              <Select value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)}>
+              <Label htmlFor="audit-project">Proje</Label>
+              <Select id="audit-project" value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)}>
                 <option value="all">Tüm projeler</option>
                 {projects.map((project) => (
                   <option key={project.id} value={project.id}>
@@ -170,24 +172,27 @@ export function AuditPage() {
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label>Kullanıcı E-postası</Label>
+              <Label htmlFor="audit-user-email">Kullanıcı E-postası</Label>
               <Input
+                id="audit-user-email"
                 placeholder="ornek@sirket.com"
                 value={userEmailFilter}
                 onChange={(e) => setUserEmailFilter(e.target.value)}
               />
             </div>
             <div className="space-y-1.5">
-              <Label>Başlangıç Tarihi</Label>
+              <Label htmlFor="audit-from">Başlangıç Tarihi</Label>
               <Input
+                id="audit-from"
                 type="datetime-local"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
               />
             </div>
             <div className="space-y-1.5">
-              <Label>Bitiş Tarihi</Label>
+              <Label htmlFor="audit-to">Bitiş Tarihi</Label>
               <Input
+                id="audit-to"
                 type="datetime-local"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
@@ -257,7 +262,7 @@ export function AuditPage() {
                       {event.secretName || "-"}
                     </span>
                     <span className="text-xs text-[var(--muted-foreground)] whitespace-nowrap">
-                      {new Date(event.occurredAt).toLocaleString()}
+                      {formatDateTimeTr(event.occurredAt)}
                     </span>
                   </div>
                 );
