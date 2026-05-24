@@ -121,6 +121,56 @@ class TestRefresh:
         resp = client.post("/auth/refresh", json={"refreshToken": "invalid-token"})
         assert resp.status_code == 401
 
+
+class TestBootstrap:
+    def test_bootstrap_token_olmadan_anonymous_doner(self, client):
+        resp = client.post("/auth/bootstrap")
+
+        assert resp.status_code == 200
+        assert resp.json() == {"authenticated": False, "user": None, "tokens": None}
+
+    def test_bootstrap_access_token_ile_kullanici_doner(self, client, db):
+        _make_user(
+            db,
+            email="admin@test.com",
+            display_name="Admin",
+            role=RoleEnum.admin,
+        )
+        token = _login(client, "admin@test.com")
+
+        resp = client.post("/auth/bootstrap", headers=_auth_header(token))
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["authenticated"] is True
+        assert data["tokens"] is None
+        assert data["user"]["email"] == "admin@test.com"
+        assert data["user"]["role"] == "admin"
+
+    def test_bootstrap_refresh_token_ile_oturumu_yeniler(self, client, db):
+        _make_user(db, email="user@test.com", password="pass123")
+        login_resp = client.post(
+            "/auth/login", json={"email": "user@test.com", "password": "pass123"}
+        )
+        refresh_token = login_resp.json()["refreshToken"]
+        client.cookies.delete("access_token")
+
+        resp = client.post("/auth/bootstrap", json={"refreshToken": refresh_token})
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["authenticated"] is True
+        assert data["user"]["email"] == "user@test.com"
+        assert data["tokens"]["accessToken"]
+        assert data["tokens"]["refreshToken"]
+
+    def test_bootstrap_gecersiz_refresh_token_anonymous_doner(self, client):
+        resp = client.post("/auth/bootstrap", json={"refreshToken": "invalid-token"})
+
+        assert resp.status_code == 200
+        assert resp.json() == {"authenticated": False, "user": None, "tokens": None}
+
+
 class TestLogout:
     def test_logout_basarili(self, client, db):
         _make_user(db, email="user@test.com", password="pass123")

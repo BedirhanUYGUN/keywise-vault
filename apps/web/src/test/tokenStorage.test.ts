@@ -29,7 +29,7 @@ describe("tokenStorage", () => {
   });
 
   it("web modunda hasStoredAccessToken her zaman true doner", async () => {
-    // Cookie JS'den okunamadigindan, her zaman /me denenmeli
+    // Cookie JS'den okunamadigindan, oturum kontrolu sunucu bootstrap'i ile yapilir
     await expect(hasStoredAccessToken()).resolves.toBe(true);
   });
 

@@ -1,20 +1,25 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LoginPage } from "@features/auth/LoginPage";
 
 // --- Mock'lar ---
 const mockLogin = vi.fn();
 const mockNavigate = vi.fn();
 const mockRequestPasswordReset = vi.fn();
+const authState = { isAuthenticated: false, loading: false };
 
 vi.mock("@core/api/client", () => ({
   requestPasswordReset: (...args: unknown[]) => mockRequestPasswordReset(...args),
 }));
 
 vi.mock("@core/auth/AuthContext", () => ({
-  useAuth: () => ({ login: mockLogin, loading: false }),
+  useAuth: () => ({
+    login: mockLogin,
+    loading: authState.loading,
+    isAuthenticated: authState.isAuthenticated,
+  }),
 }));
 
 vi.mock("react-router-dom", async () => {
@@ -31,6 +36,12 @@ function renderPage() {
 }
 
 describe("LoginPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authState.isAuthenticated = false;
+    authState.loading = false;
+  });
+
   it("baslik ve form elemanlari gorunur", () => {
     renderPage();
     // CardTitle renders as a div (not a heading), use getAllByText since both title div and button share the same text
@@ -60,6 +71,21 @@ describe("LoginPage", () => {
 
     await waitFor(() => {
       expect(mockLogin).toHaveBeenCalledWith("admin@test.com", "sifre123");
+      expect(mockNavigate).toHaveBeenCalledWith("/", { replace: true });
+    });
+  });
+
+  it("mevcut oturum dogrulaninca ana sayfaya yonlendirir", async () => {
+    const { rerender } = renderPage();
+
+    authState.isAuthenticated = true;
+    rerender(
+      <MemoryRouter>
+        <LoginPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
       expect(mockNavigate).toHaveBeenCalledWith("/", { replace: true });
     });
   });

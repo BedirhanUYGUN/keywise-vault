@@ -49,6 +49,7 @@ type RequestOptions = {
   query?: Record<string, string | undefined>;
   body?: unknown;
   responseType?: "json" | "text";
+  skipAuthRefresh?: boolean;
   _isRetry?: boolean;
 };
 
@@ -121,6 +122,14 @@ type AuthTokensResponse = {
   tokenType: string;
   expiresAt: string;
 };
+
+type BootstrapSessionResponse = {
+  authenticated: boolean;
+  user: MeResponse | null;
+  tokens: AuthTokensResponse | null;
+};
+
+let bootstrapSessionPromise: Promise<BootstrapSessionResponse> | null = null;
 
 function assertDesktopApiUrlAllowed() {
   if (!isTauriRuntime()) {
@@ -217,7 +226,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     ...(isDesktop ? {} : { credentials: "include" as RequestCredentials }),
   });
 
-  if (response.status === 401 && !options._isRetry) {
+  if (response.status === 401 && !options._isRetry && !options.skipAuthRefresh) {
     try {
       await refreshSession();
       return request<T>(path, { ...options, _isRetry: true });
@@ -262,6 +271,7 @@ export async function loginWithCredentials(email: string, password: string) {
   const response = await request<AuthTokensResponse>("/auth/login", {
     method: "POST",
     body: { email, password },
+    skipAuthRefresh: true,
   });
   if (isTauriRuntime()) await setTokens(response);
   // Web: server sets httpOnly cookies — no client-side storage needed
@@ -271,7 +281,37 @@ export function registerWithProfile(payload: RegisterRequestPayload) {
   return request<RegisterResponse>("/auth/register", {
     method: "POST",
     body: payload,
+    skipAuthRefresh: true,
   });
+}
+
+async function bootstrapSessionRequest() {
+  const refreshToken = isTauriRuntime() ? await getStoredRefreshToken() : null;
+  const response = await request<BootstrapSessionResponse>("/auth/bootstrap", {
+    method: "POST",
+    body: refreshToken ? { refreshToken } : undefined,
+    skipAuthRefresh: true,
+  });
+
+  if (isTauriRuntime()) {
+    if (response.authenticated && response.tokens) {
+      await setTokens(response.tokens);
+    }
+    if (!response.authenticated) {
+      await clearTokens();
+    }
+  }
+
+  return response;
+}
+
+export function bootstrapSession() {
+  if (!bootstrapSessionPromise) {
+    bootstrapSessionPromise = bootstrapSessionRequest().finally(() => {
+      bootstrapSessionPromise = null;
+    });
+  }
+  return bootstrapSessionPromise;
 }
 
 export async function refreshSession() {
@@ -281,6 +321,7 @@ export async function refreshSession() {
     const response = await request<AuthTokensResponse>("/auth/refresh", {
       method: "POST",
       body: { refreshToken },
+      skipAuthRefresh: true,
     });
     await setTokens(response);
   } else {
@@ -288,6 +329,7 @@ export async function refreshSession() {
     await request<AuthTokensResponse>("/auth/refresh", {
       method: "POST",
       body: {},
+      skipAuthRefresh: true,
     });
   }
 }

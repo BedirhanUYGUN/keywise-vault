@@ -38,6 +38,12 @@ class RefreshRequest(BaseModel):
     refreshToken: Optional[str] = None
 
 
+class BootstrapOut(BaseModel):
+    authenticated: bool
+    user: Optional[AuthUserOut] = None
+    tokens: Optional[TokenPairOut] = None
+
+
 class PasswordChangeRequest(BaseModel):
     currentPassword: str
     newPassword: str

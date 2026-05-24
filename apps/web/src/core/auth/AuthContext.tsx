@@ -1,7 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { clearTokens, fetchMe, loginWithCredentials, logoutSession } from "../api/client";
-import { hasStoredAccessToken } from "../platform/tokenStorage";
+import { bootstrapSession, clearTokens, fetchMe, loginWithCredentials, logoutSession } from "../api/client";
 import { isTauriRuntime } from "../platform/runtime";
 import type { User } from "../types";
 
@@ -9,6 +8,7 @@ type AuthContextValue = {
   isAuthenticated: boolean;
   user: User | null;
   loading: boolean;
+  initializing: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -26,18 +26,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
 
     void (async () => {
-      if (isTauriRuntime()) {
-        const hasToken = await hasStoredAccessToken();
-        if (!hasToken) {
-          if (!cancelled) setInitializing(false);
-          return;
-        }
-      }
-      // Web: her zaman /me dene — cookie varsa basarili, yoksa 401
       try {
-        const profile = await fetchMe();
-        if (!cancelled) {
-          setUser(profile);
+        const session = await bootstrapSession();
+        if (!cancelled && session.authenticated) {
+          setUser(session.user);
         }
       } catch {
         if (isTauriRuntime()) await clearTokens();
@@ -57,7 +49,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       isAuthenticated: user !== null,
       user,
-      loading: loading || initializing,
+      loading,
+      initializing,
       login: async (email: string, password: string) => {
         setLoading(true);
         try {
@@ -83,17 +76,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }),
     [loading, initializing, user],
   );
-
-  if (initializing) {
-    return (
-      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}>
-        <div className="spinner-container">
-          <div className="spinner" />
-          <span className="spinner-text">Oturum kontrol ediliyor...</span>
-        </div>
-      </div>
-    );
-  }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

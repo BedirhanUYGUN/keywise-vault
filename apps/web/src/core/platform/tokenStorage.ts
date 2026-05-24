@@ -44,7 +44,7 @@ async function readDesktopTokens(): Promise<TokenState> {
 
 export async function hasStoredAccessToken() {
   if (!isTauriRuntime()) {
-    // Web: httpOnly cookie is not accessible from JS — always try /me
+    // Web: httpOnly cookie is not accessible from JS — server bootstrap resolves auth state
     return true;
   }
 

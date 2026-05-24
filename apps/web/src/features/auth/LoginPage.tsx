@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@core/auth/AuthContext";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { requestPasswordReset } from "@core/api/client";
 import { Button } from "@core/ui/Button";
 import { Input } from "@core/ui/Input";
@@ -10,13 +10,19 @@ import { FolderKey, Loader2 } from "lucide-react";
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const { login, loading } = useAuth();
+  const { login, loading, isAuthenticated } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [resetEmail, setResetEmail] = useState("");
   const [showResetForm, setShowResetForm] = useState(false);
   const [resetMessage, setResetMessage] = useState("");
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      navigate("/", { replace: true });
+    }
+  }, [isAuthenticated, navigate]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();

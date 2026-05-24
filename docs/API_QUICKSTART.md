@@ -43,6 +43,32 @@ Basarili cevap:
 - `tokenType`
 - `expiresAt`
 
+### Bootstrap
+
+`POST /auth/bootstrap`
+
+Uygulama acilisinda oturumu tek istekte kontrol eder. Web modunda cookie'ler
+otomatik gonderilir; desktop modunda gerekirse `refreshToken` body ile verilir.
+
+```json
+{
+  "refreshToken": "..."
+}
+```
+
+Anonymous cevap:
+
+```json
+{
+  "authenticated": false,
+  "user": null,
+  "tokens": null
+}
+```
+
+Oturum varsa `authenticated=true`, `user` dolu doner. Access token gecersiz ama
+refresh token gecerliyse yeni token ciftini `tokens` alaninda dondurur.
+
 ### Refresh
 
 `POST /auth/refresh`

@@ -1,13 +1,17 @@
 from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db_session
+from app.api.deps import get_db_session, user_profile_response
 from app.core.config import get_settings
 from app.core.cookies import clear_auth_cookies, set_auth_cookies
+from app.core.security import decode_token
+from app.db.repositories.users_repo import get_user_by_id
 from app.schemas.auth import (
+    BootstrapOut,
     LoginRequest,
     PasswordResetConfirmSchema,
     PasswordResetRequestSchema,
@@ -60,6 +64,33 @@ def _resolve_refresh_token(
     )
 
 
+def _resolve_optional_access_token(request: Request) -> Optional[str]:
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.startswith("Bearer "):
+        return auth_header[7:]
+
+    settings = get_settings()
+    return request.cookies.get(settings.ACCESS_TOKEN_COOKIE_NAME)
+
+
+def _resolve_optional_refresh_token(
+    payload: Optional[RefreshRequest], request: Request
+) -> Optional[str]:
+    if payload and payload.refreshToken:
+        return payload.refreshToken
+
+    settings = get_settings()
+    return request.cookies.get(settings.REFRESH_TOKEN_COOKIE_NAME)
+
+
+def _anonymous_bootstrap_response() -> JSONResponse:
+    response = JSONResponse(
+        content={"authenticated": False, "user": None, "tokens": None}
+    )
+    clear_auth_cookies(response)
+    return response
+
+
 @router.post("/login")
 def login(
     payload: LoginRequest,
@@ -110,6 +141,62 @@ def login(
         refresh_max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
     )
 
+    return response
+
+
+@router.post("/bootstrap", response_model=BootstrapOut)
+def bootstrap(
+    request: Request,
+    payload: Optional[RefreshRequest] = Body(default=None),
+    db: Session = Depends(get_db_session),
+):
+    access_token = _resolve_optional_access_token(request)
+    if access_token:
+        access_payload = decode_token(access_token)
+        if access_payload and access_payload.get("type") == "access":
+            user_id = access_payload.get("sub")
+            user = get_user_by_id(db, user_id) if user_id else None
+            if user and user.is_active:
+                return {
+                    "authenticated": True,
+                    "user": user_profile_response(user, db),
+                    "tokens": None,
+                }
+
+    refresh_token = _resolve_optional_refresh_token(payload, request)
+    if not refresh_token:
+        return _anonymous_bootstrap_response()
+
+    try:
+        ip_address, user_agent = _resolve_session_context(request)
+        token_data = refresh_access_token(
+            db,
+            refresh_token=refresh_token,
+            user_agent=user_agent,
+            ip_address=ip_address,
+        )
+        next_payload = decode_token(token_data["accessToken"])
+        user_id = next_payload.get("sub") if next_payload else None
+        user = get_user_by_id(db, user_id) if user_id else None
+        if not user or not user.is_active:
+            return _anonymous_bootstrap_response()
+    except HTTPException:
+        return _anonymous_bootstrap_response()
+
+    settings = get_settings()
+    content = {
+        "authenticated": True,
+        "user": user_profile_response(user, db),
+        "tokens": token_data,
+    }
+    response = JSONResponse(content=jsonable_encoder(content))
+    set_auth_cookies(
+        response,
+        access_token=token_data["accessToken"],
+        refresh_token=token_data["refreshToken"],
+        access_max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        refresh_max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+    )
     return response
 
 

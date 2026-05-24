@@ -4,11 +4,13 @@ import { AuthProvider, useAuth } from "@core/auth/AuthContext";
 
 // --- Mock'lar ---
 const mockFetchMe = vi.fn();
+const mockBootstrapSession = vi.fn();
 const mockLoginWithCredentials = vi.fn();
 const mockLogoutSession = vi.fn();
 const mockClearTokens = vi.fn();
 
 vi.mock("@core/api/client", () => ({
+  bootstrapSession: (...args: unknown[]) => mockBootstrapSession(...args),
   fetchMe: (...args: unknown[]) => mockFetchMe(...args),
   loginWithCredentials: (...args: unknown[]) => mockLoginWithCredentials(...args),
   logoutSession: (...args: unknown[]) => mockLogoutSession(...args),
@@ -17,12 +19,13 @@ vi.mock("@core/api/client", () => ({
 
 // Test için AuthContext kullanan yardimci component
 function TestConsumer() {
-  const { isAuthenticated, user, loading, login, logout } = useAuth();
+  const { isAuthenticated, user, loading, initializing, login, logout } = useAuth();
   return (
     <div>
       <span data-testid="auth">{isAuthenticated ? "giriş-yapildi" : "giriş-yapilmadı"}</span>
       <span data-testid="user">{user?.name ?? "yok"}</span>
       <span data-testid="loading">{loading ? "yükleniyor" : "hazir"}</span>
+      <span data-testid="initializing">{initializing ? "kontrol-ediliyor" : "kontrol-bitti"}</span>
       <button onClick={() => void login("a@b.com", "pass")}>login</button>
       <button onClick={logout}>logout</button>
     </div>
@@ -31,13 +34,27 @@ function TestConsumer() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockBootstrapSession.mockResolvedValue({ authenticated: false, user: null, tokens: null });
   localStorage.clear();
 });
 
 describe("AuthContext", () => {
-  // Web modunda (non-Tauri) her zaman /me denenir — cookie yoksa 401 doner
+  it("public icerigi bootstrap beklemeden render eder", () => {
+    mockBootstrapSession.mockReturnValueOnce(new Promise(() => undefined));
+
+    render(
+      <AuthProvider>
+        <TestConsumer />
+      </AuthProvider>,
+    );
+
+    expect(screen.getByTestId("initializing")).toHaveTextContent("kontrol-ediliyor");
+    expect(screen.getByTestId("auth")).toHaveTextContent("giriş-yapilmadı");
+  });
+
+  // Web modunda (non-Tauri) oturum sunucu bootstrap'i ile cozulur.
   it("token yoksa giriş yapilmamis durumda baslar", async () => {
-    mockFetchMe.mockRejectedValueOnce(new Error("401"));
+    mockBootstrapSession.mockResolvedValueOnce({ authenticated: false, user: null, tokens: null });
 
     render(
       <AuthProvider>
@@ -53,13 +70,17 @@ describe("AuthContext", () => {
   });
 
   it("token varsa otomatik olarak kullanıcı bilgisini yukler", async () => {
-    mockFetchMe.mockResolvedValueOnce({
-      id: "1",
-      email: "admin@test.com",
-      name: "Admin",
-      role: "admin",
-      assignments: [],
-      preferences: {},
+    mockBootstrapSession.mockResolvedValueOnce({
+      authenticated: true,
+      tokens: null,
+      user: {
+        id: "1",
+        email: "admin@test.com",
+        name: "Admin",
+        role: "admin",
+        assignments: [],
+        preferences: {},
+      },
     });
 
     render(
@@ -76,8 +97,7 @@ describe("AuthContext", () => {
   });
 
   it("login basarili oldugunda kullanıcı set edilir", async () => {
-    // Ilk /me cagisi (init) basarisiz — henuz cookie yok
-    mockFetchMe.mockRejectedValueOnce(new Error("401"));
+    mockBootstrapSession.mockResolvedValueOnce({ authenticated: false, user: null, tokens: null });
     mockLoginWithCredentials.mockResolvedValueOnce(undefined);
     // Login sonrasi /me cagisi basarili
     mockFetchMe.mockResolvedValueOnce({
@@ -111,13 +131,17 @@ describe("AuthContext", () => {
   });
 
   it("logout yapildiginda kullanıcı temizlenir", async () => {
-    mockFetchMe.mockResolvedValueOnce({
-      id: "1",
-      email: "admin@test.com",
-      name: "Admin",
-      role: "admin",
-      assignments: [],
-      preferences: {},
+    mockBootstrapSession.mockResolvedValueOnce({
+      authenticated: true,
+      tokens: null,
+      user: {
+        id: "1",
+        email: "admin@test.com",
+        name: "Admin",
+        role: "admin",
+        assignments: [],
+        preferences: {},
+      },
     });
 
     render(
@@ -139,7 +163,7 @@ describe("AuthContext", () => {
   });
 
   it("token gecersiz oldugunda kullanıcı set edilmez", async () => {
-    mockFetchMe.mockRejectedValueOnce(new Error("401"));
+    mockBootstrapSession.mockResolvedValueOnce({ authenticated: false, user: null, tokens: null });
 
     render(
       <AuthProvider>
