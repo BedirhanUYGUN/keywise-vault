@@ -1,207 +1,155 @@
-# SırIKI
+# SirIKI Secret Management Dashboard
 
-SırIKI, takımlar için API key, token ve ortam değişkenlerini güvenli şekilde yönetmek üzere geliştirilmiş web + masaüstü uygulamasıdır.
+SirIKI, takimlar icin API key, token ve ortam degiskenlerini guvenli sekilde yonetmeye yarayan web-only bir full-stack uygulamadir.
 
-- Web: React 19 + Vite 7 + Tailwind CSS v4
-- Masaüstü: Tauri 2 (Windows odaklı)
-- Backend: FastAPI + PostgreSQL
-- Güvenlik: AES-256-GCM şifreleme, Argon2 parola hashleme, JWT access/refresh akışı
-- UI: shadcn/ui pattern bileşenler, dark/light tema desteği
+- Web: React 19 + Vite 7
+- API: FastAPI + SQLAlchemy + Alembic
+- DB: PostgreSQL 16
+- Auth: JWT access/refresh token, web tarafinda httpOnly cookie
+- Security: AES-256-GCM secret encryption, Argon2 password hashing
+- Docker: PostgreSQL + API + web Nginx reverse proxy
 
-## Hızlı Erişim
+## Docker ile Hizli Baslangic
 
-- Web (canlı): [SırIKI Web](https://secret-management.netlify.app)
-- API sağlık kontrolü: [Render Health](https://secret-management-dashboard-desktop.onrender.com)
-- Windows indirme: [SirIKI-Desktop.exe](https://github.com/BedirhanUYGUN/Secret-Management-Dashboard-Desktop/raw/main/downloads/windows/SirIKI-Desktop.exe)
+1. Docker env dosyasini olusturun:
 
-SırIKI masaüstü uygulamasını kurduktan sonra doğrudan açabilirsiniz. Uygulama canlı API’ye bağlanır; kullanıcı tarafında ayrıca backend kurulumu gerekmez.
-
-## Öne Çıkan Özellikler
-
-- Dashboard istatistik paneli (secret, proje, üye sayıları, ortam/sağlayıcı dağılımı, son aktiviteler)
-- Secret değerleri veritabanında şifreli saklanır (AES-256-GCM)
-- Rol tabanlı yetkilendirme (Admin / Member / Viewer)
-- Çoklu ortam desteği (local / dev / prod)
-- Proje, üye ve ortam erişim yönetimi
-- `.env` ve JSON import / export
-- Audit log, arama ve filtreleme
-- Self-service şifre değiştirme
-- Dark / light tema geçişi
-- Masaüstünde token saklama için OS keyring kullanımı
-
-## Proje Yapısı
-
-```text
-Secret-Management-Dashboard-Desktop/
-├─ apps/
-│  ├─ api_py/       # FastAPI backend
-│  ├─ web/          # React web uygulaması
-│  └─ desktop/      # Tauri masaüstü uygulaması
-├─ docker-compose.yml
-├─ Dockerfile
-├─ netlify.toml
-└─ render.yaml
+```powershell
+Copy-Item .env.docker.example .env
 ```
 
-## Lokal Kurulum
-
-### Gereksinimler
-
-- Node.js 20+
-- Python 3.11+
-- Docker Desktop (önerilir)
-
-### Seçenek A — Docker ile hızlı başlangıç
-
-```bash
-docker compose up --build
-npm install
-npm run dev:web
-```
-
-- API: `http://localhost:4000`
-- Web: `http://localhost:5173`
-
-### Seçenek B — Manuel çalıştırma
-
-```bash
-npm install
-python -m venv apps/api_py/.venv
-apps/api_py/.venv/Scripts/activate
-pip install -e apps/api_py
-python apps/api_py/scripts/migrate.py
-python apps/api_py/scripts/run_dev.py
-npm run dev:web
-```
-
-## Ortam Değişkenleri
-
-### Backend (`apps/api_py/.env`)
-
-`apps/api_py/.env.example` dosyasını kopyalayın ve değerleri doldurun.
-
-```env
-DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/api_key_organizer
-JWT_SECRET_KEY=en-az-32-karakter-guclu-rastgele-deger
-SECRET_ENCRYPTION_KEY=  # Aşağıdaki komutla üretin
-CORS_ORIGINS=http://localhost:5173,http://localhost:1420
-
-# Supabase auth (opsiyonel)
-SUPABASE_AUTH_ENABLED=false
-SUPABASE_URL=
-SUPABASE_ANON_KEY=
-SUPABASE_AUTO_PROVISION_USERS=false
-SUPABASE_DEFAULT_ROLE=viewer
-```
-
-`SECRET_ENCRYPTION_KEY` üretmek için:
-
-```bash
-python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
-```
-
-`JWT_SECRET_KEY` üretmek için:
+2. `.env` icindeki secret degerlerini uretip degistirin:
 
 ```bash
 python -c "import secrets; print(secrets.token_urlsafe(64))"
+python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
 ```
 
-### Web (`apps/web/.env`)
-
-`apps/web/.env.example` dosyasını kopyalayın:
-
-```env
-VITE_API_BASE_URL=http://localhost:4000
-VITE_ALLOWED_API_ORIGINS=http://localhost:4000,https://localhost:4000
-
-# Supabase auth (opsiyonel)
-VITE_SUPABASE_AUTH_ENABLED=false
-VITE_SUPABASE_URL=
-VITE_SUPABASE_ANON_KEY=
-```
-
-## Veritabanı ve API
+3. Sistemi baslatin:
 
 ```bash
-python apps/api_py/scripts/migrate.py
-python apps/api_py/scripts/seed_dev.py
-python apps/api_py/scripts/run_dev.py
+docker compose up --build
 ```
 
-Varsayılan test kullanıcıları:
+Servisler:
+
+- Web: `http://localhost:8080`
+- API health: `http://localhost:4000/health`
+- DB: `localhost:5432`
+
+Web container Nginx ile static React build servis eder ve browser'dan gelen `/api/*` isteklerini API container'ina proxy'ler. Bu nedenle Docker ortaminda frontend icin varsayilan API base URL `/api` olur.
+
+## Opsiyonel Seed Data
+
+Migration `docker compose up` sirasinda otomatik calisir. Demo/test kullanicilari istenirse API container uzerinden seed calistirilabilir:
+
+```bash
+docker compose exec api python scripts/seed_dev.py
+```
+
+Varsayilan test kullanicilari:
 
 - `admin@company.local / admin123`
 - `member@company.local / member123`
 - `viewer@company.local / viewer123`
 
-## Masaüstü Build (Release)
+## Manuel Gelistirme
 
-Windows installer üretmek için:
+Gereksinimler:
+
+- Node.js 20+
+- Python 3.11+
+- PostgreSQL veya Docker ile ayaga kalkmis DB
+
+Kurulum:
 
 ```bash
 npm install
-npm run tauri -w apps/desktop build
+python -m venv apps/api_py/.venv
+apps/api_py/.venv/Scripts/activate
+pip install -e "apps/api_py[dev]"
+python apps/api_py/scripts/migrate.py
+python apps/api_py/scripts/run_dev.py
+npm run dev:web
 ```
 
-Üretilen paketler:
+Manuel gelistirmede:
 
-- `apps/desktop/src-tauri/target/release/bundle/`
+- API: `http://localhost:4000`
+- Web: `http://localhost:5173`
 
-README’deki `Windows indirme` bağlantısı SırIKI için depodaki güncel `.exe` dosyasına gider.
+## Ortam Degiskenleri
 
-## Canlı Ortam (Deployment)
+Docker icin root `.env` dosyasi kullanilir. Baslangic sablonu:
 
-### Backend — Render
+```bash
+.env.docker.example
+```
 
-`render.yaml` hazır. Render ortam değişkenleri:
+Backend icin temel degiskenler:
 
-- `DATABASE_URL` (Supabase Postgres + `?sslmode=require`)
+- `DATABASE_URL` veya Docker icin `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`
 - `JWT_SECRET_KEY`
 - `SECRET_ENCRYPTION_KEY`
-- `CORS_ORIGINS=https://secret-management.netlify.app`
-- `SUPABASE_AUTH_ENABLED` (`true` / `false`)
-- `SUPABASE_URL` ve `SUPABASE_ANON_KEY` (Supabase auth açıksa)
+- `CORS_ORIGINS`
+- `FRONTEND_URL`
+- `COOKIE_SECURE`
+- `COOKIE_SAMESITE`
 
-### Frontend — Netlify
+Web icin temel degiskenler:
 
-`netlify.toml` hazır. Netlify ortam değişkenleri:
+- `VITE_API_BASE_URL`
+- `VITE_SUPABASE_AUTH_ENABLED`
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_ANON_KEY`
 
-- `VITE_API_BASE_URL=https://secret-management-dashboard-desktop.onrender.com`
-- `VITE_SUPABASE_AUTH_ENABLED` (`true` / `false`)
-- `VITE_SUPABASE_URL` ve `VITE_SUPABASE_ANON_KEY` (Supabase auth açıksa)
+Production ortaminda default veya ornek secret kullanmayin.
 
-## Güvenlik Özeti
+## Proje Yapisi
 
-- Secret veriler at-rest AES-256-GCM ile şifrelenir
-- Parolalar Argon2 ile hashlenir
-- JWT access + refresh token akışı kullanılır
-- Refresh token’lar hashli olarak saklanır
-- Login / refresh / register uçlarında rate limit aktiftir
-- Production’da `/docs` ve `/redoc` kapalıdır
-- API security header’ları aktiftir (CSP, HSTS, nosniff, frame deny)
+```text
+Secret-Management-Dashboard-Desktop/
+  apps/
+    api_py/       FastAPI backend
+    web/          React web uygulamasi
+  docs/           Mimari, plan ve release dokumanlari
+  docker-compose.yml
+  Dockerfile      API image
+  .env.docker.example
+```
 
-## Test ve Doğrulama
+## Test ve Dogrulama
 
-Backend testleri:
+Web:
+
+```bash
+npm run typecheck -w apps/web
+npm test -w apps/web
+npm run build -w apps/web
+```
+
+API:
 
 ```bash
 cd apps/api_py
 python -m pytest
 ```
 
-Web testleri:
+Docker config:
 
 ```bash
-cd apps/web
-npx vitest run
+docker compose --env-file .env.docker.example config
 ```
 
-Web build:
+## Guvenlik Ozeti
 
-```bash
-npm run -w apps/web build
-```
+- Secret degerleri veritabaninda AES-256-GCM ile sifrelenir.
+- Parolalar Argon2 ile hashlenir.
+- Refresh token'lar veritabaninda hashli saklanir.
+- Web istemcisi token'i localStorage veya sessionStorage icinde saklamaz.
+- Browser auth akisi httpOnly cookie ile calisir.
+- CORS wildcard (`*`) kullanimi config seviyesinde engellenir.
+- Production modunda `/docs`, `/redoc`, `/openapi.json` kapatilir.
 
 ## Lisans
 
-MIT - detaylar için `LICENSE` dosyasına bakın.
+MIT. Detaylar icin `LICENSE` dosyasina bakin.

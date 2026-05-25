@@ -1,6 +1,6 @@
 # API Quickstart
 
-Bu belge MVP icin temel API kullanimini ozetler.
+Bu belge temel API kullanimini ozetler. Web uygulamasi API'ye httpOnly cookie ile baglanir; browser tarafinda token saklanmaz.
 
 ## 1) Authentication Akisi
 
@@ -20,7 +20,7 @@ Bu belge MVP icin temel API kullanimini ozetler.
 }
 ```
 
-Not:
+Notlar:
 
 - `organizationMode=join` icin `inviteCode` zorunludur.
 - Join ile gelen kullanici varsayilan `viewer` olarak eklenir.
@@ -36,25 +36,20 @@ Not:
 }
 ```
 
-Basarili cevap:
+Basarili cevap token alanlarini dondurur ve ayni response uzerinde httpOnly auth cookie'lerini set eder:
 
 - `accessToken`
 - `refreshToken`
 - `tokenType`
 - `expiresAt`
 
+Web istemcisi bu token'lari JS storage icinde saklamaz.
+
 ### Bootstrap
 
 `POST /auth/bootstrap`
 
-Uygulama acilisinda oturumu tek istekte kontrol eder. Web modunda cookie'ler
-otomatik gonderilir; desktop modunda gerekirse `refreshToken` body ile verilir.
-
-```json
-{
-  "refreshToken": "..."
-}
-```
+Uygulama acilisinda oturumu tek istekte kontrol eder. Web modunda cookie'ler browser tarafindan otomatik gonderilir; body gondermek gerekmez.
 
 Anonymous cevap:
 
@@ -66,36 +61,33 @@ Anonymous cevap:
 }
 ```
 
-Oturum varsa `authenticated=true`, `user` dolu doner. Access token gecersiz ama
-refresh token gecerliyse yeni token ciftini `tokens` alaninda dondurur.
+Oturum varsa `authenticated=true`, `user` dolu doner. Access token gecersiz ama refresh token gecerliyse yeni token ciftini `tokens` alaninda dondurur ve cookie'leri yeniler.
 
 ### Refresh
 
 `POST /auth/refresh`
 
+Web modunda body bos olabilir; refresh token httpOnly cookie'den okunur.
+
 ```json
-{
-  "refreshToken": "..."
-}
+{}
 ```
 
 ### Logout
 
 `POST /auth/logout`
 
+Web modunda body bos olabilir; server refresh token cookie'sini okuyup oturumu sonlandirir ve cookie'leri temizler.
+
 ```json
-{
-  "refreshToken": "..."
-}
+{}
 ```
 
 ### Me
 
 `GET /me`
 
-Header:
-
-`Authorization: Bearer <accessToken>`
+Web modunda access token httpOnly cookie'den okunur. Servis token veya script kullanimi icin `Authorization: Bearer <accessToken>` header'i da desteklenir.
 
 ## 2) Proje ve Secret Akislari
 
@@ -105,6 +97,8 @@ Header:
 - `PATCH /secrets/{secret_id}`
 - `DELETE /secrets/{secret_id}`
 - `GET /secrets/{secret_id}/reveal`
+
+Secret plaintext degerleri normal listeleme response'larinda donmez. Plaintext sadece yetkili reveal/export akisi icinde doner.
 
 ## 3) Import / Export
 
@@ -151,16 +145,24 @@ Notlar:
 
 ## 6) Lokal Calistirma
 
-Backend:
+Docker:
 
 ```bash
-pip install -e .[dev]
+cp .env.docker.example .env
+docker compose up --build
+```
+
+Manuel backend:
+
+```bash
+cd apps/api_py
+pip install -e ".[dev]"
 python scripts/migrate.py
 python scripts/seed_dev.py
 python scripts/run_dev.py
 ```
 
-Web:
+Manuel web:
 
 ```bash
 npm install

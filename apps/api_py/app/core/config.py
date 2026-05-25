@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     COOKIE_SAMESITE: str = "lax"
     # COOKIE_SAMESITE="lax" works when the frontend uses a same-origin proxy
     # (e.g., Netlify /api/* -> Render). Set COOKIE_SAMESITE="none" only when the
-    # browser must send cookies cross-origin (e.g., Tauri or a frontend on a
+    # browser must send cookies cross-origin (for example a frontend on a
     # different domain hitting the API directly). "none" requires COOKIE_SECURE=true.
     COOKIE_PATH: str = "/"
     COOKIE_DOMAIN: str = ""

@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { useProjectData } from "../projects/ProjectDataContext";
-import { isTauriRuntime } from "../platform/runtime";
 import { Modal } from "../ui/Modal";
 import { cn } from "../ui/cn";
 import {
@@ -68,7 +67,6 @@ function useTheme() {
 
 export function MainLayout() {
   const { pathname } = useLocation();
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user, logout } = useAuth();
   const { projects } = useProjectData();
@@ -98,33 +96,11 @@ export function MainLayout() {
         }
       }
 
-      if (!isTauriRuntime()) return;
-
-      const isModifierPressed = event.ctrlKey || event.metaKey;
-      if (!isModifierPressed || event.altKey) return;
-
-      const target = event.target as HTMLElement | null;
-      const tagName = target?.tagName ?? "";
-      const isTypingTarget = tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT";
-      if (isTypingTarget || target?.isContentEditable) return;
-
-      switch (event.key) {
-        case "1": event.preventDefault(); navigate("/"); break;
-        case "2": event.preventDefault(); navigate("/search"); break;
-        case "3": event.preventDefault(); navigate("/settings"); break;
-        case "4":
-          if (user?.role === "admin") { event.preventDefault(); navigate("/users"); }
-          break;
-        case "l": case "L":
-          if (event.shiftKey) { event.preventDefault(); logout(); }
-          break;
-        default:
-      }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => { window.removeEventListener("keydown", onKeyDown); };
-  }, [navigate, logout, user?.role]);
+  }, []);
 
   const breadcrumb = useMemo(() => {
     const pageTitle = pageTitles[pathname] ?? pathname;
@@ -269,11 +245,6 @@ export function MainLayout() {
             })}
           </div>
           <div className="flex items-center gap-2">
-            {isTauriRuntime() && (
-              <span className="hidden text-xs text-[var(--muted-foreground)] sm:inline">
-                Ctrl+1-4 hızlı geçiş
-              </span>
-            )}
             <button
               type="button"
               className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)] cursor-pointer"
@@ -302,14 +273,7 @@ export function MainLayout() {
       <Modal open={showShortcuts} onClose={() => setShowShortcuts(false)} title="Klavye Kısayolları">
         <div className="space-y-2">
           {[
-            { keys: ["Shift", "?"], desc: "Bu pencereyi aç/kapat", desktopOnly: false },
-            ...(isTauriRuntime() ? [
-              { keys: ["Ctrl", "1"], desc: "Projeler sayfası", desktopOnly: true },
-              { keys: ["Ctrl", "2"], desc: "Arama sayfası", desktopOnly: true },
-              { keys: ["Ctrl", "3"], desc: "Ayarlar sayfası", desktopOnly: true },
-              { keys: ["Ctrl", "4"], desc: "Kullanıcılar sayfası (admin)", desktopOnly: true },
-              { keys: ["Ctrl", "Shift", "L"], desc: "Oturumu kapat", desktopOnly: true },
-            ] : []),
+            { keys: ["Shift", "?"], desc: "Bu pencereyi aç/kapat" },
           ].map((shortcut, i) => (
             <div key={i} className="flex items-center justify-between py-1">
               <div className="flex items-center gap-1">

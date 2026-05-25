@@ -21,13 +21,6 @@ import type {
   User,
   UserPreferences,
 } from "../types";
-import { isTauriRuntime } from "../platform/runtime";
-import {
-  clearStoredTokens,
-  getStoredAccessToken,
-  getStoredRefreshToken,
-  setStoredTokens,
-} from "../platform/tokenStorage";
 
 const DEFAULT_API_BASE_URL = import.meta.env.DEV ? "http://localhost:4000" : "/api";
 const RAW_API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? DEFAULT_API_BASE_URL;
@@ -38,13 +31,6 @@ const API_BASE_URL = RAW_API_BASE_URL.startsWith("/") || RAW_API_BASE_URL.starts
 const SUPABASE_AUTH_ENABLED = String(import.meta.env.VITE_SUPABASE_AUTH_ENABLED ?? "false").toLowerCase() === "true";
 const SUPABASE_URL = String(import.meta.env.VITE_SUPABASE_URL ?? "").trim();
 const SUPABASE_ANON_KEY = String(import.meta.env.VITE_SUPABASE_ANON_KEY ?? "").trim();
-
-const DESKTOP_ALLOWED_API_ORIGINS = new Set(
-  String(import.meta.env.VITE_ALLOWED_API_ORIGINS ?? "http://localhost:4000,https://localhost:4000")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean),
-);
 
 type RequestOptions = {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
@@ -157,27 +143,6 @@ type BootstrapSessionResponse = {
 
 let bootstrapSessionPromise: Promise<BootstrapSessionResponse> | null = null;
 
-function assertDesktopApiUrlAllowed() {
-  if (!isTauriRuntime()) {
-    return;
-  }
-
-  if (API_BASE_URL.startsWith("/")) {
-    return;
-  }
-
-  const origin = new URL(API_BASE_URL).origin;
-  if (!DESKTOP_ALLOWED_API_ORIGINS.has(origin)) {
-    throw new Error(`Desktop modunda izin verilmeyen API origin: ${origin}`);
-  }
-}
-
-assertDesktopApiUrlAllowed();
-
-function setTokens(payload: AuthTokensResponse) {
-  return setStoredTokens({ accessToken: payload.accessToken, refreshToken: payload.refreshToken });
-}
-
 function ensureSupabaseAuthConfig() {
   if (!SUPABASE_AUTH_ENABLED || !SUPABASE_URL || !SUPABASE_ANON_KEY) {
     throw new Error("Şifre sıfırlama için Supabase auth yapılandırması eksik.");
@@ -213,7 +178,7 @@ async function supabaseAuthRequest<T>(
 }
 
 export function clearTokens() {
-  return clearStoredTokens();
+  return Promise.resolve();
 }
 
 function buildUrl(path: string, query?: Record<string, string | undefined>) {
@@ -253,16 +218,10 @@ function getPayloadMessage(payload: { detail?: unknown; message?: unknown } | nu
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const isDesktop = isTauriRuntime();
   const headers: Record<string, string> = {};
 
   if (options.body) {
     headers["Content-Type"] = "application/json";
-  }
-
-  if (isDesktop) {
-    const accessToken = await getStoredAccessToken();
-    if (accessToken) headers["Authorization"] = `Bearer ${accessToken}`;
   }
 
   const response = await fetch(buildUrl(path, options.query), {
@@ -270,7 +229,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     headers,
     body: options.body ? JSON.stringify(options.body) : undefined,
     signal: options.signal,
-    ...(isDesktop ? {} : { credentials: "include" as RequestCredentials }),
+    credentials: "include",
   });
 
   if (response.status === 401 && !options._isRetry && !options.skipAuthRefresh) {
@@ -327,15 +286,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
 export async function reportClientError(payload: ClientErrorReport) {
   try {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (isTauriRuntime()) {
-      const accessToken = await getStoredAccessToken();
-      if (accessToken) headers["Authorization"] = `Bearer ${accessToken}`;
-    }
-
     await fetch(buildUrl("/client-errors"), {
       method: "POST",
-      headers,
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         message: payload.message.slice(0, 500),
         source: payload.source,
@@ -344,7 +297,7 @@ export async function reportClientError(payload: ClientErrorReport) {
         componentStack: payload.componentStack,
         metadata: payload.metadata ?? {},
       }),
-      ...(isTauriRuntime() ? {} : { credentials: "include" as RequestCredentials }),
+      credentials: "include",
     });
   } catch {
     // Client-side error reporting is best-effort and must never break the UI.
@@ -352,12 +305,11 @@ export async function reportClientError(payload: ClientErrorReport) {
 }
 
 export async function loginWithCredentials(email: string, password: string) {
-  const response = await request<AuthTokensResponse>("/auth/login", {
+  await request<AuthTokensResponse>("/auth/login", {
     method: "POST",
     body: { email, password },
     skipAuthRefresh: true,
   });
-  if (isTauriRuntime()) await setTokens(response);
   // Web: server sets httpOnly cookies - no client-side storage needed
 }
 
@@ -370,23 +322,10 @@ export function registerWithProfile(payload: RegisterRequestPayload) {
 }
 
 async function bootstrapSessionRequest() {
-  const refreshToken = isTauriRuntime() ? await getStoredRefreshToken() : null;
-  const response = await request<BootstrapSessionResponse>("/auth/bootstrap", {
+  return request<BootstrapSessionResponse>("/auth/bootstrap", {
     method: "POST",
-    body: refreshToken ? { refreshToken } : undefined,
     skipAuthRefresh: true,
   });
-
-  if (isTauriRuntime()) {
-    if (response.authenticated && response.tokens) {
-      await setTokens(response.tokens);
-    }
-    if (!response.authenticated) {
-      await clearTokens();
-    }
-  }
-
-  return response;
 }
 
 export function bootstrapSession() {
@@ -399,42 +338,20 @@ export function bootstrapSession() {
 }
 
 export async function refreshSession() {
-  if (isTauriRuntime()) {
-    const refreshToken = await getStoredRefreshToken();
-    if (!refreshToken) throw new Error("No refresh token");
-    const response = await request<AuthTokensResponse>("/auth/refresh", {
-      method: "POST",
-      body: { refreshToken },
-      skipAuthRefresh: true,
-    });
-    await setTokens(response);
-  } else {
-    // Web: refresh cookie sent automatically
-    await request<AuthTokensResponse>("/auth/refresh", {
-      method: "POST",
-      body: {},
-      skipAuthRefresh: true,
-    });
-  }
+  // Web: refresh cookie is sent automatically.
+  await request<AuthTokensResponse>("/auth/refresh", {
+    method: "POST",
+    body: {},
+    skipAuthRefresh: true,
+  });
 }
 
 export async function logoutSession() {
-  if (isTauriRuntime()) {
-    const refreshToken = await getStoredRefreshToken();
-    if (refreshToken) {
-      await request<{ message: string }>("/auth/logout", {
-        method: "POST",
-        body: { refreshToken },
-      });
-    }
-    await clearTokens();
-  } else {
-    // Web: server clears httpOnly cookies
-    await request<{ message: string }>("/auth/logout", {
-      method: "POST",
-      body: {},
-    });
-  }
+  // Web: server clears httpOnly cookies.
+  await request<{ message: string }>("/auth/logout", {
+    method: "POST",
+    body: {},
+  });
 }
 
 export async function fetchMe(): Promise<User> {

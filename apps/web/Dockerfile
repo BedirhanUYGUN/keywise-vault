@@ -1,0 +1,32 @@
+FROM node:20-alpine AS build
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY apps/web/package.json apps/web/package.json
+
+# npm can miss platform-specific optional native packages when the lockfile was
+# generated on Windows. Install the Linux/musl native packages used by Vite,
+# Tailwind, and LightningCSS inside the container.
+RUN npm ci -w apps/web \
+  && ROLLUP_VERSION="$(node -p "require('./node_modules/rollup/package.json').version")" \
+  && LIGHTNINGCSS_VERSION="$(node -p "require('./node_modules/lightningcss/package.json').version")" \
+  && OXIDE_VERSION="$(node -p "require('./node_modules/@tailwindcss/oxide/package.json').version")" \
+  && npm install --no-save \
+    "@rollup/rollup-linux-x64-musl@${ROLLUP_VERSION}" \
+    "lightningcss-linux-x64-musl@${LIGHTNINGCSS_VERSION}" \
+    "@tailwindcss/oxide-linux-x64-musl@${OXIDE_VERSION}"
+
+COPY apps/web apps/web
+
+ARG VITE_API_BASE_URL=/api
+ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
+
+RUN npm run build -w apps/web
+
+FROM nginx:1.27-alpine
+
+COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/apps/web/dist /usr/share/nginx/html
+
+EXPOSE 8080

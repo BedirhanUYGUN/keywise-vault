@@ -1,7 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { bootstrapSession, clearTokens, fetchMe, loginWithCredentials, logoutSession } from "../api/client";
-import { isTauriRuntime } from "../platform/runtime";
+import { bootstrapSession, fetchMe, loginWithCredentials, logoutSession } from "../api/client";
 import type { User } from "../types";
 
 type AuthContextValue = {
@@ -32,7 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(session.user);
         }
       } catch {
-        if (isTauriRuntime()) await clearTokens();
+        // Bootstrap hatasi public ekranlarin acilmasini engellememeli.
       } finally {
         if (!cancelled) {
           setInitializing(false);

@@ -52,7 +52,7 @@ describe("AuthContext", () => {
     expect(screen.getByTestId("auth")).toHaveTextContent("giriş-yapilmadı");
   });
 
-  // Web modunda (non-Tauri) oturum sunucu bootstrap'i ile cozulur.
+  // Web modunda oturum sunucu bootstrap'i ile cozulur.
   it("token yoksa giriş yapilmamis durumda baslar", async () => {
     mockBootstrapSession.mockResolvedValueOnce({ authenticated: false, user: null, tokens: null });
 
