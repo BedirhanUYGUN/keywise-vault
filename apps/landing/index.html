@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Keywise, kişilerin ve ekiplerin API key, token ve ortam değişkenlerini proje, ortam ve role göre güvenli şekilde yönetmesini sağlar.">
+  <title>Keywise | Güvenli Key Yönetimi</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Afacad:wght@400;500;600;700&family=Chivo:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js?demo=20260525" defer></script>
+  <script src="scripts/landing-scene.js?v=20260525b" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="#top" aria-label="Keywise ana sayfa">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>Keywise</span>
+    </a>
+    <nav class="nav" aria-label="Ana navigasyon">
+      <a href="#product">Ürün</a>
+      <a href="#roles">Yetkiler</a>
+      <a href="#security">Güvenlik</a>
+      <a href="#workflow">Akış</a>
+    </nav>
+    <a class="header-cta" href="https://app.keywise.bedirhanuygun.com">Uygulamayı Aç</a>
+  </header>
+
+  <main id="top">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-scene" aria-hidden="true">
+        <canvas id="accessGraph"></canvas>
+        <canvas id="binaryRain"></canvas>
+      </div>
+
+      <div class="hero-copy">
+        <p class="eyebrow"><span></span> Kişisel kullanım ve ekipler için key operasyon paneli</p>
+        <h1 id="hero-title">API key, token ve ortam değerlerinizi güvenli bir kontrol merkezinde yönetin</h1>
+        <p class="hero-text">
+          Keywise; bireysel projelerden ekip çalışmalarına kadar hassas erişim değerlerini düzenler.
+          Değerler tarayıcıda şifrelenir, uygulama katmanı yalnızca şifreli payload saklar ve kritik hareketler izlenebilir kalır.
+        </p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="https://app.keywise.bedirhanuygun.com">Uygulamayı Aç</a>
+          <a class="button button-secondary" href="#roles">Yetki Matrisini İncele</a>
+        </div>
+      </div>
+
+      <aside class="hero-console" aria-label="Ürün görünümü">
+        <div class="console-top">
+          <span class="dot green"></span>
+          <span>prod / payments-service</span>
+          <strong>masked</strong>
+        </div>
+        <div class="key-list">
+          <div class="key-row">
+            <span class="key">STRIPE_API_KEY</span>
+            <span class="value">sk_live_••••••9xK</span>
+            <span class="pill warn">erişim audit</span>
+          </div>
+          <div class="key-row">
+            <span class="key">DATABASE_URL</span>
+            <span class="value">postgres://••••••@db.internal</span>
+            <span class="pill">prod</span>
+          </div>
+          <div class="key-row">
+            <span class="key">RESEND_API_KEY</span>
+            <span class="value">re_••••••send</span>
+            <span class="pill">email</span>
+          </div>
+        </div>
+        <div class="audit-stream">
+          <span>12:41 Admin prod erişimini onayladı</span>
+          <span>12:39 Member dev değeri güncelledi</span>
+          <span>12:32 Viewer prod export için engellendi</span>
+        </div>
+      </aside>
+    </section>
+
+    <section class="section problem" aria-labelledby="problem-title">
+      <div>
+        <p class="eyebrow"><span></span> Problem</p>
+        <h2 id="problem-title">Key'ler dağıldığında erişim kontrolü de dağılır</h2>
+      </div>
+      <div class="problem-grid">
+        <article>
+          <strong>Chat ve not araçları</strong>
+          <p>API key'ler Slack, Notion veya kişisel dosyalarda kaldığında kimde hangi değer var sorusu belirsizleşir.</p>
+        </article>
+        <article>
+          <strong>Ortam karışıklığı</strong>
+          <p>Dev, local ve prod değerleri aynı akışta paylaşıldığında yanlış ortamda yanlış key kullanımı kolaylaşır.</p>
+        </article>
+        <article>
+          <strong>Audit boşluğu</strong>
+          <p>Incident sonrası “kim ne zaman gördü, kopyaladı veya export aldı?” sorusu elle takip edilemez.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section product" id="product" aria-labelledby="product-title">
+      <div class="section-copy">
+        <p class="eyebrow"><span></span> Ürün modeli</p>
+        <h2 id="product-title">Proje, ortam ve role göre tek kontrol katmanı</h2>
+        <p>
+          Her kişisel iş, müşteri, servis veya ürün kendi proje alanına ayrılır. Hassas değerler local, dev ve prod
+          ortamlarında tutulur; kullanıcılar sadece rolünün izin verdiği aksiyonları görür.
+        </p>
+      </div>
+      <div class="control-stack" aria-label="Kontrol katmanları">
+        <div class="control-layer">
+          <span>01</span>
+          <strong>Project</strong>
+          <p>Payments, CRM, onboarding veya müşteri projeleri birbirinden ayrılır.</p>
+        </div>
+        <div class="control-layer">
+          <span>02</span>
+          <strong>Environment</strong>
+          <p>local / dev / prod değerleri aynı isimle ama farklı kapsamda yönetilir.</p>
+        </div>
+        <div class="control-layer">
+          <span>03</span>
+          <strong>Role</strong>
+          <p>Admin, member ve viewer aksiyonları aynı ekranda net sınırlarla ayrılır.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section roles" id="roles" aria-labelledby="roles-title">
+      <div class="section-copy">
+        <p class="eyebrow"><span></span> Yetki matrisi</p>
+        <h2 id="roles-title">Kim ne yapabilir?</h2>
+        <p>Rol seçimi, key operasyonlarının nasıl sınırlandığını gösterir. Prod ortam erişimi ayrıca proje politikasına göre daraltılabilir.</p>
+      </div>
+      <div class="role-panel">
+        <div class="role-tabs" role="tablist" aria-label="Roller">
+          <button class="role-tab active" type="button" data-role="admin">Admin</button>
+          <button class="role-tab" type="button" data-role="member">Member</button>
+          <button class="role-tab" type="button" data-role="viewer">Viewer</button>
+        </div>
+        <div class="matrix" id="roleMatrix" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="section security" id="security" aria-labelledby="security-title">
+      <div class="section-copy">
+        <p class="eyebrow"><span></span> Güvenlik katmanları</p>
+        <h2 id="security-title">Keywise artık yalnızca saklamaz; şifreleme sınırını tarayıcıya taşır</h2>
+      </div>
+      <div class="security-grid">
+        <article>
+          <strong>Client-side encryption</strong>
+          <p>Hassas değerler backend'e gitmeden önce tarayıcıda proje anahtarıyla şifrelenir.</p>
+        </article>
+        <article>
+          <strong>Zero-knowledge payload</strong>
+          <p>API ve veritabanı normal akışta yalnızca `zkn-v1` şifreli payload görür.</p>
+        </article>
+        <article>
+          <strong>Vault Password</strong>
+          <p>Kullanıcı private key'i ayrı bir kasa parolasıyla korunur; bu parola sunucuya gönderilmez.</p>
+        </article>
+        <article>
+          <strong>Project key wrapping</strong>
+          <p>Proje anahtarı, yetkili her kullanıcı için ayrı şekilde wrap edilir.</p>
+        </article>
+        <article>
+          <strong>Client-side import/export</strong>
+          <p>.env parse, şifreleme, dışa aktarma ve dosya üretimi kullanıcı cihazında yapılır.</p>
+        </article>
+        <article>
+          <strong>Audit-first operasyon</strong>
+          <p>Erişim, kopyalama, import/export ve yönetim aksiyonları içerik sızdırmadan izlenebilir kalır.</p>
+        </article>
+        <article>
+          <strong>Session hardening</strong>
+          <p>Refresh token'lar hashli saklanır; oturumlar ve cihaz erişimleri yönetilebilir.</p>
+        </article>
+        <article>
+          <strong>Production posture</strong>
+          <p>Production'da docs kapalıdır, CORS wildcard kullanılmaz ve loglar hassas içerik taşımaz.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section workflow" id="workflow" aria-labelledby="workflow-title">
+      <div class="section-copy">
+        <p class="eyebrow"><span></span> Günlük kullanım</p>
+        <h2 id="workflow-title">Bir ekip bunu nasıl kullanır?</h2>
+      </div>
+      <ol class="workflow-list">
+        <li>
+          <span>01</span>
+          <strong>Proje oluştur</strong>
+          <p>Kişisel proje, müşteri, ürün veya servis için ayrı key alanı aç.</p>
+        </li>
+        <li>
+          <span>02</span>
+          <strong>Ortamları ayır</strong>
+          <p>`DATABASE_URL` ve `JWT_SIGNING_KEY` gibi değerleri local/dev/prod olarak düzenle.</p>
+        </li>
+        <li>
+          <span>03</span>
+          <strong>Key'leri içeri al</strong>
+          <p>.env akışını preview ile kontrol et, tarayıcıda şifrele ve sonra kaydet.</p>
+        </li>
+        <li>
+          <span>04</span>
+          <strong>Erişimi izle</strong>
+          <p>Erişim/kopyalama/export gibi kritik hareketleri audit log üzerinden takip et.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="final-cta" aria-labelledby="cta-title">
+      <p class="eyebrow"><span></span> Domain ayrımı hazır</p>
+      <h2 id="cta-title">Tanıtım sitesi burada, gerçek uygulama ayrı app domaininde çalışır</h2>
+      <p>`keywise.bedirhanuygun.com` ürünü anlatır. `app.keywise.bedirhanuygun.com` kişisel ve ekip key operasyonlarının yürütüldüğü uygulama alanıdır.</p>
+      <a class="button button-primary" href="https://app.keywise.bedirhanuygun.com">Uygulamayı Aç</a>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>Keywise</span>
+    <span>React, FastAPI, PostgreSQL ve Docker ile geliştirilen self-host friendly key yönetimi.</span>
+  </footer>
+</body>
+</html>
