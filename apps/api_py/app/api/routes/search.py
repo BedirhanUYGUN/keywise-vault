@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
@@ -6,19 +6,21 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db_session
 from app.db.models.enums import EnvironmentEnum
 from app.db.repositories.domain_repo import list_secrets
-from app.schemas.secrets import SecretOut
+from app.schemas.secrets import SecretPageOut
 
 
 router = APIRouter(tags=["search"])
 
 
-@router.get("/search", response_model=List[SecretOut])
+@router.get("/search", response_model=SecretPageOut)
 def search(
     q: str = Query(default=""),
     provider: Optional[str] = Query(default=None),
     tag: Optional[str] = Query(default=None),
     environment: Optional[EnvironmentEnum] = Query(default=None),
     type: Optional[str] = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
@@ -30,4 +32,6 @@ def search(
         tag=tag,
         env=environment,
         secret_type=type,
+        limit=limit,
+        offset=offset,
     )

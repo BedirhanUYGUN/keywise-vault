@@ -33,6 +33,7 @@ def _to_uuid(value: str) -> UUID:
 
 INVITE_CHARSET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()-_=+"
 INVITE_LENGTH = 12
+GENERIC_SECRET_MASK = "********"
 
 
 def _generate_invite_code(length: int = INVITE_LENGTH) -> str:
@@ -54,9 +55,7 @@ def _normalize_env(env: Union[EnvironmentEnum, str]) -> EnvironmentEnum:
 
 
 def mask_value(value: str) -> str:
-    if len(value) <= 6:
-        return "*" * max(len(value), 3)
-    return f"{value[:4]}...{value[-4:]}"
+    return GENERIC_SECRET_MASK
 
 
 def resolve_project_id(db: Session, project_slug: str) -> Optional[UUID]:
@@ -318,7 +317,7 @@ def _to_secret_out(db: Session, secret: Secret, env_name: EnvironmentEnum) -> Di
         "environment": env_name,
         "keyName": secret.key_name,
         "version": secret.key_version,
-        "valueMasked": mask_value(decrypt_secret_value(secret.value_encrypted)),
+        "valueMasked": GENERIC_SECRET_MASK,
         "updatedAt": secret.updated_at,
         "tags": tags,
         "notes": note,
@@ -337,7 +336,9 @@ def list_secrets(
     tag: Optional[str] = None,
     secret_type: Optional[str] = None,
     q: Optional[str] = None,
-) -> List[Dict]:
+    limit: int = 20,
+    offset: int = 0,
+) -> Dict:
     user_uuid = _to_uuid(user_id)
 
     query = (
@@ -384,7 +385,13 @@ def list_secrets(
     rows = db.execute(query.order_by(Secret.updated_at.desc())).all()
 
     if not rows:
-        return []
+        return {
+            "items": [],
+            "total": 0,
+            "limit": limit,
+            "offset": offset,
+            "hasMore": False,
+        }
 
     # Pre-fetch prod environment access (1 query instead of N*4)
     accessible_prod_env_ids = set(
@@ -404,9 +411,26 @@ def list_secrets(
         filtered_rows.append((secret, env_name, slug))
 
     if not filtered_rows:
-        return []
+        return {
+            "items": [],
+            "total": 0,
+            "limit": limit,
+            "offset": offset,
+            "hasMore": False,
+        }
 
-    secret_ids = [s.id for s, _, _ in filtered_rows]
+    total = len(filtered_rows)
+    page_rows = filtered_rows[offset : offset + limit]
+    if not page_rows:
+        return {
+            "items": [],
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "hasMore": offset + limit < total,
+        }
+
+    secret_ids = [s.id for s, _, _ in page_rows]
 
     # Batch fetch tags (1 query)
     all_tags = db.execute(
@@ -427,7 +451,7 @@ def list_secrets(
     notes_map = {sid: content for sid, content in all_notes}
 
     # Batch fetch updater names (1 query)
-    updater_ids = {s.updated_by for s, _, _ in filtered_rows if s.updated_by}
+    updater_ids = {s.updated_by for s, _, _ in page_rows if s.updated_by}
     updater_map: Dict = {}
     if updater_ids:
         updater_rows = db.execute(
@@ -451,7 +475,7 @@ def list_secrets(
 
     # Build output (0 extra queries)
     output: List[Dict] = []
-    for secret, env_name, slug in filtered_rows:
+    for secret, env_name, slug in page_rows:
         output.append(
             {
                 "id": str(secret.id),
@@ -462,7 +486,7 @@ def list_secrets(
                 "environment": env_name,
                 "keyName": secret.key_name,
                 "version": secret.key_version,
-                "valueMasked": mask_value(decrypt_secret_value(secret.value_encrypted)),
+                "valueMasked": GENERIC_SECRET_MASK,
                 "updatedAt": secret.updated_at,
                 "tags": tags_map.get(secret.id, []),
                 "notes": notes_map.get(secret.id, ""),
@@ -470,7 +494,13 @@ def list_secrets(
                 "lastCopiedAt": copied_map.get(secret.id),
             }
         )
-    return output
+    return {
+        "items": output,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "hasMore": offset + limit < total,
+    }
 
 
 def get_secret_for_user(db: Session, user_id: str, secret_id: str) -> Optional[Secret]:
@@ -539,7 +569,7 @@ def list_secret_versions(db: Session, user_id: str, secret_id: str) -> Optional[
     versions = [
         {
             "version": secret.key_version,
-            "maskedValue": mask_value(decrypt_secret_value(secret.value_encrypted)),
+            "maskedValue": GENERIC_SECRET_MASK,
             "createdAt": secret.updated_at,
             "createdByName": name_map.get(secret.updated_by),
             "isCurrent": True,
@@ -550,9 +580,7 @@ def list_secret_versions(db: Session, user_id: str, secret_id: str) -> Optional[
         versions.append(
             {
                 "version": version_row.version,
-                "maskedValue": mask_value(
-                    decrypt_secret_value(version_row.value_encrypted)
-                ),
+                "maskedValue": GENERIC_SECRET_MASK,
                 "createdAt": version_row.created_at,
                 "createdByName": name_map.get(version_row.created_by),
                 "isCurrent": False,

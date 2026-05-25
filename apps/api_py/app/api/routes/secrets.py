@@ -19,6 +19,7 @@ from app.db.repositories.domain_repo import (
 from app.schemas.secrets import (
     SecretCreateRequest,
     SecretOut,
+    SecretPageOut,
     SecretRevealOut,
     SecretVersionOut,
     SecretUpdateRequest,
@@ -28,13 +29,15 @@ from app.schemas.secrets import (
 router = APIRouter(tags=["secrets"])
 
 
-@router.get("/projects/{project_id}/secrets", response_model=List[SecretOut])
+@router.get("/projects/{project_id}/secrets", response_model=SecretPageOut)
 def get_project_secrets(
     project_id: str,
     env: Optional[EnvironmentEnum] = Query(default=None),
     provider: Optional[str] = Query(default=None),
     tag: Optional[str] = Query(default=None),
     type: Optional[str] = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
@@ -48,6 +51,8 @@ def get_project_secrets(
         provider=provider,
         tag=tag,
         secret_type=type,
+        limit=limit,
+        offset=offset,
     )
 
 

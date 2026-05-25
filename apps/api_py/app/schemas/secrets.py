@@ -23,6 +23,14 @@ class SecretOut(BaseModel):
     lastCopiedAt: Optional[datetime] = None
 
 
+class SecretPageOut(BaseModel):
+    items: List[SecretOut]
+    total: int
+    limit: int
+    offset: int
+    hasMore: bool
+
+
 class SecretCreateRequest(BaseModel):
     name: str
     provider: str

@@ -43,7 +43,9 @@ class TestSecretCRUD:
         assert data["name"] == "Stripe Key"
         assert data["keyName"] == "STRIPE_API_KEY"
         assert data["environment"] == "dev"
-        assert "***" in data["valueMasked"] or "..." in data["valueMasked"]
+        assert data["valueMasked"] == "********"
+        assert "sk_test" not in data["valueMasked"]
+        assert "xxx" not in data["valueMasked"]
         assert "payment" in data["tags"]
 
     def test_secret_listelenir(self, client, db):
@@ -57,7 +59,56 @@ class TestSecretCRUD:
 
         resp = client.get("/projects/proj/secrets?env=dev", headers=_auth_header(token))
         assert resp.status_code == 200
-        assert len(resp.json()) == 2
+        data = resp.json()
+        assert data["total"] == 2
+        assert data["limit"] == 20
+        assert data["offset"] == 0
+        assert data["hasMore"] is False
+        assert len(data["items"]) == 2
+
+    def test_secret_listesi_sayfalanir(self, client, db):
+        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
+        _assign_member(db, project_id=project.id, user_id=admin.id)
+        token = _login(client, "admin@test.com")
+
+        for idx in range(25):
+            _create_secret(
+                client,
+                token,
+                "proj",
+                keyName=f"KEY_{idx:02d}",
+                name=f"Key {idx:02d}",
+            )
+
+        first = client.get("/projects/proj/secrets?env=dev", headers=_auth_header(token))
+        assert first.status_code == 200
+        first_data = first.json()
+        assert first_data["total"] == 25
+        assert len(first_data["items"]) == 20
+        assert first_data["hasMore"] is True
+
+        second = client.get(
+            "/projects/proj/secrets?env=dev&limit=20&offset=20",
+            headers=_auth_header(token),
+        )
+        assert second.status_code == 200
+        second_data = second.json()
+        assert second_data["total"] == 25
+        assert len(second_data["items"]) == 5
+        assert second_data["hasMore"] is False
+
+    def test_secret_listesi_limit_validasyonu(self, client, db):
+        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
+        _assign_member(db, project_id=project.id, user_id=admin.id)
+        token = _login(client, "admin@test.com")
+
+        resp = client.get(
+            "/projects/proj/secrets?limit=101&offset=0",
+            headers=_auth_header(token),
+        )
+        assert resp.status_code == 422
 
     def test_secret_guncellenir(self, client, db):
         admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
@@ -76,6 +127,7 @@ class TestSecretCRUD:
         assert resp.status_code == 200
         assert resp.json()["name"] == "Guncellenmis"
         assert resp.json()["provider"] == "AWS"
+        assert resp.json()["valueMasked"] == "********"
 
     def test_secret_silinir(self, client, db):
         admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
@@ -93,7 +145,7 @@ class TestSecretCRUD:
         resp2 = client.get(
             "/projects/proj/secrets?env=dev", headers=_auth_header(token)
         )
-        assert len(resp2.json()) == 0
+        assert len(resp2.json()["items"]) == 0
 
     def test_secret_reveal(self, client, db):
         admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
@@ -166,6 +218,7 @@ class TestSecretCRUD:
         versions = versions_resp.json()
         assert versions[0]["version"] == 2
         assert versions[0]["isCurrent"] is True
+        assert versions[0]["maskedValue"] == "********"
         assert any(item["version"] == 1 for item in versions)
 
         restore_resp = client.post(
@@ -175,6 +228,7 @@ class TestSecretCRUD:
         assert restore_resp.status_code == 200
         restored = restore_resp.json()
         assert restored["version"] == 3
+        assert restored["valueMasked"] == "********"
 
         reveal_resp = client.get(
             f"/secrets/{secret_id}/reveal?reason=rollback-check",
@@ -206,12 +260,44 @@ class TestSecretCRUD:
         resp = client.get(
             "/projects/proj/secrets?env=dev&provider=AWS", headers=_auth_header(token)
         )
-        assert len(resp.json()) == 1
-        assert resp.json()[0]["provider"] == "AWS"
+        assert len(resp.json()["items"]) == 1
+        assert resp.json()["items"][0]["provider"] == "AWS"
 
         # type filtresi
         resp2 = client.get(
             "/projects/proj/secrets?env=dev&type=token", headers=_auth_header(token)
         )
-        assert len(resp2.json()) == 1
-        assert resp2.json()[0]["type"] == "token"
+        assert len(resp2.json()["items"]) == 1
+        assert resp2.json()["items"][0]["type"] == "token"
+
+    def test_search_sayfalanir(self, client, db):
+        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
+        _assign_member(db, project_id=project.id, user_id=admin.id)
+        token = _login(client, "admin@test.com")
+
+        for idx in range(22):
+            _create_secret(
+                client,
+                token,
+                "proj",
+                keyName=f"SEARCH_KEY_{idx:02d}",
+                name=f"Search Key {idx:02d}",
+            )
+
+        resp = client.get("/search?q=SEARCH_KEY", headers=_auth_header(token))
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["total"] == 22
+        assert len(data["items"]) == 20
+        assert data["hasMore"] is True
+
+        resp2 = client.get(
+            "/search?q=SEARCH_KEY&limit=20&offset=20",
+            headers=_auth_header(token),
+        )
+        assert resp2.status_code == 200
+        data2 = resp2.json()
+        assert data2["total"] == 22
+        assert len(data2["items"]) == 2
+        assert data2["hasMore"] is False
