@@ -1,4 +1,4 @@
-# API Key Organizer Python Backend
+# Keywise Python Backend
 
 FastAPI + JWT + PostgreSQL backend.
 

@@ -35,7 +35,7 @@ type AppUiContextValue = {
 };
 
 const AppUiContext = createContext<AppUiContextValue | undefined>(undefined);
-const CLIPBOARD_KEY = "api-key-organizer-clipboard-seconds";
+const CLIPBOARD_KEY = "keywise-clipboard-seconds";
 
 export function AppUiProvider({ children }: { children: ReactNode }) {
   const [clipboardSeconds, setClipboardSecondsState] = useState<number>(() => {

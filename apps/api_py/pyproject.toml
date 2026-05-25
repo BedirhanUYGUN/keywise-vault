@@ -1,7 +1,7 @@
 [project]
-name = "api-key-organizer-api-py"
+name = "keywise-api-py"
 version = "0.1.0"
-description = "FastAPI backend for API Key Organizer"
+description = "FastAPI backend for Keywise"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 dependencies = [

@@ -31,7 +31,7 @@ const pageTitles: Record<string, string> = {
   "/audit": "Denetim Kaydı",
 };
 
-const brandName = "SirIKI";
+const brandName = "Keywise";
 
 type NavItem = {
   to: string;
@@ -163,7 +163,7 @@ export function MainLayout() {
           </div>
           <div className="flex flex-col">
             <span className="text-sm font-bold">{brandName}</span>
-            <span className="text-xs text-[var(--muted-foreground)]">Secret Management</span>
+            <span className="text-xs text-[var(--muted-foreground)]">Key Management</span>
           </div>
         </div>
 

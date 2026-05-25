@@ -1,12 +1,12 @@
-# SirIKI Secret Management Dashboard
+# Keywise
 
-SirIKI, takimlar icin API key, token ve ortam degiskenlerini guvenli sekilde yonetmeye yarayan web-only bir full-stack uygulamadir.
+Keywise, kisiler ve ekipler icin API key, token ve ortam degiskenlerini guvenli sekilde yonetmeye yarayan web-only bir full-stack uygulamadir.
 
 - Web: React 19 + Vite 7
 - API: FastAPI + SQLAlchemy + Alembic
 - DB: PostgreSQL 16
 - Auth: JWT access/refresh token, web tarafinda httpOnly cookie
-- Security: AES-256-GCM secret encryption, Argon2 password hashing
+- Security: client-side encryption, AES-256-GCM, Argon2 password hashing
 - Docker: PostgreSQL + API + web Nginx reverse proxy
 
 ## Docker ile Hizli Baslangic
@@ -107,7 +107,7 @@ Production ortaminda default veya ornek secret kullanmayin.
 ## Proje Yapisi
 
 ```text
-Secret-Management-Dashboard-Desktop/
+Keywise/
   apps/
     api_py/       FastAPI backend
     web/          React web uygulamasi

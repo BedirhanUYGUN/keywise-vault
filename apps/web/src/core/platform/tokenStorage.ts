@@ -1,5 +1,5 @@
-const LEGACY_ACCESS_TOKEN_KEY = "api-key-organizer-access-token";
-const LEGACY_REFRESH_TOKEN_KEY = "api-key-organizer-refresh-token";
+const LEGACY_ACCESS_TOKEN_KEY = "keywise-access-token";
+const LEGACY_REFRESH_TOKEN_KEY = "keywise-refresh-token";
 
 if (typeof window !== "undefined") {
   localStorage.removeItem(LEGACY_ACCESS_TOKEN_KEY);

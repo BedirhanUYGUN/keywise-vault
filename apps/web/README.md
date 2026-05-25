@@ -1,6 +1,6 @@
 # Web Uygulamasi
 
-Bu paket Secret Management Dashboard'in React + Vite web arayuzunu icerir.
+Bu paket Keywise'in React + Vite web arayuzunu icerir.
 
 ## Klasor Yapisi
 

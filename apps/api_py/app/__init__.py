@@ -1,1 +1,1 @@
-"""API Key Organizer FastAPI backend package."""
+"""Keywise FastAPI backend package."""
