@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     APP_NAME: str = "API Key Organizer API"
     API_PREFIX: str = ""
+    LOG_LEVEL: str = "INFO"
 
     DATABASE_URL: str = ""
     DB_POOL_SIZE: int = 5

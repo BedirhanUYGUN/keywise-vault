@@ -53,7 +53,17 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found"
         )
+    request.state.user_id = str(user.id)
     return user
+
+
+def get_current_user_optional(
+    request: Request, db: Session = Depends(get_db_session)
+):
+    try:
+        return get_current_user(request, db)
+    except HTTPException:
+        return None
 
 
 def require_roles(allowed: List[str]):

@@ -1,6 +1,9 @@
 from contextlib import asynccontextmanager
+import logging
+import time
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -8,16 +11,26 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db_session
 from app.api.router import api_router
 from app.core.config import get_settings
+from app.core.errors import AppError
+from app.core.logging import (
+    REQUEST_ID_HEADER,
+    configure_logging,
+    get_request_id,
+    log_event,
+    normalize_request_id,
+    reset_request_id,
+    set_request_id,
+)
 from app.db.session import engine
 
 
-import logging as _logging
-
 settings = get_settings()
+configure_logging(settings.LOG_LEVEL)
+logger = logging.getLogger(__name__)
 IS_PRODUCTION = settings.APP_ENV.strip().lower() == "production"
 
 if IS_PRODUCTION and not settings.RESEND_API_KEY and not settings.SMTP_HOST:
-    _logging.getLogger(__name__).warning(
+    logger.warning(
         "UYARI: E-posta gonderimi yapilandirilmamis. "
         "Sifre sifirlama e-postalari gonderilemeyecek. "
         "RESEND_API_KEY veya SMTP_HOST ayarlayin."
@@ -49,6 +62,39 @@ app.include_router(api_router, prefix=settings.API_PREFIX)
 
 
 @app.middleware("http")
+async def request_logging_middleware(request: Request, call_next):
+    request_id = normalize_request_id(request.headers.get(REQUEST_ID_HEADER))
+    token = set_request_id(request_id)
+    request.state.request_id = request_id
+    started_at = time.perf_counter()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        return response
+    finally:
+        duration_ms = round((time.perf_counter() - started_at) * 1000, 2)
+        should_log = not (
+            request.url.path == "/health" and status_code < 400
+        )
+        if should_log:
+            log_event(
+                logger,
+                logging.ERROR if status_code >= 500 else logging.INFO,
+                "api.request",
+                method=request.method,
+                path=request.url.path,
+                statusCode=status_code,
+                durationMs=duration_ms,
+                requestId=request_id,
+                userId=getattr(request.state, "user_id", None),
+            )
+        if "response" in locals():
+            response.headers[REQUEST_ID_HEADER] = request_id
+        reset_request_id(token)
+
+
+@app.middleware("http")
 async def add_security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -65,6 +111,68 @@ async def add_security_headers(request: Request, call_next):
         response.headers.setdefault(
             "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
         )
+    return response
+
+
+@app.exception_handler(AppError)
+async def app_error_handler(request: Request, exc: AppError):
+    request_id = getattr(request.state, "request_id", None) or get_request_id()
+    log_event(
+        logger,
+        logging.WARNING if exc.status_code < 500 else logging.ERROR,
+        "api.app_error",
+        code=exc.code,
+        statusCode=exc.status_code,
+        path=request.url.path,
+        requestId=request_id,
+        context=exc.log_context,
+    )
+    response = JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "detail": exc.public_message,
+            "code": exc.code,
+            "requestId": request_id,
+        },
+    )
+    response.headers[REQUEST_ID_HEADER] = request_id
+    return response
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    request_id = getattr(request.state, "request_id", None) or get_request_id()
+    response = JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail, "requestId": request_id},
+        headers=exc.headers,
+    )
+    response.headers[REQUEST_ID_HEADER] = request_id
+    return response
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    request_id = getattr(request.state, "request_id", None) or get_request_id()
+    log_event(
+        logger,
+        logging.ERROR,
+        "api.unhandled_exception",
+        path=request.url.path,
+        method=request.method,
+        requestId=request_id,
+        errorType=type(exc).__name__,
+    )
+    logger.exception("Unhandled exception requestId=%s", request_id)
+    response = JSONResponse(
+        status_code=500,
+        content={
+            "detail": "Beklenmeyen bir hata olustu.",
+            "code": "INTERNAL_SERVER_ERROR",
+            "requestId": request_id,
+        },
+    )
+    response.headers[REQUEST_ID_HEADER] = request_id
     return response
 
 

@@ -5,6 +5,7 @@ import { RequireAuth, RequireRole } from "@core/auth/RouteGuards";
 import { MainLayout } from "@core/layout/MainLayout";
 import { ProjectDataProvider } from "@core/projects/ProjectDataContext";
 import { AppUiProvider } from "@core/ui/AppUiContext";
+import { ErrorBoundary } from "@core/ui/ErrorBoundary";
 import { Spinner } from "@core/ui/Spinner";
 import { ToastViewport } from "@core/ui/ToastViewport";
 import { LoginPage } from "@features/auth/LoginPage";
@@ -40,34 +41,36 @@ function App() {
     <AuthProvider>
       <AppUiProvider>
         <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
-            <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <ErrorBoundary>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
 
-            <Route element={<RequireAuth />}>
-              <Route element={<ProtectedLayout />}>
-                <Route path="/" element={<Suspense fallback={<RouteFallback />}><ProjectsPage /></Suspense>} />
-                <Route path="/projects" element={<Suspense fallback={<RouteFallback />}><ProjectsPage /></Suspense>} />
-                <Route path="/search" element={<Suspense fallback={<RouteFallback />}><SearchPage /></Suspense>} />
-                <Route path="/settings" element={<Suspense fallback={<RouteFallback />}><SettingsPage /></Suspense>} />
-                <Route path="/import" element={<Navigate to="/projects" replace />} />
+              <Route element={<RequireAuth />}>
+                <Route element={<ProtectedLayout />}>
+                  <Route path="/" element={<Suspense fallback={<RouteFallback />}><ProjectsPage /></Suspense>} />
+                  <Route path="/projects" element={<Suspense fallback={<RouteFallback />}><ProjectsPage /></Suspense>} />
+                  <Route path="/search" element={<Suspense fallback={<RouteFallback />}><SearchPage /></Suspense>} />
+                  <Route path="/settings" element={<Suspense fallback={<RouteFallback />}><SettingsPage /></Suspense>} />
+                  <Route path="/import" element={<Navigate to="/projects" replace />} />
 
-                <Route element={<RequireRole allowed={["admin", "member"]} />}>
-                  <Route path="/team-access" element={<Suspense fallback={<RouteFallback />}><TeamAccessPage /></Suspense>} />
-                  <Route path="/organizations" element={<Navigate to="/team-access" replace />} />
-                  <Route path="/project-manage" element={<Navigate to="/team-access" replace />} />
+                  <Route element={<RequireRole allowed={["admin", "member"]} />}>
+                    <Route path="/team-access" element={<Suspense fallback={<RouteFallback />}><TeamAccessPage /></Suspense>} />
+                    <Route path="/organizations" element={<Navigate to="/team-access" replace />} />
+                    <Route path="/project-manage" element={<Navigate to="/team-access" replace />} />
+                  </Route>
+
+                  <Route element={<RequireRole allowed={["admin"]} />}>
+                    <Route path="/users" element={<Suspense fallback={<RouteFallback />}><UsersPage /></Suspense>} />
+                    <Route path="/audit" element={<Suspense fallback={<RouteFallback />}><AuditPage /></Suspense>} />
+                  </Route>
+
+                  <Route path="*" element={<Suspense fallback={<RouteFallback />}><NotFoundPage /></Suspense>} />
                 </Route>
-
-                <Route element={<RequireRole allowed={["admin"]} />}>
-                  <Route path="/users" element={<Suspense fallback={<RouteFallback />}><UsersPage /></Suspense>} />
-                  <Route path="/audit" element={<Suspense fallback={<RouteFallback />}><AuditPage /></Suspense>} />
-                </Route>
-
-                <Route path="*" element={<Suspense fallback={<RouteFallback />}><NotFoundPage /></Suspense>} />
               </Route>
-            </Route>
-          </Routes>
+            </Routes>
+          </ErrorBoundary>
           <ToastViewport />
         </BrowserRouter>
       </AppUiProvider>

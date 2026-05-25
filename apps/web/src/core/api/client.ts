@@ -56,6 +56,29 @@ type RequestOptions = {
   signal?: AbortSignal;
 };
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  requestId?: string;
+
+  constructor(message: string, options: { status: number; code?: string; requestId?: string }) {
+    super(formatErrorMessage(message, options.requestId));
+    this.name = "ApiError";
+    this.status = options.status;
+    this.code = options.code;
+    this.requestId = options.requestId;
+  }
+}
+
+export type ClientErrorReport = {
+  message: string;
+  source: "api" | "render" | "runtime";
+  path?: string;
+  requestId?: string;
+  componentStack?: string;
+  metadata?: Record<string, unknown>;
+};
+
 export type ProjectSummary = Project & { keyCount: number; prodAccess: boolean };
 
 export type ImportPreviewResponse = {
@@ -209,6 +232,26 @@ function buildUrl(path: string, query?: Record<string, string | undefined>) {
   return isRelative ? url.pathname + url.search : url.toString();
 }
 
+function formatErrorMessage(message: string, requestId?: string) {
+  if (!requestId) return message;
+  return `${message} Hata kodu: ${requestId}`;
+}
+
+function getResponseRequestId(response: Response, payload?: { requestId?: unknown }) {
+  const payloadRequestId = typeof payload?.requestId === "string" ? payload.requestId : "";
+  return payloadRequestId || response.headers.get("X-Request-ID") || undefined;
+}
+
+function getPayloadMessage(payload: { detail?: unknown; message?: unknown } | null) {
+  if (typeof payload?.detail === "string" && payload.detail.trim() !== "") {
+    return payload.detail;
+  }
+  if (typeof payload?.message === "string" && payload.message.trim() !== "") {
+    return payload.message;
+  }
+  return "";
+}
+
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const isDesktop = isTauriRuntime();
   const headers: Record<string, string> = {};
@@ -235,7 +278,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       await refreshSession();
       return request<T>(path, { ...options, _isRetry: true });
     } catch {
-      // refresh failed — fall through to throw the original 401 error below
+      // refresh failed - fall through to throw the original 401 error below
     }
   }
 
@@ -243,21 +286,32 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     const contentType = response.headers.get("content-type") ?? "";
 
     if (contentType.includes("application/json")) {
-      const payload = (await response.json().catch(() => null)) as { detail?: unknown; message?: unknown } | null;
-      const detail = payload?.detail;
-      if (typeof detail === "string" && detail.trim() !== "") {
-        throw new Error(detail);
-      }
-      if (typeof payload?.message === "string" && payload.message.trim() !== "") {
-        throw new Error(payload.message);
+      const payload = (await response.json().catch(() => null)) as {
+        detail?: unknown;
+        message?: unknown;
+        code?: unknown;
+        requestId?: unknown;
+      } | null;
+      const requestId = getResponseRequestId(response, payload ?? undefined);
+      const code = typeof payload?.code === "string" ? payload.code : undefined;
+      const message = getPayloadMessage(payload);
+      if (message) {
+        throw new ApiError(message, { status: response.status, code, requestId });
       }
 
       const fallback = payload ? JSON.stringify(payload) : "";
-      throw new Error(fallback || `İstek başarısız oldu (HTTP ${response.status})`);
+      throw new ApiError(fallback || `İstek başarısız oldu (HTTP ${response.status})`, {
+        status: response.status,
+        code,
+        requestId,
+      });
     }
 
     const errorText = await response.text();
-    throw new Error(errorText || `İstek başarısız oldu (HTTP ${response.status})`);
+    throw new ApiError(errorText || `İstek başarısız oldu (HTTP ${response.status})`, {
+      status: response.status,
+      requestId: getResponseRequestId(response),
+    });
   }
 
   if (options.responseType === "text") {
@@ -271,6 +325,32 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   return (await response.json()) as T;
 }
 
+export async function reportClientError(payload: ClientErrorReport) {
+  try {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (isTauriRuntime()) {
+      const accessToken = await getStoredAccessToken();
+      if (accessToken) headers["Authorization"] = `Bearer ${accessToken}`;
+    }
+
+    await fetch(buildUrl("/client-errors"), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        message: payload.message.slice(0, 500),
+        source: payload.source,
+        path: payload.path ?? window.location.pathname,
+        requestId: payload.requestId,
+        componentStack: payload.componentStack,
+        metadata: payload.metadata ?? {},
+      }),
+      ...(isTauriRuntime() ? {} : { credentials: "include" as RequestCredentials }),
+    });
+  } catch {
+    // Client-side error reporting is best-effort and must never break the UI.
+  }
+}
+
 export async function loginWithCredentials(email: string, password: string) {
   const response = await request<AuthTokensResponse>("/auth/login", {
     method: "POST",
@@ -278,7 +358,7 @@ export async function loginWithCredentials(email: string, password: string) {
     skipAuthRefresh: true,
   });
   if (isTauriRuntime()) await setTokens(response);
-  // Web: server sets httpOnly cookies — no client-side storage needed
+  // Web: server sets httpOnly cookies - no client-side storage needed
 }
 
 export function registerWithProfile(payload: RegisterRequestPayload) {
