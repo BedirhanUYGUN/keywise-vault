@@ -1,0 +1,5 @@
+# Send the legacy bare app subdomain to its canonical host.
+# Cloudflare Pages reads _redirects in deploy order; everything else is
+# served as-is (this site is fully static — no SPA fallback needed).
+/app   https://app.keywise.bedirhanuygun.com  301
+/app/* https://app.keywise.bedirhanuygun.com/:splat  301
