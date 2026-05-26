@@ -34,7 +34,6 @@ describe("ExportModal", () => {
     const user = userEvent.setup();
     render(<ExportModal {...defaultProps} />);
 
-    await user.type(screen.getByLabelText(/aktarma nedeni/i), "local backup");
     await user.click(screen.getByRole("button", { name: /Panoya Kopyala/i }));
 
     await waitFor(() => {
@@ -44,7 +43,6 @@ describe("ExportModal", () => {
           env: "dev",
           format: "env",
           tag: undefined,
-          reason: "local backup",
         }),
       );
     });

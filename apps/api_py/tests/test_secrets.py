@@ -112,7 +112,7 @@ class TestSecretCRUD:
 
         secret_id = data["id"]
         reveal_resp = client.get(
-            f"/secrets/{secret_id}/reveal?reason=client-decrypt",
+            f"/secrets/{secret_id}/reveal",
             headers=_auth_header(token),
         )
         assert reveal_resp.status_code == 200
@@ -175,7 +175,7 @@ class TestSecretCRUD:
         db.commit()
 
         reveal_resp = client.get(
-            f"/secrets/{legacy.id}/reveal?reason=migration-check",
+            f"/secrets/{legacy.id}/reveal",
             headers=_auth_header(token),
         )
 
@@ -298,15 +298,15 @@ class TestSecretCRUD:
         secret_id = create_resp.json()["id"]
 
         resp = client.get(
-            f"/secrets/{secret_id}/reveal?reason=debug-check",
+            f"/secrets/{secret_id}/reveal",
             headers=_auth_header(token),
         )
         assert resp.status_code == 200
         assert resp.json()["encryptedValue"] == encrypted_value
         assert "value" not in resp.json()
 
-    def test_secret_reveal_reason_gerekli_admin_icin(self, client, db):
-        """Admin reason vermeden reveal edebilir (otomatik 'Admin erişimi' sebebi atanir)."""
+    def test_secret_reveal_reason_olmadan_calisir(self, client, db):
+        """Reveal artik reason parametresi olmadan calisir."""
         admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
@@ -316,23 +316,7 @@ class TestSecretCRUD:
         secret_id = create_resp.json()["id"]
 
         resp = client.get(f"/secrets/{secret_id}/reveal", headers=_auth_header(token))
-        assert resp.status_code == 400
-
-    def test_secret_reveal_reason_gerekli_member_icin(self, client, db):
-        """Member reason vermeden reveal edemez, 400 donmeli."""
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
-        member = _make_user(db, email="member@test.com", role=RoleEnum.member)
-        project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
-        _assign_member(db, project_id=project.id, user_id=admin.id)
-        _assign_member(db, project_id=project.id, user_id=member.id, role=RoleEnum.member)
-        admin_token = _login(client, "admin@test.com")
-        member_token = _login(client, "member@test.com")
-
-        create_resp = _create_secret(client, admin_token, "proj")
-        secret_id = create_resp.json()["id"]
-
-        resp = client.get(f"/secrets/{secret_id}/reveal", headers=_auth_header(member_token))
-        assert resp.status_code == 400
+        assert resp.status_code == 200
 
     def test_secret_surumleri_listelenir_ve_geri_yuklenir(self, client, db):
         admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
@@ -384,7 +368,7 @@ class TestSecretCRUD:
         assert restored["valueMasked"] == "********"
 
         reveal_resp = client.get(
-            f"/secrets/{secret_id}/reveal?reason=rollback-check",
+            f"/secrets/{secret_id}/reveal",
             headers=_auth_header(token),
         )
         assert reveal_resp.status_code == 200

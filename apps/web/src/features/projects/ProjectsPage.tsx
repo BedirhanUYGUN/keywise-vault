@@ -49,7 +49,6 @@ import { Spinner } from "@core/ui/Spinner";
 import { Button } from "@core/ui/Button";
 import { Input } from "@core/ui/Input";
 import { Label } from "@core/ui/Label";
-import { Textarea } from "@core/ui/Textarea";
 import { Select } from "@core/ui/Select";
 import { Badge } from "@core/ui/Badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@core/ui/Card";
@@ -169,9 +168,6 @@ export function ProjectsPage() {
   const [revealedValue, setRevealedValue] = useState<string | null>(null);
   const [isRevealing, setIsRevealing] = useState(false);
   const [showPlainValue, setShowPlainValue] = useState(false);
-  const [revealReason, setRevealReason] = useState("");
-  const [pendingCopyRequest, setPendingCopyRequest] = useState<{ secret: Secret; mode: CopyMode } | null>(null);
-  const [copyReason, setCopyReason] = useState("");
   const [copyingSecret, setCopyingSecret] = useState(false);
   const [vaultPrompt, setVaultPrompt] = useState<VaultPromptState | null>(null);
   const [secretVersions, setSecretVersions] = useState<SecretVersion[]>([]);
@@ -283,7 +279,6 @@ export function ProjectsPage() {
     });
     setRevealedValue(null);
     setShowPlainValue(false);
-    setRevealReason("");
   }, [selectedSecret]);
 
   useEffect(() => {
@@ -301,6 +296,8 @@ export function ProjectsPage() {
       }
     })();
   }, [selectedSecret, showSecretModal]);
+
+  const maskValuesPreference = user?.preferences.maskValues ?? true;
 
   const sortedSecrets = useMemo(() => {
     return [...visibleSecrets].sort((a, b) => {
@@ -346,8 +343,8 @@ export function ProjectsPage() {
     [visibleSecrets],
   );
 
-  const readSecretValue = async (secretId: string, reason: string) => {
-    const revealed = await revealSecretValue({ secretId, reason });
+  const readSecretValue = async (secretId: string) => {
+    const revealed = await revealSecretValue({ secretId });
     if (revealed.encryptionMode === "client" && revealed.encryptedValue) {
       const projectKey = await getProjectVaultKey({
         projectId: revealed.projectId,
@@ -357,9 +354,11 @@ export function ProjectsPage() {
       return decryptSecretValue(revealed.encryptedValue, projectKey);
     }
     if (revealed.value) {
-      throw new Error("Legacy plaintext secret destegi kapatildi. Bu kayit once zero-knowledge modele tasinmali.");
+      throw new Error(
+        "Bu kayıt eski (zero-knowledge öncesi) bir formatta. Görüntülemek için kaydı silip değeri yeniden oluşturun; mevcut sürüm geçmişi de bu sebeple decrypt edilemez.",
+      );
     }
-    throw new Error("Secret sifreli payload icermiyor.");
+    throw new Error("Secret şifreli payload içermiyor. Kayıt bozuksa silip yeniden oluşturun.");
   };
 
   const encryptForActiveProject = async (value: string, allowCreate: boolean) => {
@@ -372,17 +371,11 @@ export function ProjectsPage() {
     return encryptSecretValue(value, projectKey);
   };
 
-  const copySecret = async (secret: Secret, mode: CopyMode, reason: string) => {
+  const copySecret = async (secret: Secret, mode: CopyMode) => {
     if (!user) return;
-    const normalizedReason = reason.trim();
-    if (user.role !== "admin" && normalizedReason.length < 3) {
-      setErrorMessage("Kopyalama için neden alanını doldurun.");
-      return;
-    }
     setCopyingSecret(true);
     try {
-      const auditReason = normalizedReason || "Admin erişimi";
-      const value = await readSecretValue(secret.id, auditReason);
+      const value = await readSecretValue(secret.id);
       let payload = value;
       if (mode === "env") payload = `${secret.keyName}=${value}`;
       if (mode === "json") payload = JSON.stringify({ [secret.keyName]: value }, null, 2);
@@ -396,8 +389,6 @@ export function ProjectsPage() {
           await trackCopyEvent({ projectId: secret.projectId, secretId: secret.id });
         },
       });
-      setPendingCopyRequest(null);
-      setCopyReason("");
     } catch (error) {
       if (error instanceof Error) setErrorMessage(error.message);
     } finally {
@@ -406,21 +397,15 @@ export function ProjectsPage() {
   };
 
   const requestCopySecret = (secret: Secret, mode: CopyMode) => {
-    if (user?.role === "admin") {
-      void copySecret(secret, mode, "Admin erişimi");
-      return;
-    }
-    setPendingCopyRequest({ secret, mode });
-    setCopyReason("");
+    void copySecret(secret, mode);
   };
 
   const copySelectedSecret = () => {
     if (!selectedSecret) return;
-    const reason = user?.role === "admin" ? "Admin erişimi" : revealReason;
-    void copySecret(selectedSecret, snippetFormat, reason);
+    void copySecret(selectedSecret, snippetFormat);
   };
 
-  const toggleReveal = async () => {
+  const toggleReveal = useCallback(async () => {
     if (!selectedSecret) return;
     if (showPlainValue) {
       setShowPlainValue(false);
@@ -428,13 +413,7 @@ export function ProjectsPage() {
     }
     setIsRevealing(true);
     try {
-      const isAdmin = user?.role === "admin";
-      const reason = isAdmin ? (revealReason.trim() || "Admin erişimi") : revealReason.trim();
-      if (!isAdmin && reason.length < 3) {
-        setErrorMessage("Anahtarı görüntülemek için neden alanını doldurun.");
-        return;
-      }
-      const value = await readSecretValue(selectedSecret.id, reason);
+      const value = await readSecretValue(selectedSecret.id);
       setRevealedValue(value);
       setShowPlainValue(true);
     } catch (error) {
@@ -442,7 +421,17 @@ export function ProjectsPage() {
     } finally {
       setIsRevealing(false);
     }
-  };
+    // readSecretValue closes over user/activeProject; keeping deps minimal here
+    // since the heavy state machine (selectedSecret/showPlainValue) gates effect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedSecret, showPlainValue]);
+
+  useEffect(() => {
+    if (!selectedSecret || !showSecretModal) return;
+    if (maskValuesPreference) return;
+    if (showPlainValue || isRevealing) return;
+    void toggleReveal();
+  }, [selectedSecret, showSecretModal, maskValuesPreference, showPlainValue, isRevealing, toggleReveal]);
 
   const submitCreate = async () => {
     if (!user || !activeProject) return;
@@ -625,7 +614,6 @@ export function ProjectsPage() {
     env: Environment;
     format: "env" | "json";
     tag?: string;
-    reason: string;
   }) => {
     if (!activeProject || !user) throw new Error("Aktif proje bulunamadi.");
     const environments = params.scope === "all" ? envTabs : [params.env];
@@ -643,7 +631,7 @@ export function ProjectsPage() {
           offset,
         });
         for (const secret of page.items) {
-          const value = await readSecretValue(secret.id, params.reason);
+          const value = await readSecretValue(secret.id);
           rows.push({
             keyName: secret.keyName,
             environment: secret.environment,
@@ -867,6 +855,11 @@ export function ProjectsPage() {
       {/* Secrets table */}
       {!loading && (
         <div className="rounded-lg border border-[var(--border)] overflow-hidden">
+          {secretPage.total > secretPage.limit && (
+            <div className="border-b border-[var(--border)] bg-[var(--muted)]/40 px-4 py-1.5 text-[11px] text-[var(--muted-foreground)]">
+              Sıralama yalnızca bu sayfadaki kayıtlara uygulanır.
+            </div>
+          )}
           {/* Table header */}
           <div className="grid grid-cols-[2fr_1.2fr_0.8fr_0.8fr_1.4fr_1.2fr_auto_auto] gap-4 border-b border-[var(--border)] bg-[var(--muted)] px-4 py-2.5">
             <SortableHeader label="Ad" sortKey="name" activeSortKey={sortKey} sortDir={sortDir} onToggle={toggleSort} />
@@ -1120,18 +1113,6 @@ export function ProjectsPage() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="pt-0 flex flex-col gap-3">
-                    {user?.role !== "admin" && (
-                      <div className="flex flex-col gap-1.5">
-                        <Label htmlFor="reveal-reason">Görüntüleme nedeni</Label>
-                        <Textarea
-                          id="reveal-reason"
-                          rows={2}
-                          value={revealReason}
-                          onChange={(e) => setRevealReason(e.target.value)}
-                          placeholder="Örn: Prod doğrulaması için değeri kontrol ediyorum"
-                        />
-                      </div>
-                    )}
                     <div className="flex items-center gap-3 rounded-md border border-[var(--border)] bg-[var(--muted)] px-4 py-3">
                       <code className="flex-1 font-mono text-sm text-[var(--foreground)] break-all">
                         {showPlainValue && revealedValue ? revealedValue : "••••••••••••••••"}
@@ -1354,58 +1335,6 @@ export function ProjectsPage() {
                 </div>
               </div>
             )}
-          </div>
-        )}
-      </Modal>
-
-      <Modal
-        open={pendingCopyRequest !== null}
-        onClose={() => {
-          if (!copyingSecret) {
-            setPendingCopyRequest(null);
-            setCopyReason("");
-          }
-        }}
-        title="Kopyalama Nedeni"
-      >
-        {pendingCopyRequest && (
-          <div className="flex flex-col gap-4">
-            <div className="rounded-md border border-[var(--border)] bg-[var(--muted)] px-3 py-2">
-              <p className="text-sm font-medium text-[var(--foreground)]">
-                {pendingCopyRequest.secret.name}
-              </p>
-              <p className="font-mono text-xs text-[var(--muted-foreground)]">
-                {pendingCopyRequest.secret.keyName}
-              </p>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="copy-reason">Neden</Label>
-              <Textarea
-                id="copy-reason"
-                rows={3}
-                value={copyReason}
-                onChange={(e) => setCopyReason(e.target.value)}
-                placeholder="Örn: Lokal doğrulama için geçici olarak kopyalıyorum"
-              />
-            </div>
-            <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-4">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setPendingCopyRequest(null);
-                  setCopyReason("");
-                }}
-                disabled={copyingSecret}
-              >
-                Vazgeç
-              </Button>
-              <Button
-                onClick={() => void copySecret(pendingCopyRequest.secret, pendingCopyRequest.mode, copyReason)}
-                disabled={copyingSecret || copyReason.trim().length < 3}
-              >
-                {copyingSecret ? "Kopyalanıyor..." : "Kopyala"}
-              </Button>
-            </div>
           </div>
         )}
       </Modal>

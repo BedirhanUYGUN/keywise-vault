@@ -277,7 +277,7 @@ class TestMemberKisitlamalari:
         secret_id = create_resp.json()["id"]
 
         reveal_resp = client.get(
-            f"/secrets/{secret_id}/reveal?reason=idor-test",
+            f"/secrets/{secret_id}/reveal",
             headers=_auth_header(stranger_token),
         )
         # Reject either with 403 (no access) or 404 (don't leak existence) —

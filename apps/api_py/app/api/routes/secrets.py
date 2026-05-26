@@ -149,10 +149,9 @@ def remove_secret(
 def reveal_secret(
     secret_id: str,
     request: Request,
-    reason: Optional[str] = Query(default=None),
     user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
-): 
+):
     client_ip = request.client.host if request.client else "unknown"
     if not check_rate_limit(
         key=f"secret_reveal:{user.id}:{client_ip}",
@@ -162,13 +161,6 @@ def reveal_secret(
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many reveal attempts. Please try again later.",
-        )
-
-    normalized_reason = (reason or "").strip()
-    if len(normalized_reason) < 3:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Reveal reason is required",
         )
 
     try:
@@ -190,7 +182,7 @@ def reveal_secret(
         action="secret_revealed",
         target_type="secret",
         target_id=secret_id,
-        metadata={"secretName": value["keyName"], "reason": normalized_reason},
+        metadata={"secretName": value["keyName"]},
     )
     db.commit()
     return value

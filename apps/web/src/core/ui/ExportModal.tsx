@@ -5,7 +5,6 @@ import { Modal } from "./Modal";
 import { Button } from "./Button";
 import { Label } from "./Label";
 import { Select } from "./Select";
-import { Textarea } from "./Textarea";
 import { Download, Copy, AlertTriangle } from "lucide-react";
 
 type ExportModalProps = {
@@ -20,7 +19,6 @@ type ExportModalProps = {
     env: Environment;
     format: ExportFormat;
     tag?: string;
-    reason: string;
   }) => Promise<string>;
 };
 
@@ -59,7 +57,6 @@ export function ExportModal({
   const [scope, setScope] = useState<ExportScope>("current");
   const [format, setFormat] = useState<ExportFormat>("env");
   const [selectedTag, setSelectedTag] = useState("all");
-  const [reason, setReason] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [prodConfirmed, setProdConfirmed] = useState(false);
@@ -70,7 +67,6 @@ export function ExportModal({
     setScope("current");
     setFormat("env");
     setSelectedTag("all");
-    setReason("");
     setErrorMessage("");
     setProdConfirmed(false);
     setLoading(false);
@@ -87,7 +83,6 @@ export function ExportModal({
       env: activeEnv,
       format,
       tag: selectedTag === "all" ? undefined : selectedTag,
-      reason: reason.trim(),
     });
   };
 
@@ -164,17 +159,6 @@ export function ExportModal({
           </div>
         )}
 
-        <div className="space-y-2">
-          <Label htmlFor="export-reason">Disari aktarma nedeni</Label>
-          <Textarea
-            id="export-reason"
-            rows={3}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder="Orn: CI pipeline env dosyasi guncellemesi"
-          />
-        </div>
-
         {needsProdConfirm && (
           <div className="flex items-start gap-2 rounded-md border border-warning-500/30 bg-warning-500/10 p-3">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning-500" />
@@ -199,7 +183,7 @@ export function ExportModal({
         <div className="flex gap-2 pt-2">
           <Button
             onClick={() => void handleCopyToClipboard()}
-            disabled={loading || (needsProdConfirm && !prodConfirmed) || reason.trim().length < 3}
+            disabled={loading || (needsProdConfirm && !prodConfirmed)}
             size="sm"
           >
             <Copy className="h-4 w-4" />
@@ -208,7 +192,7 @@ export function ExportModal({
           <Button
             variant="outline"
             onClick={() => void handleDownloadFile()}
-            disabled={loading || (needsProdConfirm && !prodConfirmed) || reason.trim().length < 3}
+            disabled={loading || (needsProdConfirm && !prodConfirmed)}
             size="sm"
           >
             <Download className="h-4 w-4" />
