@@ -103,6 +103,10 @@ vi.mock("@core/ui/ExportModal", () => ({
   ExportModal: () => null,
 }));
 
+vi.mock("@core/ui/LiveDashboard", () => ({
+  LiveDashboard: () => null,
+}));
+
 function renderPage(initialEntries: string[] = ["/projects?project=p1"]) {
   return render(
     <MemoryRouter initialEntries={initialEntries}>

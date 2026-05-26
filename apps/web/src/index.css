@@ -265,3 +265,74 @@ body {
     background: var(--card);
   }
 }
+
+/* Activity feed — newly inserted rows fade + slide in */
+@keyframes activity-row-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.activity-row { animation: activity-row-in 280ms ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .activity-row { animation: none; }
+}
+
+/* Plasma card — mouse-aware spotlight + animated indigo/violet border */
+.plasma-card {
+  position: relative;
+  isolation: isolate;
+  transition: transform 220ms ease, box-shadow 220ms ease;
+}
+.plasma-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    135deg,
+    rgba(99, 102, 241, 0.0) 0%,
+    rgba(99, 102, 241, 0.45) 40%,
+    rgba(139, 92, 246, 0.55) 60%,
+    rgba(139, 92, 246, 0.0) 100%
+  );
+  background-size: 200% 200%;
+  background-position: 0% 0%;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 240ms ease, background-position 600ms ease;
+  pointer-events: none;
+  z-index: 1;
+}
+.plasma-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    480px circle at var(--plasma-x, 50%) var(--plasma-y, 50%),
+    rgba(139, 92, 246, 0.16),
+    transparent 40%
+  );
+  opacity: 0;
+  transition: opacity 240ms ease;
+  pointer-events: none;
+  z-index: 0;
+}
+.plasma-card:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 12px 30px -16px rgba(67, 56, 202, 0.55),
+    0 0 0 1px rgba(99, 102, 241, 0.18);
+}
+.plasma-card:hover::before,
+.plasma-card:hover::after { opacity: 1; }
+.plasma-card:hover::before { background-position: 100% 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .plasma-card { transition: none; }
+  .plasma-card:hover { transform: none; }
+}

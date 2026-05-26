@@ -1,7 +1,29 @@
+import { lazy, Suspense } from "react";
 import { Key } from "lucide-react";
 import type { ProjectSummary } from "@core/api/client";
 import { Badge } from "@core/ui/Badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/ui/Card";
+
+const LiveDashboard = lazy(() =>
+  import("@core/ui/LiveDashboard").then((mod) => ({ default: mod.LiveDashboard })),
+);
+
+function LiveDashboardSkeleton() {
+  return (
+    <div
+      className="h-[260px] rounded-xl border border-[var(--border)] bg-[var(--card)]"
+      aria-hidden
+    />
+  );
+}
+
+function handlePlasmaMove(event: React.PointerEvent<HTMLDivElement>) {
+  const rect = event.currentTarget.getBoundingClientRect();
+  const x = ((event.clientX - rect.left) / rect.width) * 100;
+  const y = ((event.clientY - rect.top) / rect.height) * 100;
+  event.currentTarget.style.setProperty("--plasma-x", `${x}%`);
+  event.currentTarget.style.setProperty("--plasma-y", `${y}%`);
+}
 
 export function ProjectCardsGrid({
   projects,
@@ -18,12 +40,16 @@ export function ProjectCardsGrid({
           {projects.length} proje
         </p>
       </div>
+      <Suspense fallback={<LiveDashboardSkeleton />}>
+        <LiveDashboard />
+      </Suspense>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {projects.map((project) => (
           <Card
             key={project.id}
-            className="cursor-pointer transition-colors hover:border-[var(--primary)]/50"
+            className="plasma-card cursor-pointer"
             onClick={() => onSelect(project.id)}
+            onPointerMove={handlePlasmaMove}
           >
             <CardHeader className="pb-2">
               <CardTitle className="text-base">{project.name}</CardTitle>

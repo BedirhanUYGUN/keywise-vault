@@ -34,3 +34,31 @@ Object.defineProperty(navigator, "clipboard", {
   writable: true,
   configurable: true,
 });
+
+// window.matchMedia mock (jsdom doesn't ship one; used by prefers-reduced-motion)
+if (typeof window.matchMedia !== "function") {
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    configurable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }),
+  });
+}
+
+// ResizeObserver mock (jsdom lacks it; OrbitalScene uses it for canvas sizing)
+if (typeof window.ResizeObserver === "undefined") {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (window as any).ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
