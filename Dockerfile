@@ -18,4 +18,11 @@ EXPOSE 4000
 
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/ready', timeout=3).read()"
 
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-4000} --proxy-headers --forwarded-allow-ips ${FORWARDED_ALLOW_IPS:-127.0.0.1}"]
+# Run Alembic migration on every container start before serving traffic.
+# `alembic upgrade head` is idempotent: when the DB is already at head it is
+# a no-op (a few hundred ms). When new revisions exist they apply atomically
+# behind Alembic's advisory lock, so multi-instance rollouts don't race.
+# If migration fails the container exits non-zero — Render will restart it
+# and surface the error in logs, which is the correct behavior: we'd rather
+# fail loud than serve traffic against a schema the code can't read.
+CMD ["sh", "-c", "python scripts/migrate.py && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-4000} --proxy-headers --forwarded-allow-ips ${FORWARDED_ALLOW_IPS:-127.0.0.1}"]
