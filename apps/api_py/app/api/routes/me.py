@@ -1,13 +1,18 @@
 import re
-from typing import List
+from datetime import datetime, timezone
+from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_session, user_profile_response
 from app.core.config import get_settings
 from app.core.security import get_password_hash, hash_token, verify_password
-from app.db.repositories.audit_repo import add_audit_event
+from app.db.repositories.audit_repo import (
+    add_audit_event,
+    list_user_scoped_activity,
+)
+from app.db.repositories.domain_repo import list_project_ids_for_user
 from app.db.repositories.vault_repo import get_user_vault_profile, upsert_user_vault_profile
 from app.db.repositories.users_repo import (
     get_active_session_by_id,
@@ -184,6 +189,50 @@ def change_password(
         raise
 
     return {"ok": True}
+
+
+def _parse_since(value: Optional[str]) -> Optional[datetime]:
+    if not value:
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    try:
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        parsed = datetime.fromisoformat(raw)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid 'since' timestamp; expected ISO-8601",
+        ) from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+@router.get("/activity")
+def get_my_activity(
+    limit: int = Query(default=10, ge=1, le=50),
+    since: Optional[str] = Query(default=None),
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    """Recent audit events the current user can see.
+
+    Scopes to projects the user is a member of plus the user's own
+    events. Frontend polls this for the LiveDashboard feed.
+    """
+    project_ids = list_project_ids_for_user(db, str(user.id))
+    since_dt = _parse_since(since)
+    events = list_user_scoped_activity(
+        db,
+        user_id=str(user.id),
+        project_ids=project_ids,
+        limit=limit,
+        since=since_dt,
+    )
+    return events
 
 
 def _session_to_out(session_row) -> SessionOut:

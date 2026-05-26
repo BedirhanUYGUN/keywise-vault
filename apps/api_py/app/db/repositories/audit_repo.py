@@ -140,6 +140,48 @@ def list_recent_audit_events(
     return _audit_rows_to_output(rows)
 
 
+def list_user_scoped_activity(
+    db: Session,
+    *,
+    user_id: str,
+    project_ids: List[UUID],
+    limit: int = 10,
+    since: Optional[datetime] = None,
+) -> List[Dict]:
+    """Recent audit events the given user is allowed to see.
+
+    Returns events where either:
+      - the event happened on a project the user is a member of, OR
+      - the user themselves was the actor (so per-user events like
+        ``vault_profile_updated`` or ``password_changed`` show up even
+        when they have no project context).
+
+    Sorted by newest first. ``since`` filters strictly newer than the
+    given timestamp so the frontend can poll incrementally.
+    """
+    from sqlalchemy import or_
+
+    user_uuid = _to_uuid(user_id)
+
+    conditions = [AuditEvent.actor_user_id == user_uuid]
+    if project_ids:
+        conditions.append(AuditEvent.project_id.in_(project_ids))
+
+    query = (
+        select(AuditEvent, User.email, Project.slug)
+        .join(User, User.id == AuditEvent.actor_user_id, isouter=True)
+        .join(Project, Project.id == AuditEvent.project_id, isouter=True)
+        .where(or_(*conditions))
+    )
+    if since is not None:
+        query = query.where(AuditEvent.created_at > since)
+
+    rows = db.execute(
+        query.order_by(AuditEvent.created_at.desc()).limit(max(1, min(limit, 50)))
+    ).all()
+    return _audit_rows_to_output(rows)
+
+
 def list_audit_events(
     db: Session,
     *,

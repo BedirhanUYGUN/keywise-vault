@@ -228,6 +228,15 @@ def get_assignments(db: Session, user_id: str) -> List[Dict]:
     return [{"projectId": slug, "prodAccess": bool(prod_access)} for slug, prod_access in rows]
 
 
+def list_project_ids_for_user(db: Session, user_id: str) -> List:
+    """Return UUIDs of every project the user is a member of."""
+    user_uuid = _to_uuid(user_id)
+    rows = db.execute(
+        select(ProjectMember.project_id).where(ProjectMember.user_id == user_uuid)
+    ).all()
+    return [row[0] for row in rows]
+
+
 def list_projects_for_user(db: Session, user_id: str) -> List[Dict]:
     user_uuid = _to_uuid(user_id)
 
@@ -974,9 +983,14 @@ def validate_service_token_for_project(
         if expires <= datetime.now(timezone.utc):
             return False
 
-    token.last_used_at = datetime.now(timezone.utc)
-    db.add(token)
-    db.commit()
+    now = datetime.now(timezone.utc)
+    last_used = token.last_used_at
+    if last_used is not None and last_used.tzinfo is None:
+        last_used = last_used.replace(tzinfo=timezone.utc)
+    if last_used is None or (now - last_used) >= timedelta(seconds=60):
+        token.last_used_at = now
+        db.add(token)
+        db.commit()
     return True
 
 

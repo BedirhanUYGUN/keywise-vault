@@ -153,6 +153,106 @@ class TestAuditList:
         assert resp2.status_code == 200
         assert len(resp2.json()) == 0
 
+class TestMyActivity:
+    def test_activity_kullanicinin_kendi_event_lerini_doner(self, client, db):
+        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
+        _assign_member(db, project_id=project.id, user_id=admin.id)
+        token = _login(client, "admin@test.com")
+
+        # Olusturma uzerinden audit event uretir
+        client.post(
+            "/projects/proj/secrets",
+            json={
+                "name": "Key",
+                "provider": "AWS",
+                "type": "key",
+                "environment": "dev",
+                "keyName": "MINE",
+                "encryptedValue": _encrypted_value("mine"),
+                "tags": [],
+                "notes": "",
+            },
+            headers=_auth_header(token),
+        )
+
+        resp = client.get("/me/activity", headers=_auth_header(token))
+        assert resp.status_code == 200
+        events = resp.json()
+        assert len(events) >= 1
+        assert any(e["action"] == "secret_created" for e in events)
+        assert events[0]["actor"] == "admin@test.com"
+
+    def test_activity_member_olmadigi_projeyi_gormez(self, client, db):
+        other_admin = _make_user(db, email="other@test.com", role=RoleEnum.admin)
+        member = _make_user(db, email="member@test.com", role=RoleEnum.member)
+        secret_project = _make_project(
+            db, slug="gizli", name="Gizli", created_by=str(other_admin.id)
+        )
+        _assign_member(db, project_id=secret_project.id, user_id=other_admin.id)
+
+        # other_admin gizli projede secret olusturur (audit yaratir)
+        other_token = _login(client, "other@test.com")
+        client.post(
+            "/projects/gizli/secrets",
+            json={
+                "name": "Key",
+                "provider": "AWS",
+                "type": "key",
+                "environment": "dev",
+                "keyName": "SECRET",
+                "encryptedValue": _encrypted_value("hidden"),
+                "tags": [],
+                "notes": "",
+            },
+            headers=_auth_header(other_token),
+        )
+
+        # member 'gizli'ye uye degil; o event'i gormemeli
+        member_token = _login(client, "member@test.com")
+        resp = client.get("/me/activity", headers=_auth_header(member_token))
+        assert resp.status_code == 200
+        events = resp.json()
+        for event in events:
+            assert event["projectId"] != "gizli"
+
+    def test_activity_since_ile_yalniz_yeni_event_doner(self, client, db):
+        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
+        _assign_member(db, project_id=project.id, user_id=admin.id)
+        token = _login(client, "admin@test.com")
+
+        client.post(
+            "/projects/proj/secrets",
+            json={
+                "name": "First",
+                "provider": "AWS",
+                "type": "key",
+                "environment": "dev",
+                "keyName": "FIRST",
+                "encryptedValue": _encrypted_value("first"),
+                "tags": [],
+                "notes": "",
+            },
+            headers=_auth_header(token),
+        )
+
+        baseline = client.get("/me/activity", headers=_auth_header(token))
+        first_event_ts = baseline.json()[0]["occurredAt"]
+
+        # Ayni timestamp ile since gecip yeni event olmadigini dogrula
+        resp = client.get(
+            f"/me/activity?since={first_event_ts}",
+            headers=_auth_header(token),
+        )
+        assert resp.status_code == 200
+        assert resp.json() == []
+
+    def test_activity_anonim_kullanici_401(self, client):
+        resp = client.get("/me/activity")
+        assert resp.status_code in (401, 403)
+
+
     def test_secret_silme_eventi_secret_deleted_olarak_kaydedilir(self, client, db):
         admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))

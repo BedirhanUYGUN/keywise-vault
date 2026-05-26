@@ -542,7 +542,7 @@ export function deleteProjectSecret(params: { secretId: string }) {
   });
 }
 
-export function revealSecretValue(params: { secretId: string; reason: string }) {
+export function revealSecretValue(params: { secretId: string }) {
   return request<{
     secretId: string;
     projectId: string;
@@ -550,9 +550,7 @@ export function revealSecretValue(params: { secretId: string; reason: string }) 
     value?: string;
     encryptedValue?: EncryptedSecretValue;
     encryptionMode?: "backend" | "client";
-  }>(`/secrets/${params.secretId}/reveal`, {
-    query: { reason: params.reason },
-  });
+  }>(`/secrets/${params.secretId}/reveal`);
 }
 
 export function fetchSecretVersions(secretId: string) {
@@ -796,6 +794,29 @@ export function revokeOrganizationInvite(params: { projectId: string; inviteId: 
 
 export function fetchDashboardStats() {
   return request<DashboardStats>("/dashboard/stats");
+}
+
+// ---------------------------------------------------------------------------
+// Activity (user-scoped audit feed for the LiveDashboard)
+// ---------------------------------------------------------------------------
+
+export type RecentActivityEvent = {
+  id: string;
+  action: string;
+  actor: string;
+  projectId: string;
+  secretName: string;
+  occurredAt: string;
+};
+
+export function fetchRecentActivity(params: { limit?: number; since?: string } = {}) {
+  const query: Record<string, string | undefined> = {};
+  if (params.limit) query.limit = String(params.limit);
+  if (params.since) query.since = params.since;
+  return request<RecentActivityEvent[]>("/me/activity", {
+    query,
+    skipAuthRefresh: true,
+  });
 }
 
 // ---------------------------------------------------------------------------
