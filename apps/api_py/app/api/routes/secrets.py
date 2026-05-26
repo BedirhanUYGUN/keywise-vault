@@ -9,10 +9,12 @@ from app.db.models.enums import EnvironmentEnum
 from app.db.repositories.audit_repo import add_audit_event
 from app.db.repositories.domain_repo import (
     LegacySecretMigrationRequired,
+    has_project_access,
+)
+from app.db.repositories.secret_repo import (
     create_secret,
     delete_secret,
     get_secret_value,
-    has_project_access,
     list_secret_versions,
     list_secrets,
     restore_secret_version,
