@@ -61,8 +61,8 @@ export function ResetPasswordPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--background)] p-4">
-      <Card className="w-full max-w-md">
+    <div className="auth-background flex min-h-screen items-center justify-center p-4">
+      <Card className="auth-card w-full max-w-md">
         <CardHeader className="items-center text-center">
           <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">
             <FolderKey className="h-6 w-6" />
