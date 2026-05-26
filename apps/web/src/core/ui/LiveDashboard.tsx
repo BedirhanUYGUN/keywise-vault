@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { fetchRecentActivity, type RecentActivityEvent } from "@core/api/client";
+import { usePolling } from "@core/hooks/usePolling";
 import { OrbitalScene, type OrbitalSceneHandle } from "./OrbitalScene";
 import { ActivityFeed, type ActivityEvent, type ActivityEventKind } from "./ActivityFeed";
 
@@ -64,17 +65,14 @@ export function LiveDashboard() {
   const lastSeenIsoRef = useRef<string | null>(null);
   const seenIdsRef = useRef<Set<string>>(new Set());
 
-  useEffect(() => {
-    let cancelled = false;
-    let timer: number | null = null;
-
-    async function tick(initial: boolean) {
+  usePolling(
+    async ({ initial, cancelled }) => {
       try {
         const payload = await fetchRecentActivity({
           limit: MAX_FEED_ITEMS,
           since: initial ? undefined : lastSeenIsoRef.current ?? undefined,
         });
-        if (cancelled) return;
+        if (cancelled()) return;
         setErrored(false);
 
         if (payload.length > 0) {
@@ -103,21 +101,11 @@ export function LiveDashboard() {
           }
         }
       } catch {
-        if (!cancelled) setErrored(true);
-      } finally {
-        if (!cancelled) {
-          timer = window.setTimeout(() => tick(false), POLL_INTERVAL_MS);
-        }
+        if (!cancelled()) setErrored(true);
       }
-    }
-
-    tick(true);
-
-    return () => {
-      cancelled = true;
-      if (timer !== null) window.clearTimeout(timer);
-    };
-  }, []);
+    },
+    { intervalMs: POLL_INTERVAL_MS },
+  );
 
   return (
     <section
