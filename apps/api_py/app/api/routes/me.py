@@ -50,10 +50,19 @@ def put_vault_profile(
     user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
+    # Capture the previous publicKey before upsert so we can record whether
+    # this call was a real key rotation (e.g. vault password change → new key
+    # pair). The upsert layer also uses this signal to drop now-orphan
+    # ProjectVaultKey wraps; the audit event simply reflects what happened.
+    existing = get_user_vault_profile(db, str(user.id))
+    previous_public_key = existing.get("publicKey") if existing else None
+    new_public_key = payload.publicKey.model_dump()
+    rotated = previous_public_key is not None and previous_public_key != new_public_key
+
     profile = upsert_user_vault_profile(
         db,
         user_id=str(user.id),
-        public_key=payload.publicKey.model_dump(),
+        public_key=new_public_key,
         encrypted_private_key=payload.encryptedPrivateKey.model_dump(),
         kdf=payload.kdf.model_dump(),
     )
@@ -64,7 +73,11 @@ def put_vault_profile(
         action="vault_profile_updated",
         target_type="vault_profile",
         target_id=str(user.id),
-        metadata={"publicKeyCurve": payload.publicKey.crv, "kdf": payload.kdf.name},
+        metadata={
+            "publicKeyCurve": payload.publicKey.crv,
+            "kdf": payload.kdf.name,
+            "rotated": rotated,
+        },
     )
     db.commit()
     return profile

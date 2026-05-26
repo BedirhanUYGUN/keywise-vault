@@ -3,8 +3,9 @@ import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+from typing import Optional
 
-from fastapi import HTTPException, status
+from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -215,7 +216,11 @@ def _join_project_by_invite(db: Session, *, user: User, invite_code: str) -> Pro
     return project
 
 
-def register_with_profile(db: Session, payload: RegisterRequest) -> RegisterOut:
+def register_with_profile(
+    db: Session,
+    payload: RegisterRequest,
+    background_tasks: Optional[BackgroundTasks] = None,
+) -> RegisterOut:
     email = payload.email.strip().lower()
     first_name = payload.firstName.strip()
     last_name = payload.lastName.strip()
@@ -351,7 +356,7 @@ def register_with_profile(db: Session, payload: RegisterRequest) -> RegisterOut:
         from app.services.email_service import EmailSendError
 
         try:
-            issue_email_verification(db, user)
+            issue_email_verification(db, user, background_tasks=background_tasks)
         except EmailSendError:
             logger.exception("Dogrulama e-postasi gonderilemedi: %s", user.email)
 

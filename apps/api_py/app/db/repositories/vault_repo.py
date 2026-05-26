@@ -71,18 +71,34 @@ def upsert_user_vault_profile(
     row = db.scalar(
         select(UserVaultProfile).where(UserVaultProfile.user_id == user_uuid)
     )
+    new_public_key_json = _serialize_json_object(public_key)
     if not row:
         row = UserVaultProfile(
             user_id=user_uuid,
-            public_key=_serialize_json_object(public_key),
+            public_key=new_public_key_json,
             encrypted_private_key=_serialize_json_object(encrypted_private_key),
             kdf=_serialize_json_object(kdf),
         )
     else:
-        row.public_key = _serialize_json_object(public_key)
+        public_key_changed = row.public_key != new_public_key_json
+        row.public_key = new_public_key_json
         row.encrypted_private_key = _serialize_json_object(encrypted_private_key)
         row.kdf = _serialize_json_object(kdf)
         row.updated_at = datetime.now(timezone.utc)
+
+        if public_key_changed:
+            # The user rotated their identity key pair (typically because the
+            # vault password changed). Every ProjectVaultKey for this user was
+            # wrapped against the OLD public key — those envelopes can no
+            # longer be opened by the new private key, so leaving them in
+            # place would silently lock the user out of their projects and
+            # also keep wrap blobs encryptable by a leaked old private key.
+            # Drop them; project admins will be prompted to re-wrap on the
+            # next reveal attempt (the standard "Project vault key bulunamadi"
+            # path in vaultSession.ts).
+            db.query(ProjectVaultKey).filter(
+                ProjectVaultKey.user_id == user_uuid
+            ).delete(synchronize_session=False)
     db.add(row)
     db.flush()
     db.refresh(row)

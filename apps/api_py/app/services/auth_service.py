@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 import logging
 from typing import Optional
 
-from fastapi import HTTPException, status
+from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -311,9 +311,27 @@ def logout_refresh_token(db: Session, *, refresh_token: str):
     db.commit()
 
 
-def request_password_reset(db: Session, *, email: str) -> None:
-    """Request password reset. Raises EmailSendError if email cannot be sent."""
-    from app.services.email_service import send_password_reset_email
+def request_password_reset(
+    db: Session,
+    *,
+    email: str,
+    background_tasks: Optional[BackgroundTasks] = None,
+) -> None:
+    """Request password reset.
+
+    When ``background_tasks`` is supplied the actual SMTP/Resend call is
+    deferred until after the response is flushed, so a slow mail gateway
+    does not pin a request-thread for up to 10s. Tests call this without
+    a BackgroundTasks instance and rely on the synchronous path to assert
+    on send-side behavior; that path still raises EmailSendError so the
+    caller can decide the HTTP status. When background-tasks is used the
+    send failure is logged but never visible to the client (we already
+    committed the token row, so the user can retry).
+    """
+    from app.services.email_service import (
+        EmailSendError,
+        send_password_reset_email,
+    )
 
     normalized_email = email.strip().lower()
     user = get_user_by_email(db, normalized_email)
@@ -331,7 +349,20 @@ def request_password_reset(db: Session, *, email: str) -> None:
         )
     )
     db.commit()
-    send_password_reset_email(user.email, token)
+
+    if background_tasks is None:
+        send_password_reset_email(user.email, token)
+        return
+
+    target_email = user.email
+
+    def _send() -> None:
+        try:
+            send_password_reset_email(target_email, token)
+        except EmailSendError:
+            logger.exception("Sifre sifirlama e-postasi gonderilemedi: %s", target_email)
+
+    background_tasks.add_task(_send)
 
 
 def reset_password_with_token(db: Session, *, token: str, new_password: str) -> None:
@@ -402,9 +433,16 @@ def reset_password_with_token(db: Session, *, token: str, new_password: str) -> 
         logger.exception("Sifre degisikligi bildirimi gonderilemedi: %s", user.email)
 
 
-def issue_email_verification(db: Session, user) -> None:
-    """Create a new verification token and send the mail. Raises EmailSendError on send failure."""
-    from app.services.email_service import send_email_verification
+def issue_email_verification(
+    db: Session,
+    user,
+    background_tasks: Optional[BackgroundTasks] = None,
+) -> None:
+    """Create a new verification token and send the mail.
+
+    See ``request_password_reset`` for the sync/background contract.
+    """
+    from app.services.email_service import EmailSendError, send_email_verification
 
     settings = get_settings()
     now = datetime.now(timezone.utc)
@@ -428,7 +466,20 @@ def issue_email_verification(db: Session, user) -> None:
         )
     )
     db.commit()
-    send_email_verification(user.email, token)
+
+    if background_tasks is None:
+        send_email_verification(user.email, token)
+        return
+
+    target_email = user.email
+
+    def _send() -> None:
+        try:
+            send_email_verification(target_email, token)
+        except EmailSendError:
+            logger.exception("Email dogrulama gonderilemedi: %s", target_email)
+
+    background_tasks.add_task(_send)
 
 
 def verify_email_with_token(db: Session, *, token: str) -> None:
@@ -495,10 +546,15 @@ def verify_email_with_token(db: Session, *, token: str) -> None:
     db.commit()
 
 
-def request_resend_verification(db: Session, *, email: str) -> None:
+def request_resend_verification(
+    db: Session,
+    *,
+    email: str,
+    background_tasks: Optional[BackgroundTasks] = None,
+) -> None:
     """Resend verification mail to an unverified user. Silent for unknown / verified emails."""
     normalized_email = email.strip().lower()
     user = get_user_by_email(db, normalized_email)
     if not user or not user.is_active or user.email_verified:
         return
-    issue_email_verification(db, user)
+    issue_email_verification(db, user, background_tasks=background_tasks)

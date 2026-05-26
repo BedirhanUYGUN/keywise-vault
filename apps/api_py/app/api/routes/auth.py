@@ -1,6 +1,6 @@
 from typing import Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
@@ -285,6 +285,7 @@ def logout(
 def register(
     payload: RegisterRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db_session),
 ):
     client_ip = _resolve_client_ip(request)
@@ -304,17 +305,16 @@ def register(
             detail="Too many attempts. Please try again later.",
         )
 
-    return register_with_profile(db, payload)
+    return register_with_profile(db, payload, background_tasks=background_tasks)
 
 
 @router.post("/forgot-password")
 def forgot_password(
     payload: PasswordResetRequestSchema,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db_session),
 ):
-    from app.services.email_service import EmailSendError
-
     client_ip = _resolve_client_ip(request)
     normalized_email = payload.email.strip().lower()
 
@@ -340,14 +340,10 @@ def forgot_password(
     if not ip_allowed:
         return {"message": "ok"}
 
-    try:
-        request_password_reset(db, email=normalized_email)
-    except EmailSendError:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="E-posta gonderimi yapilandirilmamis. Lutfen yonetici ile iletisime gecin.",
-        )
-
+    # Mail gateway latency is moved off the request thread. We still always
+    # return 200 with `{"message": "ok"}` — never leaking whether the address
+    # is registered or whether the gateway is up.
+    request_password_reset(db, email=normalized_email, background_tasks=background_tasks)
     return {"message": "ok"}
 
 
@@ -378,6 +374,7 @@ def verify_email(
 def resend_verification(
     payload: EmailVerificationResendSchema,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db_session),
 ):
     from app.services.email_service import EmailSendError
@@ -402,7 +399,9 @@ def resend_verification(
         return {"message": "ok"}
 
     try:
-        request_resend_verification(db, email=normalized_email)
+        request_resend_verification(
+            db, email=normalized_email, background_tasks=background_tasks
+        )
     except EmailSendError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
