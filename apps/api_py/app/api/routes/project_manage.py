@@ -4,6 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db_session, require_roles
+from app.db.models import Project
+from app.db.repositories.audit_repo import add_audit_event
 from app.db.repositories.domain_repo import (
     add_member_to_project,
     can_manage_project,
@@ -18,6 +20,12 @@ from app.db.repositories.domain_repo import (
     set_environment_access,
     update_project,
 )
+from app.db.repositories.vault_repo import (
+    get_project_vault_key_for_user,
+    is_project_member_by_id,
+    list_project_vault_member_statuses,
+    upsert_project_vault_key,
+)
 from app.schemas.projects import (
     EnvironmentAccessRequest,
     ProjectCreateRequest,
@@ -29,6 +37,11 @@ from app.schemas.projects import (
     ServiceTokenCreateRequest,
     ServiceTokenOut,
     ProjectUpdateRequest,
+)
+from app.schemas.vault import (
+    ProjectVaultKeyOut,
+    ProjectVaultKeyUpsertRequest,
+    ProjectVaultMemberStatusOut,
 )
 
 
@@ -52,7 +65,7 @@ def create_new_project(
     db: Session = Depends(get_db_session),
 ):
     try:
-        return create_project(
+        created = create_project(
             db,
             slug=payload.slug,
             name=payload.name,
@@ -60,6 +73,17 @@ def create_new_project(
             tags=payload.tags,
             created_by=str(user.id),
         )
+        add_audit_event(
+            db,
+            actor_user_id=str(user.id),
+            project_slug=created["slug"],
+            action="project_created",
+            target_type="project",
+            target_id=created["id"],
+            metadata={"slug": created["slug"], "name": created["name"]},
+        )
+        db.commit()
+        return created
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
@@ -88,6 +112,16 @@ def patch_project(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Project not found"
         )
+    add_audit_event(
+        db,
+        actor_user_id=str(user.id),
+        project_slug=project_id,
+        action="project_updated",
+        target_type="project",
+        target_id=project_id,
+        metadata={"changedFields": list(data.keys())},
+    )
+    db.commit()
     return updated
 
 
@@ -100,6 +134,20 @@ def remove_project(
     if user.role.value != "admin" and not can_manage_project(db, str(user.id), project_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
 
+    project = db.get(Project, project_id)
+    if not project:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Project not found"
+        )
+    add_audit_event(
+        db,
+        actor_user_id=str(user.id),
+        project_slug=project_id,
+        action="project_deleted",
+        target_type="project",
+        target_id=project_id,
+        metadata={"slug": project.slug, "name": project.name},
+    )
     if not delete_project(db, project_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Project not found"
@@ -127,6 +175,16 @@ def add_member(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project or user not found",
         )
+    add_audit_event(
+        db,
+        actor_user_id=str(user.id),
+        project_slug=project_id,
+        action="member_added",
+        target_type="user",
+        target_id=payload.userId,
+        metadata={"role": payload.role.value},
+    )
+    db.commit()
     return result
 
 
@@ -146,6 +204,16 @@ def remove_member(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
         )
+    add_audit_event(
+        db,
+        actor_user_id=str(user.id),
+        project_slug=project_id,
+        action="member_removed",
+        target_type="user",
+        target_id=user_id,
+        metadata={},
+    )
+    db.commit()
 
 
 @router.patch("/{project_id}/members/{user_id}", response_model=ProjectMemberOut)
@@ -165,6 +233,80 @@ def update_member_role(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project or user not found",
         )
+    add_audit_event(
+        db,
+        actor_user_id=str(user.id),
+        project_slug=project_id,
+        action="member_role_changed",
+        target_type="user",
+        target_id=user_id,
+        metadata={"role": payload.role.value},
+    )
+    db.commit()
+    return result
+
+
+@router.get("/{project_id}/vault-key", response_model=ProjectVaultKeyOut)
+def get_my_project_vault_key(
+    project_id: str,
+    user=Depends(require_roles(["admin", "member", "viewer"])),
+    db: Session = Depends(get_db_session),
+):
+    result = get_project_vault_key_for_user(
+        db, project_id=project_id, user_id=str(user.id)
+    )
+    if result is None:
+        if not is_project_member_by_id(db, project_id, str(user.id)):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Project vault key not found"
+        )
+    return result
+
+
+@router.get("/{project_id}/vault-members", response_model=List[ProjectVaultMemberStatusOut])
+def get_project_vault_members(
+    project_id: str,
+    user=Depends(require_roles(["admin", "member"])),
+    db: Session = Depends(get_db_session),
+):
+    result = list_project_vault_member_statuses(
+        db,
+        actor_user_id=str(user.id),
+        project_id=project_id,
+    )
+    if result is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+    return result
+
+
+@router.put("/{project_id}/vault-keys/{target_user_id}", response_model=ProjectVaultKeyOut)
+def put_project_vault_key(
+    project_id: str,
+    target_user_id: str,
+    payload: ProjectVaultKeyUpsertRequest,
+    user=Depends(require_roles(["admin", "member"])),
+    db: Session = Depends(get_db_session),
+):
+    result = upsert_project_vault_key(
+        db,
+        actor_user_id=str(user.id),
+        project_id=project_id,
+        target_user_id=target_user_id,
+        encrypted_project_key=payload.encryptedProjectKey.model_dump(),
+    )
+    if result is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+    add_audit_event(
+        db,
+        actor_user_id=str(user.id),
+        project_slug=project_id,
+        action="project_vault_key_wrapped",
+        target_type="user",
+        target_id=target_user_id,
+        metadata={"projectId": project_id, "algorithm": payload.encryptedProjectKey.algorithm},
+    )
+    db.commit()
     return result
 
 
@@ -196,6 +338,20 @@ def set_access(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project or environment not found",
         )
+    add_audit_event(
+        db,
+        actor_user_id=str(user.id),
+        project_slug=project_id,
+        action="env_access_changed",
+        target_type="user",
+        target_id=payload.userId,
+        metadata={
+            "environment": payload.environment.value,
+            "canRead": payload.canRead,
+            "canExport": payload.canExport,
+        },
+    )
+    db.commit()
     return {"ok": True}
 
 
@@ -230,6 +386,16 @@ def create_service_token(
     )
     if result is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+    add_audit_event(
+        db,
+        actor_user_id=str(user.id),
+        project_slug=project_id,
+        action="service_token_created",
+        target_type="service_token",
+        target_id=result["id"],
+        metadata={"name": result["name"]},
+    )
+    db.commit()
     return result
 
 
@@ -254,3 +420,13 @@ def revoke_service_token(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Service token not found"
         )
+    add_audit_event(
+        db,
+        actor_user_id=str(user.id),
+        project_slug=project_id,
+        action="service_token_revoked",
+        target_type="service_token",
+        target_id=token_id,
+        metadata={},
+    )
+    db.commit()

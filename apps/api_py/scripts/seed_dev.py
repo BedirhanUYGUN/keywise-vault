@@ -1,3 +1,5 @@
+import os
+
 from app.core.crypto import encrypt_secret_value
 from app.core.security import get_password_hash
 from app.db.models import (
@@ -79,6 +81,9 @@ def upsert_access(db, env_id, user_id, can_read: bool, can_export: bool):
 
 
 def run():
+    if os.environ.get("APP_ENV", "").strip().lower() == "production":
+        raise SystemExit("seed_dev.py cannot run when APP_ENV=production")
+
     db = SessionLocal()
     try:
         admin = ensure_user(

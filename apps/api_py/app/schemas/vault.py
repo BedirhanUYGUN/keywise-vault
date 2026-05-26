@@ -1,0 +1,80 @@
+from datetime import datetime
+from typing import Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class EcP256PublicKey(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kty: Literal["EC"]
+    crv: Literal["P-256"]
+    x: str = Field(min_length=1, max_length=512)
+    y: str = Field(min_length=1, max_length=512)
+
+
+class AesGcmEncryptedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scheme: Literal["zkn-v1"]
+    algorithm: Literal["AES-256-GCM"]
+    nonce: str = Field(min_length=1, max_length=1024)
+    ciphertext: str = Field(min_length=1, max_length=4_096)
+
+
+class EcdhProjectKeyEnvelope(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scheme: Literal["zkn-v1"]
+    algorithm: Literal["ECDH-ES+A256GCM"]
+    ephemeralPublicKey: EcP256PublicKey
+    nonce: str = Field(min_length=1, max_length=1024)
+    ciphertext: str = Field(min_length=1, max_length=4_096)
+
+
+class VaultKdfParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Literal["PBKDF2-SHA-256"]
+    iterations: int = Field(ge=600_000, le=2_000_000)
+    salt: str = Field(min_length=1, max_length=1024)
+
+
+class VaultProfileUpsertRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    publicKey: EcP256PublicKey
+    encryptedPrivateKey: AesGcmEncryptedPayload
+    kdf: VaultKdfParams
+
+
+class VaultProfileOut(BaseModel):
+    configured: bool
+    publicKey: Optional[EcP256PublicKey] = None
+    encryptedPrivateKey: Optional[AesGcmEncryptedPayload] = None
+    kdf: Optional[VaultKdfParams] = None
+    updatedAt: Optional[datetime] = None
+
+
+class ProjectVaultKeyUpsertRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    encryptedProjectKey: EcdhProjectKeyEnvelope
+
+
+class ProjectVaultKeyOut(BaseModel):
+    projectId: str
+    userId: str
+    encryptedProjectKey: EcdhProjectKeyEnvelope
+    updatedAt: datetime
+
+
+class ProjectVaultMemberStatusOut(BaseModel):
+    userId: str
+    email: str
+    displayName: str
+    role: str
+    vaultConfigured: bool
+    publicKey: Optional[EcP256PublicKey] = None
+    hasProjectKey: bool
+    projectKeyUpdatedAt: Optional[datetime] = None

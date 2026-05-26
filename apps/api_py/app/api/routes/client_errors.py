@@ -1,10 +1,11 @@
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.api.deps import get_current_user_optional
 from app.core.logging import log_event, redact_sensitive_data
+from app.core.rate_limit import check_rate_limit
 from app.schemas.client_errors import ClientErrorReport
 
 
@@ -18,6 +19,16 @@ def report_client_error(
     request: Request,
     user: Optional[object] = Depends(get_current_user_optional),
 ):
+    client_ip = request.client.host if request.client else "unknown"
+    if not check_rate_limit(
+        key=f"client_errors:{client_ip}",
+        limit=30,
+        window_seconds=60,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many client error reports.",
+        )
     log_event(
         logger,
         logging.WARNING,

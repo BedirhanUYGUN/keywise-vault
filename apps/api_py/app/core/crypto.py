@@ -35,6 +35,8 @@ def encrypt_secret_value(value: str) -> bytes:
 
 
 def decrypt_secret_value(payload: bytes) -> str:
+    if len(payload) < 28:
+        raise ValueError("Encrypted secret payload is too short")
     aesgcm = _get_aesgcm()
     nonce = payload[:12]
     ciphertext = payload[12:]

@@ -1,9 +1,10 @@
 from datetime import datetime
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.db.models.enums import EnvironmentEnum
+from app.schemas.vault import AesGcmEncryptedPayload
 
 
 class SecretOut(BaseModel):
@@ -16,6 +17,8 @@ class SecretOut(BaseModel):
     keyName: str
     version: int
     valueMasked: str
+    encryptionMode: str = "backend"
+    encryptedValue: Optional[AesGcmEncryptedPayload] = None
     updatedAt: datetime
     tags: List[str]
     notes: str
@@ -32,31 +35,53 @@ class SecretPageOut(BaseModel):
 
 
 class SecretCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str
     provider: str
     type: str
     environment: EnvironmentEnum
     keyName: str
-    value: str
+    value: Optional[str] = None
+    encryptedValue: Optional[AesGcmEncryptedPayload] = None
     tags: List[str] = Field(default_factory=list)
     notes: str = ""
 
+    @model_validator(mode="after")
+    def require_value_or_encrypted_value(self):
+        if self.value is not None:
+            raise ValueError("Plaintext value is not accepted; use encryptedValue")
+        if self.encryptedValue is None:
+            raise ValueError("encryptedValue must be provided")
+        return self
+
 
 class SecretUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: Optional[str] = None
     provider: Optional[str] = None
     type: Optional[str] = None
     keyName: Optional[str] = None
     value: Optional[str] = None
+    encryptedValue: Optional[AesGcmEncryptedPayload] = None
     tags: Optional[List[str]] = None
     notes: Optional[str] = None
+
+    @model_validator(mode="after")
+    def reject_value_and_encrypted_value_together(self):
+        if self.value is not None:
+            raise ValueError("Plaintext value is not accepted; use encryptedValue")
+        return self
 
 
 class SecretRevealOut(BaseModel):
     secretId: str
     projectId: str
     keyName: str
-    value: str
+    value: Optional[str] = None
+    encryptedValue: Optional[AesGcmEncryptedPayload] = None
+    encryptionMode: str = "backend"
 
 
 class SecretRevealRequest(BaseModel):

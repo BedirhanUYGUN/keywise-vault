@@ -1,3 +1,4 @@
+import logging
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -6,6 +7,8 @@ from hashlib import sha256
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 from app.core.config import get_settings
 from app.core.security import get_password_hash
@@ -225,6 +228,15 @@ def register_with_profile(db: Session, payload: RegisterRequest) -> RegisterOut:
         )
 
     settings = get_settings()
+    is_join_flow = (
+        payload.purpose == RegisterPurposeEnum.organization
+        and payload.organizationMode == "join"
+    )
+    if not getattr(settings, "ALLOW_OPEN_REGISTRATION", True) and not is_join_flow:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Open registration is disabled. Use an organization invite.",
+        )
     supabase_user_id = None
 
     if settings.SUPABASE_AUTH_ENABLED:
@@ -273,14 +285,7 @@ def register_with_profile(db: Session, payload: RegisterRequest) -> RegisterOut:
         else:
             user = None
 
-    user_role = (
-        RoleEnum.viewer
-        if (
-            payload.purpose == RegisterPurposeEnum.organization
-            and payload.organizationMode == "join"
-        )
-        else RoleEnum.member
-    )
+    user_role = RoleEnum.viewer if is_join_flow else RoleEnum.member
 
     if user is None:
         user = User(
@@ -340,6 +345,15 @@ def register_with_profile(db: Session, payload: RegisterRequest) -> RegisterOut:
         )
 
     db.commit()
+
+    if not user.email_verified:
+        from app.services.auth_service import issue_email_verification
+        from app.services.email_service import EmailSendError
+
+        try:
+            issue_email_verification(db, user)
+        except EmailSendError:
+            logger.exception("Dogrulama e-postasi gonderilemedi: %s", user.email)
 
     return RegisterOut(
         userId=str(user.id),

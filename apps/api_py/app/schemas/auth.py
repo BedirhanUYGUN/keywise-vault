@@ -73,6 +73,14 @@ class PasswordResetConfirmSchema(BaseModel):
         return self
 
 
+class EmailVerificationConfirmSchema(BaseModel):
+    token: str
+
+
+class EmailVerificationResendSchema(BaseModel):
+    email: EmailStr
+
+
 class PreferencesUpdateRequest(BaseModel):
     maskValues: Optional[bool] = None
     clipboardSeconds: Optional[int] = None

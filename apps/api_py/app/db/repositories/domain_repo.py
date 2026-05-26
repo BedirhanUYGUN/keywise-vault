@@ -1,15 +1,19 @@
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+import json
 import secrets
-from typing import Dict, List, Optional, Union, cast
+from typing import Any, Dict, List, Optional, Union, cast
 from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.crypto import decrypt_secret_value, encrypt_secret_value
+from app.core.config import get_settings
+from app.db.repositories.audit_repo import (
+    get_secret_last_copied_at,
+    get_secret_last_copied_map,
+)
 from app.db.models import (
-    AuditEvent,
     Environment,
     EnvironmentAccess,
     EnvironmentEnum,
@@ -36,6 +40,10 @@ INVITE_LENGTH = 12
 GENERIC_SECRET_MASK = "********"
 
 
+class LegacySecretMigrationRequired(Exception):
+    """Raised when a legacy backend-encrypted secret reaches a plaintext path."""
+
+
 def _generate_invite_code(length: int = INVITE_LENGTH) -> str:
     return "".join(secrets.choice(INVITE_CHARSET) for _ in range(length))
 
@@ -58,7 +66,37 @@ def mask_value(value: str) -> str:
     return GENERIC_SECRET_MASK
 
 
+def _is_client_encrypted(secret: Secret) -> bool:
+    return secret.encryption_mode == "client"
+
+
+def _serialize_encrypted_payload(payload: Dict[str, Any]) -> str:
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _deserialize_encrypted_payload(value: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not value:
+        return None
+    return cast(Dict[str, Any], json.loads(value))
+
+
+def _serialize_json_object(payload: Dict[str, Any]) -> str:
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _deserialize_json_object(payload: str) -> Dict[str, Any]:
+    return cast(Dict[str, Any], json.loads(payload))
+
+
 def resolve_project_id(db: Session, project_slug: str) -> Optional[UUID]:
+    try:
+        project_uuid = _to_uuid(project_slug)
+    except ValueError:
+        project_uuid = None
+    if project_uuid is not None:
+        existing = db.scalar(select(Project.id).where(Project.id == project_uuid))
+        if existing is not None:
+            return existing
     return db.scalar(select(Project.id).where(Project.slug == project_slug))
 
 
@@ -297,18 +335,10 @@ def _to_secret_out(db: Session, secret: Secret, env_name: EnvironmentEnum) -> Di
             select(User.display_name).where(User.id == secret.updated_by)
         )
 
-    # Son kopyalanma tarihi (audit tablosundan)
-    last_copied_at = db.scalar(
-        select(AuditEvent.created_at)
-        .where(
-            AuditEvent.action == "secret_copied",
-            AuditEvent.target_id == secret.id,
-        )
-        .order_by(AuditEvent.created_at.desc())
-        .limit(1)
-    )
+    # Son kopyalanma tarihi audit repository tarafindan hesaplanir.
+    last_copied_at = get_secret_last_copied_at(db, secret.id)
 
-    return {
+    output = {
         "id": str(secret.id),
         "projectId": project_slug,
         "name": secret.name,
@@ -318,12 +348,18 @@ def _to_secret_out(db: Session, secret: Secret, env_name: EnvironmentEnum) -> Di
         "keyName": secret.key_name,
         "version": secret.key_version,
         "valueMasked": GENERIC_SECRET_MASK,
+        "encryptionMode": secret.encryption_mode,
         "updatedAt": secret.updated_at,
         "tags": tags,
         "notes": note,
         "updatedByName": updated_by_name,
         "lastCopiedAt": last_copied_at,
     }
+    if _is_client_encrypted(secret):
+        output["encryptedValue"] = _deserialize_encrypted_payload(
+            secret.encrypted_payload
+        )
+    return output
 
 
 def list_secrets(
@@ -460,18 +496,7 @@ def list_secrets(
         updater_map = {uid: name for uid, name in updater_rows}
 
     # Batch fetch last_copied_at (1 query)
-    copied_subq = db.execute(
-        select(
-            AuditEvent.target_id,
-            func.max(AuditEvent.created_at).label("last_copied"),
-        )
-        .where(
-            AuditEvent.action == "secret_copied",
-            AuditEvent.target_id.in_(secret_ids),
-        )
-        .group_by(AuditEvent.target_id)
-    ).all()
-    copied_map = {tid: ts for tid, ts in copied_subq}
+    copied_map = get_secret_last_copied_map(db, secret_ids)
 
     # Build output (0 extra queries)
     output: List[Dict] = []
@@ -487,6 +512,10 @@ def list_secrets(
                 "keyName": secret.key_name,
                 "version": secret.key_version,
                 "valueMasked": GENERIC_SECRET_MASK,
+                "encryptionMode": secret.encryption_mode,
+                "encryptedValue": _deserialize_encrypted_payload(secret.encrypted_payload)
+                if _is_client_encrypted(secret)
+                else None,
                 "updatedAt": secret.updated_at,
                 "tags": tags_map.get(secret.id, []),
                 "notes": notes_map.get(secret.id, ""),
@@ -530,12 +559,17 @@ def get_secret_value(db: Session, user_id: str, secret_id: str) -> Optional[Dict
     if not secret:
         return None
     project_slug = resolve_project_slug(db, secret.project_id)
-    return {
-        "secretId": str(secret.id),
-        "projectId": project_slug,
-        "keyName": secret.key_name,
-        "value": decrypt_secret_value(secret.value_encrypted),
-    }
+    if _is_client_encrypted(secret):
+        return {
+            "secretId": str(secret.id),
+            "projectId": project_slug,
+            "keyName": secret.key_name,
+            "encryptionMode": "client",
+            "encryptedValue": _deserialize_encrypted_payload(secret.encrypted_payload),
+        }
+    raise LegacySecretMigrationRequired(
+        "Legacy secret migration required before reveal"
+    )
 
 
 def list_secret_versions(db: Session, user_id: str, secret_id: str) -> Optional[List[Dict]]:
@@ -614,15 +648,19 @@ def restore_secret_version(
             secret_id=secret.id,
             version=secret.key_version,
             value_encrypted=secret.value_encrypted,
+            encryption_mode=secret.encryption_mode,
+            encrypted_payload=secret.encrypted_payload,
             created_by=_to_uuid(user_id),
         )
     )
     secret.key_version += 1
     secret.value_encrypted = version_row.value_encrypted
+    secret.encryption_mode = version_row.encryption_mode
+    secret.encrypted_payload = version_row.encrypted_payload
     secret.updated_by = _to_uuid(user_id)
     secret.updated_at = datetime.now(timezone.utc)
     db.add(secret)
-    db.commit()
+    db.flush()
 
     env_name = db.scalar(
         select(Environment.name).where(Environment.id == secret.environment_id)
@@ -655,7 +693,9 @@ def create_secret(db: Session, user_id: str, project_slug: str, payload: Dict) -
         provider=payload["provider"],
         type=payload["type"],
         key_name=payload["keyName"],
-        value_encrypted=encrypt_secret_value(payload["value"]),
+        value_encrypted=b"",
+        encryption_mode="client",
+        encrypted_payload=_serialize_encrypted_payload(payload["encryptedValue"]),
         key_version=1,
         created_by=_to_uuid(user_id),
         updated_by=_to_uuid(user_id),
@@ -673,7 +713,7 @@ def create_secret(db: Session, user_id: str, project_slug: str, payload: Dict) -
             updated_by=_to_uuid(user_id),
         )
     )
-    db.commit()
+    db.flush()
 
     env_name = db.scalar(
         select(Environment.name).where(Environment.id == secret.environment_id)
@@ -707,17 +747,21 @@ def update_secret(
     if payload.get("keyName") is not None:
         secret.key_name = payload["keyName"]
 
-    if payload.get("value") is not None:
+    if payload.get("encryptedValue") is not None:
         db.add(
             SecretVersion(
                 secret_id=secret.id,
                 version=secret.key_version,
                 value_encrypted=secret.value_encrypted,
+                encryption_mode=secret.encryption_mode,
+                encrypted_payload=secret.encrypted_payload,
                 created_by=_to_uuid(user_id),
             )
         )
         secret.key_version += 1
-        secret.value_encrypted = encrypt_secret_value(payload["value"])
+        secret.value_encrypted = b""
+        secret.encryption_mode = "client"
+        secret.encrypted_payload = _serialize_encrypted_payload(payload["encryptedValue"])
 
     secret.updated_by = _to_uuid(user_id)
     secret.updated_at = datetime.now(timezone.utc)
@@ -742,7 +786,7 @@ def update_secret(
             )
 
     db.add(secret)
-    db.commit()
+    db.flush()
 
     env_name = db.scalar(
         select(Environment.name).where(Environment.id == secret.environment_id)
@@ -762,7 +806,7 @@ def delete_secret(db: Session, user_id: str, secret_id: str) -> Optional[Dict]:
     secret_name = secret.name
     secret_identifier = str(secret.id)
     db.delete(secret)
-    db.commit()
+    db.flush()
     return {"projectId": project_slug, "name": secret_name, "id": secret_identifier}
 
 
@@ -807,30 +851,10 @@ def export_secrets(
     if not env_id:
         return []
 
-    rows = db.execute(
-        select(Secret).where(
-            Secret.project_id == project_id, Secret.environment_id == env_id
-        )
-    ).scalars()
-
-    result: List[Dict] = []
-    for row in rows:
-        if tag:
-            secret_tags = [
-                t.tag
-                for t in db.execute(
-                    select(SecretTag).where(SecretTag.secret_id == row.id)
-                ).scalars()
-            ]
-            if tag not in secret_tags:
-                continue
-        result.append(
-            {
-                "key_name": row.key_name,
-                "value_plain": decrypt_secret_value(row.value_encrypted),
-            }
-        )
-    return result
+    _ = tag
+    raise LegacySecretMigrationRequired(
+        "Plaintext export must be produced by the client after zero-knowledge migration"
+    )
 
 
 def export_secrets_all_envs(
@@ -893,6 +917,8 @@ def create_service_token_for_admin(
         name=name.strip(),
         token_hash=_hash_service_token(raw_token),
         created_by=_to_uuid(user_id),
+        expires_at=datetime.now(timezone.utc)
+        + timedelta(days=get_settings().SERVICE_TOKEN_EXPIRE_DAYS),
     )
     db.add(token)
     db.commit()
@@ -919,6 +945,36 @@ def revoke_service_token_for_admin(
         return False
 
     token.revoked_at = datetime.now(timezone.utc)
+    db.add(token)
+    db.commit()
+    return True
+
+
+def validate_service_token_for_project(
+    db: Session, *, service_token: str, project_slug: str
+) -> bool:
+    project_id = resolve_project_id(db, project_slug)
+    if not project_id:
+        return False
+
+    token = db.scalar(
+        select(ServiceToken).where(
+            ServiceToken.project_id == project_id,
+            ServiceToken.token_hash == _hash_service_token(service_token),
+            ServiceToken.revoked_at.is_(None),
+        )
+    )
+    if not token:
+        return False
+
+    if token.expires_at is not None:
+        expires = token.expires_at
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=timezone.utc)
+        if expires <= datetime.now(timezone.utc):
+            return False
+
+    token.last_used_at = datetime.now(timezone.utc)
     db.add(token)
     db.commit()
     return True
@@ -951,98 +1007,10 @@ def export_secrets_with_service_token(
     if not env_id:
         return None
 
-    rows = db.execute(
-        select(Secret).where(
-            Secret.project_id == project_id,
-            Secret.environment_id == env_id,
-        )
-    ).scalars()
-
-    result: List[Dict] = []
-    for row in rows:
-        if tag:
-            secret_tags = [
-                item.tag
-                for item in db.execute(
-                    select(SecretTag).where(SecretTag.secret_id == row.id)
-                ).scalars()
-            ]
-            if tag not in secret_tags:
-                continue
-        result.append(
-            {
-                "key_name": row.key_name,
-                "value_plain": decrypt_secret_value(row.value_encrypted),
-            }
-        )
-
-    token_row.last_used_at = datetime.now(timezone.utc)
-    db.add(token_row)
-    db.commit()
-    return result
-
-
-def add_audit_event(
-    db: Session,
-    *,
-    actor_user_id: Optional[str],
-    project_slug: Optional[str],
-    action: str,
-    target_type: str,
-    target_id: Optional[str] = None,
-    metadata: Optional[Dict] = None,
-) -> None:
-    project_id = resolve_project_id(db, project_slug) if project_slug else None
-    event = AuditEvent(
-        actor_user_id=_to_uuid(actor_user_id) if actor_user_id else None,
-        project_id=project_id,
-        action=action,
-        target_type=target_type,
-        target_id=_to_uuid(target_id) if target_id else None,
-        meta=metadata or {},
+    _ = tag
+    raise LegacySecretMigrationRequired(
+        "Plaintext service export must be replaced with a client-side encrypted flow"
     )
-    db.add(event)
-    db.flush()
-
-
-def list_audit_events(
-    db: Session,
-    *,
-    action: Optional[str] = None,
-    project_slug: Optional[str] = None,
-    user_email: Optional[str] = None,
-    from_dt: Optional[datetime] = None,
-    to_dt: Optional[datetime] = None,
-) -> List[Dict]:
-    query = (
-        select(AuditEvent, User.email, Project.slug)
-        .join(User, User.id == AuditEvent.actor_user_id, isouter=True)
-        .join(Project, Project.id == AuditEvent.project_id, isouter=True)
-    )
-
-    if action:
-        query = query.where(AuditEvent.action == action)
-    if project_slug:
-        query = query.where(Project.slug == project_slug)
-    if user_email:
-        query = query.where(User.email == user_email)
-    if from_dt:
-        query = query.where(AuditEvent.created_at >= from_dt)
-    if to_dt:
-        query = query.where(AuditEvent.created_at <= to_dt)
-
-    rows = db.execute(query.order_by(AuditEvent.created_at.desc()).limit(200)).all()
-    return [
-        {
-            "id": str(event.id),
-            "action": event.action,
-            "actor": email or "unknown",
-            "projectId": slug or "unknown",
-            "secretName": (event.meta or {}).get("secretName", ""),
-            "occurredAt": event.created_at,
-        }
-        for event, email, slug in rows
-    ]
 
 
 # ---------------------------------------------------------------------------
@@ -1154,6 +1122,10 @@ def can_manage_project(db: Session, user_id: str, project_id: str) -> bool:
         project_uuid = _to_uuid(project_id)
     except ValueError:
         return False
+
+    user_role = db.scalar(select(User.role).where(User.id == _to_uuid(user_id)))
+    if user_role == RoleEnum.admin:
+        return True
 
     role = db.scalar(
         select(ProjectMember.role).where(
@@ -1328,7 +1300,7 @@ def add_member_to_project(
                     environment_id=env_id,
                     user_id=user_uuid,
                     can_read=True,
-                    can_export=True,
+                    can_export=False,
                 )
             )
 

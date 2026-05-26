@@ -163,7 +163,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
         requestId=request_id,
         errorType=type(exc).__name__,
     )
-    logger.exception("Unhandled exception requestId=%s", request_id)
+    logger.error("Unhandled exception requestId=%s type=%s", request_id, type(exc).__name__)
     response = JSONResponse(
         status_code=500,
         content={
@@ -180,3 +180,21 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 def health(db: Session = Depends(get_db_session)):
     db.execute(text("SELECT 1"))
     return {"ok": True}
+
+
+@app.get("/health/live")
+def health_live():
+    return {"ok": True}
+
+
+@app.get("/health/ready")
+def health_ready(db: Session = Depends(get_db_session)):
+    db.execute(text("SELECT 1"))
+    return {
+        "ok": True,
+        "checks": {
+            "database": "ok",
+            "config": "ok",
+            "email": "ok" if (settings.RESEND_API_KEY or settings.SMTP_HOST) else "not_configured",
+        },
+    }

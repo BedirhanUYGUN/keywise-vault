@@ -1,12 +1,15 @@
 from datetime import datetime, timedelta, timezone
+import logging
 from typing import Optional
 
 from fastapi import HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.security import (
     create_access_token,
+    create_email_verification_token,
     create_password_reset_token,
     create_refresh_token,
     decode_token,
@@ -16,17 +19,32 @@ from app.core.security import (
 )
 from app.db.repositories.users_repo import (
     create_refresh_token as create_refresh_token_record,
+    delete_expired_or_revoked_refresh_tokens,
+    get_refresh_token_by_hash,
     get_user_by_email,
     get_user_by_id,
-    get_valid_refresh_token,
     revoke_all_refresh_tokens_for_user,
+    revoke_refresh_token_family,
     revoke_refresh_token,
 )
+from app.db.models import EmailVerificationToken, PasswordResetToken
 from app.services.supabase_auth import (
     create_supabase_user,
     login_with_supabase_password,
     resolve_user_from_supabase_token,
 )
+
+logger = logging.getLogger(__name__)
+
+
+_DUMMY_PASSWORD_HASH: Optional[str] = None
+
+
+def _verify_dummy_password(password: str) -> None:
+    global _DUMMY_PASSWORD_HASH
+    if _DUMMY_PASSWORD_HASH is None:
+        _DUMMY_PASSWORD_HASH = get_password_hash("constant-time-dummy-password")
+    verify_password(password, _DUMMY_PASSWORD_HASH)
 
 
 def _build_session_label(user_agent: Optional[str]) -> str:
@@ -115,15 +133,28 @@ def login_with_password(
 
         user = resolve_user_from_supabase_token(db, supabase_session["accessToken"])
 
+        if not user.email_verified:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "email_not_verified",
+                    "message": "E-posta adresinizi dogrulayin.",
+                    "email": user.email,
+                },
+            )
+
         access_token = create_access_token(str(user.id), user.role.value, user.email)
         refresh_token = create_refresh_token(str(user.id), user.role.value, user.email)
 
         expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+        refresh_payload = decode_token(refresh_token) or {}
+        delete_expired_or_revoked_refresh_tokens(db)
         create_refresh_token_record(
             db,
             str(user.id),
             hash_token(refresh_token),
             expires_at + timedelta(days=7),
+            family_id=refresh_payload.get("jti"),
             session_label=_build_session_label(user_agent),
             user_agent=user_agent,
             ip_address=ip_address,
@@ -139,20 +170,38 @@ def login_with_password(
         }
 
     user = get_user_by_email(db, normalized_email)
-    if not user or not user.is_active or not verify_password(password, user.password_hash):
+    if not user:
+        _verify_dummy_password(password)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials"
+        )
+    if not user.is_active or not verify_password(password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials"
+        )
+
+    if not user.email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "email_not_verified",
+                "message": "E-posta adresinizi dogrulayin.",
+                "email": user.email,
+            },
         )
 
     access_token = create_access_token(str(user.id), user.role.value, user.email)
     refresh_token = create_refresh_token(str(user.id), user.role.value, user.email)
 
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    refresh_payload = decode_token(refresh_token) or {}
+    delete_expired_or_revoked_refresh_tokens(db)
     create_refresh_token_record(
         db,
         str(user.id),
         hash_token(refresh_token),
         expires_at + timedelta(days=7),
+        family_id=refresh_payload.get("jti"),
         session_label=_build_session_label(user_agent),
         user_agent=user_agent,
         ip_address=ip_address,
@@ -182,8 +231,24 @@ def refresh_access_token(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token"
         )
 
-    token_row = get_valid_refresh_token(db, hash_token(refresh_token))
+    token_row = get_refresh_token_by_hash(db, hash_token(refresh_token))
     if not token_row:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token expired or revoked",
+        )
+    if token_row.revoked_at is not None:
+        if token_row.family_id:
+            revoke_refresh_token_family(db, str(token_row.user_id), token_row.family_id)
+            db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token expired or revoked",
+        )
+    expires = token_row.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires <= datetime.now(timezone.utc):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token expired or revoked",
@@ -195,10 +260,21 @@ def refresh_access_token(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found"
         )
 
-    revoke_refresh_token(db, token_row)
+    if not revoke_refresh_token(db, token_row):
+        # Lost the race to another concurrent refresh: a sibling request
+        # already rotated this token. Treat as reuse to be safe — revoke the
+        # entire family and reject.
+        if token_row.family_id:
+            revoke_refresh_token_family(db, str(token_row.user_id), token_row.family_id)
+            db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token expired or revoked",
+        )
 
     access_token = create_access_token(str(user.id), user.role.value, user.email)
     new_refresh_token = create_refresh_token(str(user.id), user.role.value, user.email)
+    family_id = token_row.family_id or str(token_row.id)
 
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     create_refresh_token_record(
@@ -206,6 +282,7 @@ def refresh_access_token(
         str(user.id),
         hash_token(new_refresh_token),
         expires_at + timedelta(days=7),
+        family_id=family_id,
         session_label=_build_session_label(user_agent or token_row.user_agent),
         user_agent=user_agent or token_row.user_agent,
         ip_address=ip_address or token_row.ip_address,
@@ -222,8 +299,13 @@ def refresh_access_token(
 
 
 def logout_refresh_token(db: Session, *, refresh_token: str):
-    token_row = get_valid_refresh_token(db, hash_token(refresh_token))
-    if not token_row:
+    token_row = get_refresh_token_by_hash(db, hash_token(refresh_token))
+    if not token_row or token_row.revoked_at is not None:
+        return
+    expires = token_row.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires <= datetime.now(timezone.utc):
         return
     revoke_refresh_token(db, token_row)
     db.commit()
@@ -238,12 +320,23 @@ def request_password_reset(db: Session, *, email: str) -> None:
     if not user or not user.is_active:
         return
 
-    token = create_password_reset_token(str(user.id), user.email, user.password_hash)
+    settings = get_settings()
+    token = create_password_reset_token(str(user.id), user.email)
+    db.add(
+        PasswordResetToken(
+            token_hash=hash_token(token),
+            user_id=user.id,
+            expires_at=datetime.now(timezone.utc)
+            + timedelta(minutes=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES),
+        )
+    )
+    db.commit()
     send_password_reset_email(user.email, token)
 
 
 def reset_password_with_token(db: Session, *, token: str, new_password: str) -> None:
     from app.db.models.audit import AuditEvent
+    from app.services.email_service import EmailSendError, send_password_changed_email
 
     payload = decode_token(token)
     if not payload or payload.get("type") != "password_reset":
@@ -266,20 +359,30 @@ def reset_password_with_token(db: Session, *, token: str, new_password: str) -> 
             detail="Gecersiz veya suresi dolmus sifirlama baglantisi.",
         )
 
-    expected_phash = payload.get("phash")
-    if expected_phash:
-        from hashlib import sha256 as _sha256
-        actual_phash = _sha256(user.password_hash.encode()).hexdigest()[:16]
-        if expected_phash != actual_phash:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Gecersiz veya suresi dolmus sifirlama baglantisi.",
-            )
+    now = datetime.now(timezone.utc)
+    reset_token = db.scalar(
+        select(PasswordResetToken).where(
+            PasswordResetToken.token_hash == hash_token(token),
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+            PasswordResetToken.expires_at > now,
+        )
+    )
+    if reset_token is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Gecersiz veya suresi dolmus sifirlama baglantisi.",
+        )
 
     user.password_hash = get_password_hash(new_password)
     db.add(user)
 
     revoke_all_refresh_tokens_for_user(db, str(user.id))
+
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.used_at.is_(None),
+    ).update({"used_at": now}, synchronize_session=False)
 
     db.add(
         AuditEvent(
@@ -292,3 +395,110 @@ def reset_password_with_token(db: Session, *, token: str, new_password: str) -> 
     )
 
     db.commit()
+
+    try:
+        send_password_changed_email(user.email)
+    except EmailSendError:
+        logger.exception("Sifre degisikligi bildirimi gonderilemedi: %s", user.email)
+
+
+def issue_email_verification(db: Session, user) -> None:
+    """Create a new verification token and send the mail. Raises EmailSendError on send failure."""
+    from app.services.email_service import send_email_verification
+
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+
+    # Invalidate any still-pending verification token for this user before
+    # issuing a new one. Without this a saldırgan/buggy UI can spam the
+    # endpoint and leave a fan of valid tokens in the inbox; only the most
+    # recently issued one should be usable.
+    db.query(EmailVerificationToken).filter(
+        EmailVerificationToken.user_id == user.id,
+        EmailVerificationToken.used_at.is_(None),
+    ).update({"used_at": now}, synchronize_session=False)
+
+    token = create_email_verification_token(str(user.id), user.email)
+    db.add(
+        EmailVerificationToken(
+            token_hash=hash_token(token),
+            user_id=user.id,
+            expires_at=now
+            + timedelta(minutes=settings.EMAIL_VERIFICATION_TOKEN_EXPIRE_MINUTES),
+        )
+    )
+    db.commit()
+    send_email_verification(user.email, token)
+
+
+def verify_email_with_token(db: Session, *, token: str) -> None:
+    from app.db.models.audit import AuditEvent
+
+    payload = decode_token(token)
+    if not payload or payload.get("type") != "email_verification":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Gecersiz veya suresi dolmus dogrulama baglantisi.",
+        )
+
+    user_id = payload.get("sub")
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Gecersiz dogrulama token'i.",
+        )
+
+    user = get_user_by_id(db, user_id)
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Gecersiz veya suresi dolmus dogrulama baglantisi.",
+        )
+
+    now = datetime.now(timezone.utc)
+    token_row = db.scalar(
+        select(EmailVerificationToken).where(
+            EmailVerificationToken.token_hash == hash_token(token),
+            EmailVerificationToken.user_id == user.id,
+            EmailVerificationToken.used_at.is_(None),
+            EmailVerificationToken.expires_at > now,
+        )
+    )
+    if token_row is None:
+        if user.email_verified:
+            return
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Gecersiz veya suresi dolmus dogrulama baglantisi.",
+        )
+
+    if not user.email_verified:
+        user.email_verified = True
+        user.email_verified_at = now
+        db.add(user)
+
+    db.query(EmailVerificationToken).filter(
+        EmailVerificationToken.user_id == user.id,
+        EmailVerificationToken.used_at.is_(None),
+    ).update({"used_at": now}, synchronize_session=False)
+
+    db.add(
+        AuditEvent(
+            actor_user_id=user.id,
+            action="email_verified",
+            target_type="user",
+            target_id=user.id,
+            meta={"method": "token"},
+        )
+    )
+
+    db.commit()
+
+
+def request_resend_verification(db: Session, *, email: str) -> None:
+    """Resend verification mail to an unverified user. Silent for unknown / verified emails."""
+    normalized_email = email.strip().lower()
+    user = get_user_by_email(db, normalized_email)
+    if not user or not user.is_active or user.email_verified:
+        return
+    issue_email_verification(db, user)

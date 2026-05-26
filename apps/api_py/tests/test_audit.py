@@ -8,7 +8,17 @@ from tests.conftest import (
     _make_user,
 )
 
+from app.db.models import AuditEvent
 from app.db.models.enums import RoleEnum
+
+
+def _encrypted_value(label: str):
+    return {
+        "scheme": "zkn-v1",
+        "algorithm": "AES-256-GCM",
+        "nonce": f"nonce-{label}",
+        "ciphertext": f"cipher-{label}",
+    }
 
 
 class TestAuditCopy:
@@ -27,7 +37,7 @@ class TestAuditCopy:
                 "type": "key",
                 "environment": "dev",
                 "keyName": "AWS_KEY",
-                "value": "secret",
+                "encryptedValue": _encrypted_value("copy"),
                 "tags": [],
                 "notes": "",
             },
@@ -43,6 +53,20 @@ class TestAuditCopy:
         )
         assert resp.status_code == 200
         assert resp.json()["ok"] is True
+        event = db.query(AuditEvent).filter(AuditEvent.action == "secret_copied").one()
+        assert event.meta["secretName"] == "AWS_KEY"
+
+    def test_project_id_olmadan_copy_event_reddedilir(self, client, db):
+        _make_user(db, email="member@test.com", role=RoleEnum.member)
+        token = _login(client, "member@test.com")
+
+        resp = client.post(
+            "/audit/copy",
+            json={"secretId": "00000000-0000-0000-0000-000000000001"},
+            headers=_auth_header(token),
+        )
+
+        assert resp.status_code == 400
 
     def test_erisim_olmayan_proje_icin_copy_engellenir(self, client, db):
         _make_user(db, email="admin@test.com", role=RoleEnum.admin)
@@ -77,7 +101,7 @@ class TestAuditList:
                 "type": "key",
                 "environment": "dev",
                 "keyName": "TEST_KEY",
-                "value": "val",
+                "encryptedValue": _encrypted_value("list"),
                 "tags": [],
                 "notes": "",
             },
@@ -112,7 +136,7 @@ class TestAuditList:
                 "type": "key",
                 "environment": "dev",
                 "keyName": "FK",
-                "value": "v",
+                "encryptedValue": _encrypted_value("filter"),
                 "tags": [],
                 "notes": "",
             },
@@ -143,7 +167,7 @@ class TestAuditList:
                 "type": "key",
                 "environment": "dev",
                 "keyName": "DELETE_ME",
-                "value": "val",
+                "encryptedValue": _encrypted_value("delete"),
                 "tags": [],
                 "notes": "",
             },

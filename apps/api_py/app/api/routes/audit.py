@@ -9,11 +9,8 @@ from app.api.deps import (
     parse_optional_datetime,
     require_roles,
 )
-from app.db.repositories.domain_repo import (
-    add_audit_event,
-    has_project_access,
-    list_audit_events,
-)
+from app.db.repositories.audit_repo import add_audit_event, list_audit_events
+from app.db.repositories.domain_repo import get_secret_for_user, has_project_access
 from app.schemas.audit import AuditCopyRequest, AuditEventOut
 
 
@@ -26,12 +23,20 @@ def track_copy(
     user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
-    project_id = payload.projectId or "unknown"
-    if payload.projectId and not has_project_access(
-        db, str(user.id), payload.projectId
-    ):
+    if not payload.projectId:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="projectId is required",
+        )
+    if not has_project_access(db, str(user.id), payload.projectId):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
 
+    secret = get_secret_for_user(db, str(user.id), payload.secretId)
+    if not secret:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Secret not found"
+        )
+    project_id = payload.projectId
     add_audit_event(
         db,
         actor_user_id=str(user.id),
@@ -39,7 +44,7 @@ def track_copy(
         action="secret_copied",
         target_type="secret",
         target_id=payload.secretId,
-        metadata={"secretName": payload.secretId, "projectId": project_id},
+        metadata={"secretName": secret.key_name, "projectId": project_id},
     )
     db.commit()
     return {"ok": True}

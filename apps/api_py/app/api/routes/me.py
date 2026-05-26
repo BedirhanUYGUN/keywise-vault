@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db_session, user_profile_response
 from app.core.config import get_settings
 from app.core.security import get_password_hash, hash_token, verify_password
-from app.db.repositories.domain_repo import add_audit_event
+from app.db.repositories.audit_repo import add_audit_event
+from app.db.repositories.vault_repo import get_user_vault_profile, upsert_user_vault_profile
 from app.db.repositories.users_repo import (
     get_active_session_by_id,
     list_active_sessions_for_user,
@@ -21,6 +22,7 @@ from app.schemas.auth import (
     ProfileUpdateRequest,
     SessionOut,
 )
+from app.schemas.vault import VaultProfileOut, VaultProfileUpsertRequest
 
 
 router = APIRouter(prefix="/me", tags=["me"])
@@ -29,6 +31,43 @@ router = APIRouter(prefix="/me", tags=["me"])
 @router.get("")
 def me(user=Depends(get_current_user), db: Session = Depends(get_db_session)):
     return user_profile_response(user, db)
+
+
+@router.get("/vault-profile", response_model=VaultProfileOut)
+def get_vault_profile(
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    profile = get_user_vault_profile(db, str(user.id))
+    if not profile:
+        return {"configured": False}
+    return profile
+
+
+@router.put("/vault-profile", response_model=VaultProfileOut)
+def put_vault_profile(
+    payload: VaultProfileUpsertRequest,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    profile = upsert_user_vault_profile(
+        db,
+        user_id=str(user.id),
+        public_key=payload.publicKey.model_dump(),
+        encrypted_private_key=payload.encryptedPrivateKey.model_dump(),
+        kdf=payload.kdf.model_dump(),
+    )
+    add_audit_event(
+        db,
+        actor_user_id=str(user.id),
+        project_slug=None,
+        action="vault_profile_updated",
+        target_type="vault_profile",
+        target_id=str(user.id),
+        metadata={"publicKeyCurve": payload.publicKey.crv, "kdf": payload.kdf.name},
+    )
+    db.commit()
+    return profile
 
 
 @router.patch("/preferences")
@@ -109,25 +148,27 @@ def change_password(
             detail="Current password is incorrect",
         )
 
-    user.password_hash = get_password_hash(payload.newPassword)
-    db.add(user)
-    db.commit()
-
-    # Invalidate all existing sessions after password change
-    revoke_all_refresh_tokens_for_user(db, str(user.id))
-    db.commit()
-
-    # Audit log the password change
-    add_audit_event(
-        db,
-        actor_user_id=str(user.id),
-        project_slug=None,
-        action="password_changed",
-        target_type="user",
-        target_id=str(user.id),
-        metadata={"method": "self_service"},
-    )
-    db.commit()
+    # Apply all three mutations atomically. If anything raises before the
+    # final commit, SQLAlchemy will roll back the entire transaction — we
+    # cannot leave a state where the password is changed but old sessions
+    # were not revoked, or where neither side is audited.
+    try:
+        user.password_hash = get_password_hash(payload.newPassword)
+        db.add(user)
+        revoke_all_refresh_tokens_for_user(db, str(user.id))
+        add_audit_event(
+            db,
+            actor_user_id=str(user.id),
+            project_slug=None,
+            action="password_changed",
+            target_type="user",
+            target_id=str(user.id),
+            metadata={"method": "self_service"},
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
     return {"ok": True}
 

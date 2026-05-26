@@ -8,13 +8,17 @@ from app.db.models.project import (
     ProjectMember,
     ProjectTag,
 )
+from app.db.models.email_verification_token import EmailVerificationToken
+from app.db.models.password_reset_token import PasswordResetToken
 from app.db.models.refresh_token import RefreshToken
 from app.db.models.service_token import ServiceToken
 from app.db.models.secret import Secret, SecretNote, SecretTag, SecretVersion
 from app.db.models.user import User
+from app.db.models.vault import ProjectVaultKey, UserVaultProfile
 
 __all__ = [
     "AuditEvent",
+    "EmailVerificationToken",
     "Environment",
     "EnvironmentAccess",
     "EnvironmentEnum",
@@ -22,6 +26,8 @@ __all__ = [
     "ProjectInvite",
     "ProjectMember",
     "ProjectTag",
+    "ProjectVaultKey",
+    "PasswordResetToken",
     "RefreshToken",
     "RoleEnum",
     "ServiceToken",
@@ -30,4 +36,5 @@ __all__ = [
     "SecretTag",
     "SecretVersion",
     "User",
+    "UserVaultProfile",
 ]

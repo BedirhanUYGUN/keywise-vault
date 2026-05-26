@@ -27,6 +27,7 @@ def create_refresh_token(
     token_hash: str,
     expires_at: datetime,
     *,
+    family_id: Optional[str] = None,
     session_label: Optional[str] = None,
     user_agent: Optional[str] = None,
     ip_address: Optional[str] = None,
@@ -35,6 +36,7 @@ def create_refresh_token(
     token = RefreshToken(
         user_id=user_id,
         token_hash=token_hash,
+        family_id=family_id,
         session_label=session_label,
         user_agent=user_agent,
         ip_address=ip_address,
@@ -44,6 +46,10 @@ def create_refresh_token(
     db.add(token)
     db.flush()
     return token
+
+
+def get_refresh_token_by_hash(db: Session, token_hash: str) -> Optional[RefreshToken]:
+    return db.scalar(select(RefreshToken).where(RefreshToken.token_hash == token_hash))
 
 
 def get_valid_refresh_token(db: Session, token_hash: str) -> Optional[RefreshToken]:
@@ -60,9 +66,43 @@ def get_valid_refresh_token(db: Session, token_hash: str) -> Optional[RefreshTok
     return token
 
 
-def revoke_refresh_token(db: Session, token: RefreshToken) -> None:
-    token.revoked_at = datetime.now(timezone.utc)
-    db.add(token)
+def revoke_refresh_token(db: Session, token: RefreshToken) -> bool:
+    """Atomically mark a refresh token as revoked.
+
+    Returns True if this call performed the revocation, False if the row was
+    already revoked (lost the race). The atomic guard `revoked_at IS NULL`
+    closes the TOCTOU window between `get_valid_refresh_token` and the write,
+    so two parallel refresh attempts that read the same row cannot both
+    succeed — only one observes `True` and proceeds with token rotation; the
+    other observes `False` and must reject the request.
+    """
+    now = datetime.now(timezone.utc)
+    result = db.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.id == token.id,
+            RefreshToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+    )
+    if result.rowcount == 1:
+        token.revoked_at = now
+        return True
+    db.refresh(token)
+    return False
+
+
+def revoke_refresh_token_family(db: Session, user_id: str, family_id: str) -> int:
+    result = db.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.user_id == user_id,
+            RefreshToken.family_id == family_id,
+            RefreshToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=datetime.now(timezone.utc))
+    )
+    return result.rowcount
 
 
 def list_active_sessions_for_user(db: Session, user_id: str) -> List[RefreshToken]:
@@ -116,6 +156,16 @@ def revoke_all_refresh_tokens_for_user(db: Session, user_id: str) -> int:
             RefreshToken.revoked_at.is_(None),
         )
         .values(revoked_at=datetime.now(timezone.utc))
+    )
+    return result.rowcount
+
+
+def delete_expired_or_revoked_refresh_tokens(db: Session) -> int:
+    now = datetime.now(timezone.utc)
+    result = db.execute(
+        RefreshToken.__table__.delete().where(
+            (RefreshToken.expires_at < now) | (RefreshToken.revoked_at.is_not(None))
+        )
     )
     return result.rowcount
 

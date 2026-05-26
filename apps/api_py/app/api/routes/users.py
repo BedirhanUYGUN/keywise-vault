@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db_session, require_roles
+from app.db.repositories.audit_repo import add_audit_event
 from app.db.repositories.users_repo import create_user, list_users, update_user
 from app.schemas.users import UserCreateRequest, UserOut, UserUpdateRequest
 
@@ -26,13 +27,24 @@ def create_new_user(
     db: Session = Depends(get_db_session),
 ):
     try:
-        return create_user(
+        created = create_user(
             db,
             email=payload.email,
             display_name=payload.displayName,
             role=payload.role.value,
             password=payload.password,
         )
+        add_audit_event(
+            db,
+            actor_user_id=str(user.id),
+            project_slug=None,
+            action="user_created",
+            target_type="user",
+            target_id=created["id"],
+            metadata={"email": created["email"], "role": created["role"].value},
+        )
+        db.commit()
+        return created
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
@@ -61,4 +73,18 @@ def patch_user(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
         )
+    action = "user_disabled" if data.get("isActive") is False else "user_updated"
+    add_audit_event(
+        db,
+        actor_user_id=str(user.id),
+        project_slug=None,
+        action=action,
+        target_type="user",
+        target_id=user_id,
+        metadata={
+            "changedFields": list(data.keys()),
+            "isActive": updated["isActive"],
+        },
+    )
+    db.commit()
     return updated

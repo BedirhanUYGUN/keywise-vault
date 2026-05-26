@@ -1,7 +1,5 @@
 """Import / Export testleri."""
 
-import json
-
 from tests.conftest import (
     _assign_member,
     _auth_header,
@@ -14,7 +12,7 @@ from app.db.models.enums import RoleEnum
 
 
 class TestImportPreview:
-    def test_preview_basarili(self, client, db):
+    def test_preview_plaintext_backend_tarafinda_devre_disi(self, client, db):
         _make_user(db, email="admin@test.com", role=RoleEnum.admin)
         token = _login(client, "admin@test.com")
 
@@ -23,12 +21,8 @@ class TestImportPreview:
             json={"content": "[Apollo API]\nSTRIPE_KEY=sk_xxx\nDB_HOST=localhost"},
             headers=_auth_header(token),
         )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["heading"] == "Apollo API"
-        assert data["totalPairs"] == 2
-        assert data["skipped"] == 0
-        assert len(data["preview"]) == 2
+        assert resp.status_code == 410
+        assert "client tarafinda" in resp.json()["detail"]
 
     def test_preview_bos_icerik(self, client, db):
         _make_user(db, email="admin@test.com", role=RoleEnum.admin)
@@ -39,8 +33,7 @@ class TestImportPreview:
             json={"content": ""},
             headers=_auth_header(token),
         )
-        assert resp.status_code == 200
-        assert resp.json()["totalPairs"] == 0
+        assert resp.status_code == 410
 
     def test_preview_viewer_erisemez(self, client, db):
         _make_user(db, email="viewer@test.com", role=RoleEnum.viewer)
@@ -55,7 +48,7 @@ class TestImportPreview:
 
 
 class TestImportCommit:
-    def test_commit_basarili(self, client, db):
+    def test_commit_plaintext_backend_tarafinda_devre_disi(self, client, db):
         admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
@@ -74,10 +67,8 @@ class TestImportCommit:
             },
             headers=_auth_header(token),
         )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["inserted"] == 2
-        assert data["total"] == 2
+        assert resp.status_code == 410
+        assert "client tarafinda" in resp.json()["detail"]
 
     def test_commit_conflict_skip(self, client, db):
         admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
@@ -85,22 +76,6 @@ class TestImportCommit:
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
 
-        # Ilk commit
-        client.post(
-            "/imports/commit",
-            json={
-                "projectId": "proj",
-                "environment": "dev",
-                "content": "EXISTING_KEY=old_value",
-                "provider": "Imported",
-                "type": "key",
-                "conflictStrategy": "skip",
-                "tags": [],
-            },
-            headers=_auth_header(token),
-        )
-
-        # Ikinci commit ayni key ile skip stratejisi
         resp = client.post(
             "/imports/commit",
             json={
@@ -114,10 +89,7 @@ class TestImportCommit:
             },
             headers=_auth_header(token),
         )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["skipped"] == 1
-        assert data["inserted"] == 0
+        assert resp.status_code == 410
 
     def test_commit_conflict_overwrite(self, client, db):
         admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
@@ -125,22 +97,6 @@ class TestImportCommit:
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
 
-        # Ilk commit
-        client.post(
-            "/imports/commit",
-            json={
-                "projectId": "proj",
-                "environment": "dev",
-                "content": "KEY=old",
-                "provider": "Imported",
-                "type": "key",
-                "conflictStrategy": "skip",
-                "tags": [],
-            },
-            headers=_auth_header(token),
-        )
-
-        # Overwrite stratejisi ile ikinci commit
         resp = client.post(
             "/imports/commit",
             json={
@@ -154,8 +110,7 @@ class TestImportCommit:
             },
             headers=_auth_header(token),
         )
-        assert resp.status_code == 200
-        assert resp.json()["updated"] == 1
+        assert resp.status_code == 410
 
     def test_commit_new_version_stratejisi_gecersiz(self, client, db):
         admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
@@ -186,33 +141,55 @@ class TestExport:
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
 
-        # Secret'lari import ile yukle
         client.post(
-            "/imports/commit",
+            "/projects/proj/secrets",
             json={
-                "projectId": "proj",
-                "environment": "dev",
-                "content": "KEY_A=val_a\nKEY_B=val_b",
+                "name": "Key A",
                 "provider": "Imported",
                 "type": "key",
-                "conflictStrategy": "skip",
+                "environment": "dev",
+                "keyName": "KEY_A",
+                "encryptedValue": {
+                    "scheme": "zkn-v1",
+                    "algorithm": "AES-256-GCM",
+                    "nonce": "nonce-a",
+                    "ciphertext": "cipher-a",
+                },
                 "tags": ["api"],
+                "notes": "",
+            },
+            headers=_auth_header(token),
+        )
+        client.post(
+            "/projects/proj/secrets",
+            json={
+                "name": "Key B",
+                "provider": "Imported",
+                "type": "key",
+                "environment": "dev",
+                "keyName": "KEY_B",
+                "encryptedValue": {
+                    "scheme": "zkn-v1",
+                    "algorithm": "AES-256-GCM",
+                    "nonce": "nonce-b",
+                    "ciphertext": "cipher-b",
+                },
+                "tags": ["api"],
+                "notes": "",
             },
             headers=_auth_header(token),
         )
         return token
 
-    def test_export_env_formati(self, client, db):
+    def test_export_env_formati_backend_tarafinda_devre_disi(self, client, db):
         token = self._seed_secrets(client, db)
 
         resp = client.get(
             "/exports/proj?env=dev&format=env&reason=automation-export",
             headers=_auth_header(token),
         )
-        assert resp.status_code == 200
-        text = resp.text
-        assert "KEY_A=val_a" in text
-        assert "KEY_B=val_b" in text
+        assert resp.status_code == 410
+        assert "client tarafinda" in resp.json()["detail"]
 
     def test_export_json_formati(self, client, db):
         token = self._seed_secrets(client, db)
@@ -221,10 +198,7 @@ class TestExport:
             "/exports/proj?env=dev&format=json&reason=automation-export",
             headers=_auth_header(token),
         )
-        assert resp.status_code == 200
-        data = json.loads(resp.text)
-        assert data["KEY_A"] == "val_a"
-        assert data["KEY_B"] == "val_b"
+        assert resp.status_code == 410
 
     def test_export_all_envs(self, client, db):
         token = self._seed_secrets(client, db)
@@ -233,9 +207,7 @@ class TestExport:
             "/exports/proj/all?format=json&reason=automation-export",
             headers=_auth_header(token),
         )
-        assert resp.status_code == 200
-        data = json.loads(resp.text)
-        assert "dev" in data
+        assert resp.status_code == 410
 
     def test_export_viewer_erisemez(self, client, db):
         admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
@@ -259,10 +231,7 @@ class TestExport:
             "/exports/proj?env=dev&format=json&tag=api&reason=automation-export",
             headers=_auth_header(token),
         )
-        assert resp.status_code == 200
-        data = json.loads(resp.text)
-        # Tum secret'lar "api" tag'ine sahip
-        assert len(data) == 2
+        assert resp.status_code == 410
 
     def test_export_olmayan_tag(self, client, db):
         token = self._seed_secrets(client, db)
@@ -271,6 +240,4 @@ class TestExport:
             "/exports/proj?env=dev&format=json&tag=nonexistent&reason=automation-export",
             headers=_auth_header(token),
         )
-        assert resp.status_code == 200
-        data = json.loads(resp.text)
-        assert len(data) == 0
+        assert resp.status_code == 410

@@ -7,6 +7,7 @@ JSONB -> JSON uyumu icin SQLite event listener kullanir.
 
 import base64
 import os
+from datetime import datetime, timezone
 from typing import Generator
 
 import pytest
@@ -215,6 +216,7 @@ def _make_user(
     role: RoleEnum = RoleEnum.admin,
     password: str = "testpass123",
     is_active: bool = True,
+    email_verified: bool = True,
 ) -> User:
     user = User(
         email=email,
@@ -222,6 +224,8 @@ def _make_user(
         role=role,
         password_hash=get_password_hash(password),
         is_active=is_active,
+        email_verified=email_verified,
+        email_verified_at=datetime.now(timezone.utc) if email_verified else None,
         preferences={},
     )
     db.add(user)

@@ -2,6 +2,7 @@
 
 from tests.conftest import _auth_header, _login, _make_user
 
+from app.db.models import AuditEvent
 from app.db.models.enums import RoleEnum
 
 
@@ -56,6 +57,12 @@ class TestUserCreate:
         assert data["role"] == "member"
         assert data["isActive"] is True
 
+        event = db.query(AuditEvent).filter_by(action="user_created").one()
+        assert event.target_type == "user"
+        assert str(event.target_id) == data["id"]
+        assert event.meta["email"] == "new@test.com"
+        assert event.meta["role"] == "member"
+
     def test_ayni_email_ile_kullanici_olusturulamaz(self, client, db):
         _make_user(db, email="admin@test.com", role=RoleEnum.admin)
         _make_user(db, email="existing@test.com", role=RoleEnum.member)
@@ -92,6 +99,11 @@ class TestUserUpdate:
         assert data["displayName"] == "Yeni Ad"
         assert data["role"] == "viewer"
 
+        event = db.query(AuditEvent).filter_by(action="user_updated").one()
+        assert event.target_type == "user"
+        assert event.target_id == target.id
+        assert event.meta["changedFields"] == ["displayName", "role"]
+
     def test_olmayan_kullanici_guncellenemez(self, client, db):
         _make_user(db, email="admin@test.com", role=RoleEnum.admin)
         token = _login(client, "admin@test.com")
@@ -115,3 +127,7 @@ class TestUserUpdate:
         )
         assert resp.status_code == 200
         assert resp.json()["isActive"] is False
+
+        event = db.query(AuditEvent).filter_by(action="user_disabled").one()
+        assert event.target_id == target.id
+        assert event.meta["isActive"] is False

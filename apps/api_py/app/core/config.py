@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     )
 
     APP_ENV: str = "development"
-    APP_NAME: str = "API Key Organizer API"
+    APP_NAME: str = "Keywise API"
     API_PREFIX: str = ""
     LOG_LEVEL: str = "INFO"
 
@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     COOKIE_SECURE: bool = True
     COOKIE_SAMESITE: str = "lax"
     # COOKIE_SAMESITE="lax" works when the frontend uses a same-origin proxy
-    # (e.g., Netlify /api/* -> Render). Set COOKIE_SAMESITE="none" only when the
+    # (e.g., Cloudflare Pages /api/* -> Render). Set COOKIE_SAMESITE="none" only when the
     # browser must send cookies cross-origin (for example a frontend on a
     # different domain hitting the API directly). "none" requires COOKIE_SECURE=true.
     COOKIE_PATH: str = "/"
@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     SUPABASE_SERVICE_ROLE_KEY: str = ""
     SUPABASE_AUTO_PROVISION_USERS: bool = False
     SUPABASE_DEFAULT_ROLE: str = "viewer"
+    ALLOW_OPEN_REGISTRATION: bool = True
 
     RESEND_API_KEY: str = ""
     SMTP_HOST: str = ""
@@ -60,6 +61,8 @@ class Settings(BaseSettings):
     SMTP_FROM_EMAIL: str = ""
     SMTP_USE_TLS: bool = True
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 15
+    EMAIL_VERIFICATION_TOKEN_EXPIRE_MINUTES: int = 60 * 24
+    SERVICE_TOKEN_EXPIRE_DAYS: int = 90
     FRONTEND_URL: str = "http://localhost:5173"
 
     @field_validator("COOKIE_SAMESITE", mode="before")
@@ -72,8 +75,15 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def auto_cookie_secure(self):
-        if self.APP_ENV == "development":
+        app_env = self.APP_ENV.strip().lower()
+        if app_env == "development":
             self.COOKIE_SECURE = False
+        if app_env == "production" and not self.COOKIE_SECURE:
+            raise ValueError("COOKIE_SECURE must be true in production")
+        if self.COOKIE_SAMESITE == "none" and not self.COOKIE_SECURE:
+            raise ValueError("COOKIE_SAMESITE='none' requires COOKIE_SECURE=true")
+        if app_env == "production" and self.COOKIE_SAMESITE == "none":
+            raise ValueError("COOKIE_SAMESITE='none' is disabled until CSRF protection is configured")
         if "*" in self.CORS_ORIGINS:
             raise ValueError("CORS_ORIGINS wildcard ('*') is not allowed")
         return self

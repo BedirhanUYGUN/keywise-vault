@@ -7,6 +7,31 @@ from tests.conftest import _make_user
 
 
 class TestRegister:
+    def test_open_registration_kapaliyken_davetsiz_kayit_reddedilir(
+        self, client, monkeypatch
+    ):
+        monkeypatch.setattr(
+            "app.services.registration_service.get_settings",
+            lambda: SimpleNamespace(
+                SUPABASE_AUTH_ENABLED=False,
+                ALLOW_OPEN_REGISTRATION=False,
+            ),
+        )
+
+        resp = client.post(
+            "/auth/register",
+            json={
+                "firstName": "Ada",
+                "lastName": "Lovelace",
+                "email": "ada@example.com",
+                "password": "StrongPass1!",
+                "purpose": "personal",
+                "organizationMode": "create",
+            },
+        )
+
+        assert resp.status_code == 403
+
     def test_personel_kaydi_workspace_ve_admin_uyelik_olusturur(self, client, db):
         resp = client.post(
             "/auth/register",

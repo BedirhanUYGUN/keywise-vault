@@ -55,6 +55,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("""
+        UPDATE secrets
+        SET type = 'key'
+        WHERE type NOT IN ('key', 'token', 'endpoint')
+    """)
+
     # Restore the column and add back the CHECK constraint
     op.alter_column(
         "secrets",

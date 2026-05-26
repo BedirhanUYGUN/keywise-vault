@@ -1,0 +1,210 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, cast
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db.models import ProjectMember, ProjectVaultKey, User, UserVaultProfile
+from app.db.repositories.domain_repo import can_manage_project
+
+
+def _to_uuid(value: str | UUID) -> UUID:
+    if isinstance(value, UUID):
+        return value
+    return UUID(str(value))
+
+
+def _serialize_json_object(payload: Dict[str, Any]) -> str:
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _deserialize_json_object(payload: str) -> Dict[str, Any]:
+    return cast(Dict[str, Any], json.loads(payload))
+
+
+def is_project_member_by_id(db: Session, project_id: str, user_id: str) -> bool:
+    try:
+        project_uuid = _to_uuid(project_id)
+        user_uuid = _to_uuid(user_id)
+    except ValueError:
+        return False
+
+    return (
+        db.scalar(
+            select(ProjectMember.id).where(
+                ProjectMember.project_id == project_uuid,
+                ProjectMember.user_id == user_uuid,
+            )
+        )
+        is not None
+    )
+
+
+def get_user_vault_profile(db: Session, user_id: str) -> Optional[Dict]:
+    row = db.scalar(
+        select(UserVaultProfile).where(UserVaultProfile.user_id == _to_uuid(user_id))
+    )
+    if not row:
+        return None
+    return {
+        "configured": True,
+        "publicKey": _deserialize_json_object(row.public_key),
+        "encryptedPrivateKey": _deserialize_json_object(row.encrypted_private_key),
+        "kdf": _deserialize_json_object(row.kdf),
+        "updatedAt": row.updated_at,
+    }
+
+
+def upsert_user_vault_profile(
+    db: Session,
+    *,
+    user_id: str,
+    public_key: Dict[str, Any],
+    encrypted_private_key: Dict[str, Any],
+    kdf: Dict[str, Any],
+) -> Dict:
+    user_uuid = _to_uuid(user_id)
+    row = db.scalar(
+        select(UserVaultProfile).where(UserVaultProfile.user_id == user_uuid)
+    )
+    if not row:
+        row = UserVaultProfile(
+            user_id=user_uuid,
+            public_key=_serialize_json_object(public_key),
+            encrypted_private_key=_serialize_json_object(encrypted_private_key),
+            kdf=_serialize_json_object(kdf),
+        )
+    else:
+        row.public_key = _serialize_json_object(public_key)
+        row.encrypted_private_key = _serialize_json_object(encrypted_private_key)
+        row.kdf = _serialize_json_object(kdf)
+        row.updated_at = datetime.now(timezone.utc)
+    db.add(row)
+    db.flush()
+    db.refresh(row)
+    return cast(Dict, get_user_vault_profile(db, user_id))
+
+
+def upsert_project_vault_key(
+    db: Session,
+    *,
+    actor_user_id: str,
+    project_id: str,
+    target_user_id: str,
+    encrypted_project_key: Dict[str, Any],
+) -> Optional[Dict]:
+    if not can_manage_project(db, actor_user_id, project_id):
+        return None
+    if not is_project_member_by_id(db, project_id, actor_user_id):
+        return None
+
+    project_uuid = _to_uuid(project_id)
+    target_uuid = _to_uuid(target_user_id)
+    if not is_project_member_by_id(db, project_id, target_user_id):
+        return None
+
+    row = db.scalar(
+        select(ProjectVaultKey).where(
+            ProjectVaultKey.project_id == project_uuid,
+            ProjectVaultKey.user_id == target_uuid,
+        )
+    )
+    if not row:
+        row = ProjectVaultKey(
+            project_id=project_uuid,
+            user_id=target_uuid,
+            encrypted_project_key=_serialize_json_object(encrypted_project_key),
+            created_by=_to_uuid(actor_user_id),
+        )
+    else:
+        row.encrypted_project_key = _serialize_json_object(encrypted_project_key)
+        row.created_by = _to_uuid(actor_user_id)
+        row.updated_at = datetime.now(timezone.utc)
+
+    db.add(row)
+    db.flush()
+    db.refresh(row)
+    return _project_vault_key_to_out(row)
+
+
+def get_project_vault_key_for_user(
+    db: Session, *, project_id: str, user_id: str
+) -> Optional[Dict]:
+    try:
+        project_uuid = _to_uuid(project_id)
+        user_uuid = _to_uuid(user_id)
+    except ValueError:
+        return None
+
+    if not is_project_member_by_id(db, project_id, user_id):
+        return None
+
+    row = db.scalar(
+        select(ProjectVaultKey).where(
+            ProjectVaultKey.project_id == project_uuid,
+            ProjectVaultKey.user_id == user_uuid,
+        )
+    )
+    if not row:
+        return None
+    return _project_vault_key_to_out(row)
+
+
+def list_project_vault_member_statuses(
+    db: Session,
+    *,
+    actor_user_id: str,
+    project_id: str,
+) -> Optional[List[Dict[str, Any]]]:
+    if not can_manage_project(db, actor_user_id, project_id):
+        return None
+    if not is_project_member_by_id(db, project_id, actor_user_id):
+        return None
+
+    try:
+        project_uuid = _to_uuid(project_id)
+    except ValueError:
+        return None
+
+    rows = (
+        db.execute(
+            select(ProjectMember, User, UserVaultProfile, ProjectVaultKey)
+            .join(User, User.id == ProjectMember.user_id)
+            .outerjoin(UserVaultProfile, UserVaultProfile.user_id == ProjectMember.user_id)
+            .outerjoin(
+                ProjectVaultKey,
+                (ProjectVaultKey.project_id == ProjectMember.project_id)
+                & (ProjectVaultKey.user_id == ProjectMember.user_id),
+            )
+            .where(ProjectMember.project_id == project_uuid)
+            .order_by(User.display_name.asc(), User.email.asc())
+        )
+        .all()
+    )
+
+    return [
+        {
+            "userId": str(user.id),
+            "email": user.email,
+            "displayName": user.display_name,
+            "role": member.role.value,
+            "vaultConfigured": profile is not None,
+            "publicKey": _deserialize_json_object(profile.public_key) if profile else None,
+            "hasProjectKey": project_key is not None,
+            "projectKeyUpdatedAt": project_key.updated_at if project_key else None,
+        }
+        for member, user, profile, project_key in rows
+    ]
+
+
+def _project_vault_key_to_out(row: ProjectVaultKey) -> Dict:
+    return {
+        "projectId": str(row.project_id),
+        "userId": str(row.user_id),
+        "encryptedProjectKey": _deserialize_json_object(row.encrypted_project_key),
+        "updatedAt": row.updated_at,
+    }

@@ -15,6 +15,7 @@ class RefreshToken(Base):
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     token_hash: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    family_id: Mapped[str] = mapped_column(String(64), nullable=True)
     session_label: Mapped[str] = mapped_column(String(120), nullable=True)
     user_agent: Mapped[str] = mapped_column(String(255), nullable=True)
     ip_address: Mapped[str] = mapped_column(String(64), nullable=True)

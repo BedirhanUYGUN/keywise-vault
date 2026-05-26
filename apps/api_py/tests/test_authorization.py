@@ -11,6 +11,15 @@ from tests.conftest import (
 from app.db.models.enums import RoleEnum
 
 
+def _encrypted_value(label: str = "cipher"):
+    return {
+        "scheme": "zkn-v1",
+        "algorithm": "AES-256-GCM",
+        "nonce": f"nonce-{label}",
+        "ciphertext": f"cipher-{label}",
+    }
+
+
 class TestViewerKisitlamalari:
     """Viewer rolu: sadece okuma, CRUD yapamaz."""
 
@@ -31,7 +40,7 @@ class TestViewerKisitlamalari:
                 "type": "key",
                 "environment": "dev",
                 "keyName": "K",
-                "value": "v",
+                "encryptedValue": _encrypted_value("viewer-create"),
                 "tags": [],
                 "notes": "",
             },
@@ -57,7 +66,7 @@ class TestViewerKisitlamalari:
                 "type": "key",
                 "environment": "dev",
                 "keyName": "K",
-                "value": "v",
+                "encryptedValue": _encrypted_value("viewer-update"),
                 "tags": [],
                 "notes": "",
             },
@@ -88,7 +97,7 @@ class TestViewerKisitlamalari:
                 "type": "key",
                 "environment": "dev",
                 "keyName": "K",
-                "value": "v",
+                "encryptedValue": _encrypted_value("viewer-delete"),
                 "tags": [],
                 "notes": "",
             },
@@ -148,7 +157,7 @@ class TestMemberKisitlamalari:
                 "type": "key",
                 "environment": "dev",
                 "keyName": "MK",
-                "value": "v",
+                "encryptedValue": _encrypted_value("member-create"),
                 "tags": [],
                 "notes": "",
             },
@@ -175,7 +184,7 @@ class TestMemberKisitlamalari:
                 "type": "key",
                 "environment": "dev",
                 "keyName": "K2",
-                "value": "v",
+                "encryptedValue": _encrypted_value("member-delete"),
                 "tags": [],
                 "notes": "",
             },
@@ -233,13 +242,55 @@ class TestMemberKisitlamalari:
                 "type": "key",
                 "environment": "dev",
                 "keyName": "HIDDEN_KEY",
-                "value": "v",
+                "encryptedValue": _encrypted_value("stranger-create"),
                 "tags": [],
                 "notes": "",
             },
             headers=_auth_header(token),
         )
         assert resp.status_code == 403
+
+    def test_uye_olmadigi_projedeki_secret_id_ile_reveal_edemez(self, client, db):
+        """IDOR: stranger known secret_id ile GET /secrets/{id}/reveal -> 403."""
+        owner = _make_user(db, email="owner@test.com", role=RoleEnum.admin)
+        _make_user(db, email="stranger@test.com", role=RoleEnum.member)
+        project = _make_project(db, slug="gizli", name="Gizli", created_by=str(owner.id))
+        _assign_member(db, project_id=project.id, user_id=owner.id)
+        owner_token = _login(client, "owner@test.com")
+        stranger_token = _login(client, "stranger@test.com")
+
+        create_resp = client.post(
+            "/projects/gizli/secrets",
+            json={
+                "name": "Key",
+                "provider": "AWS",
+                "type": "key",
+                "environment": "dev",
+                "keyName": "HIDDEN_KEY",
+                "encryptedValue": _encrypted_value("owner-create"),
+                "tags": [],
+                "notes": "",
+            },
+            headers=_auth_header(owner_token),
+        )
+        assert create_resp.status_code in (200, 201), create_resp.text
+        secret_id = create_resp.json()["id"]
+
+        reveal_resp = client.get(
+            f"/secrets/{secret_id}/reveal?reason=idor-test",
+            headers=_auth_header(stranger_token),
+        )
+        # Reject either with 403 (no access) or 404 (don't leak existence) —
+        # both are acceptable. What is NOT acceptable: returning the payload
+        # or any 2xx status.
+        assert reveal_resp.status_code in (403, 404), (
+            f"Stranger reveal must be rejected, got {reveal_resp.status_code}: "
+            f"{reveal_resp.text}"
+        )
+        # Encrypted payload must never leak in the rejection body.
+        body = reveal_resp.text
+        assert "owner-create" not in body
+        assert "encryptedValue" not in body
 
 
 class TestTokensuzErisim:

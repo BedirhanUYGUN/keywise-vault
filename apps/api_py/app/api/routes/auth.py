@@ -12,6 +12,8 @@ from app.core.security import decode_token
 from app.db.repositories.users_repo import get_user_by_id
 from app.schemas.auth import (
     BootstrapOut,
+    EmailVerificationConfirmSchema,
+    EmailVerificationResendSchema,
     LoginRequest,
     PasswordResetConfirmSchema,
     PasswordResetRequestSchema,
@@ -26,7 +28,9 @@ from app.services.auth_service import (
     logout_refresh_token,
     refresh_access_token,
     request_password_reset,
+    request_resend_verification,
     reset_password_with_token,
+    verify_email_with_token,
 )
 from app.services.registration_service import register_with_profile
 
@@ -35,11 +39,6 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def _resolve_client_ip(request: Request) -> str:
-    forwarded_for = request.headers.get("x-forwarded-for", "").strip()
-    if forwarded_for:
-        parts = [item.strip() for item in forwarded_for.split(",") if item.strip()]
-        if parts:
-            return parts[0].strip()
     return request.client.host if request.client else "unknown"
 
 
@@ -150,6 +149,14 @@ def bootstrap(
     payload: Optional[RefreshRequest] = Body(default=None),
     db: Session = Depends(get_db_session),
 ):
+    client_ip = _resolve_client_ip(request)
+    if not check_rate_limit(
+        key=f"bootstrap:{client_ip}",
+        limit=60,
+        window_seconds=60,
+    ):
+        return _anonymous_bootstrap_response()
+
     access_token = _resolve_optional_access_token(request)
     if access_token:
         access_payload = decode_token(access_token)
@@ -253,6 +260,16 @@ def logout(
     payload: Optional[RefreshRequest] = Body(default=None),
     db: Session = Depends(get_db_session),
 ):
+    client_ip = _resolve_client_ip(request)
+    if not check_rate_limit(
+        key=f"logout:{client_ip}",
+        limit=60,
+        window_seconds=60,
+    ):
+        response = JSONResponse(content={"message": "logged_out"})
+        clear_auth_cookies(response)
+        return response
+
     try:
         refresh_token = _resolve_refresh_token(payload, request)
         logout_refresh_token(db, refresh_token=refresh_token)
@@ -301,22 +318,91 @@ def forgot_password(
     client_ip = _resolve_client_ip(request)
     normalized_email = payload.email.strip().lower()
 
+    # Bind the per-email bucket to the requesting IP so a single attacker
+    # cannot pre-emptively exhaust a victim's reset budget from one host and
+    # lock them out for the entire window. A genuine user retrying from the
+    # same IP still hits the same key — quota stays meaningful — but a
+    # distributed enumeration attack now needs a per-IP burst too, which the
+    # IP bucket below caps independently.
     allowed = check_rate_limit(
-        key=f"forgot_password:email:{normalized_email}",
+        key=f"forgot_password:email_ip:{normalized_email}:{client_ip}",
         limit=3,
         window_seconds=900,
     )
     if not allowed:
         return {"message": "ok"}
 
-    check_rate_limit(
+    ip_allowed = check_rate_limit(
         key=f"forgot_password:ip:{client_ip}",
         limit=10,
         window_seconds=900,
     )
+    if not ip_allowed:
+        return {"message": "ok"}
 
     try:
         request_password_reset(db, email=normalized_email)
+    except EmailSendError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="E-posta gonderimi yapilandirilmamis. Lutfen yonetici ile iletisime gecin.",
+        )
+
+    return {"message": "ok"}
+
+
+@router.post("/verify-email")
+def verify_email(
+    payload: EmailVerificationConfirmSchema,
+    request: Request,
+    db: Session = Depends(get_db_session),
+):
+    client_ip = _resolve_client_ip(request)
+
+    allowed = check_rate_limit(
+        key=f"verify_email:ip:{client_ip}",
+        limit=20,
+        window_seconds=900,
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many attempts. Please try again later.",
+        )
+
+    verify_email_with_token(db, token=payload.token)
+    return {"message": "ok"}
+
+
+@router.post("/resend-verification")
+def resend_verification(
+    payload: EmailVerificationResendSchema,
+    request: Request,
+    db: Session = Depends(get_db_session),
+):
+    from app.services.email_service import EmailSendError
+
+    client_ip = _resolve_client_ip(request)
+    normalized_email = payload.email.strip().lower()
+
+    allowed = check_rate_limit(
+        key=f"resend_verification:email:{normalized_email}",
+        limit=3,
+        window_seconds=900,
+    )
+    if not allowed:
+        return {"message": "ok"}
+
+    ip_allowed = check_rate_limit(
+        key=f"resend_verification:ip:{client_ip}",
+        limit=10,
+        window_seconds=900,
+    )
+    if not ip_allowed:
+        return {"message": "ok"}
+
+    try:
+        request_resend_verification(db, email=normalized_email)
     except EmailSendError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

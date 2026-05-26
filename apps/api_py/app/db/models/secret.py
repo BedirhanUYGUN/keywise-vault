@@ -7,6 +7,7 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     String,
+    Text,
     UniqueConstraint,
     func,
 )
@@ -33,6 +34,10 @@ class Secret(Base):
     type: Mapped[str] = mapped_column(String(100), nullable=False)
     key_name: Mapped[str] = mapped_column(String(255), nullable=False)
     value_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    encryption_mode: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="backend"
+    )
+    encrypted_payload: Mapped[str | None] = mapped_column(Text, nullable=True)
     key_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
@@ -63,6 +68,10 @@ class SecretVersion(Base):
     )
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     value_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    encryption_mode: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="backend"
+    )
+    encrypted_payload: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

@@ -57,6 +57,10 @@ def test_unhandled_exception_returns_generic_error_and_logs_request_id(caplog):
     assert body["requestId"].startswith("req_")
     assert "secret value should not leak" not in response.text
     assert any(body["requestId"] in record.getMessage() for record in caplog.records)
+    assert "secret value should not leak" not in "\n".join(
+        record.getMessage() for record in caplog.records
+    )
+    assert "secret value should not leak" not in caplog.text
 
 
 def test_app_error_returns_standard_shape_and_redacts_log_context(caplog):

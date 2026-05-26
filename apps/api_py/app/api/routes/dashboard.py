@@ -1,17 +1,16 @@
-from typing import Dict, List
+from typing import Dict
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_session
+from app.db.repositories.audit_repo import list_recent_audit_events
 from app.db.models import (
-    AuditEvent,
     Environment,
     Project,
     ProjectMember,
     Secret,
-    User,
 )
 from app.db.models.enums import RoleEnum
 from app.schemas.dashboard import DashboardStatsOut, RecentActivityOut
@@ -77,27 +76,11 @@ def get_dashboard_stats(
         )
 
     # --- Recent activity (last 10 audit events) ---
-    audit_query = (
-        select(AuditEvent, User.email, Project.slug)
-        .join(User, User.id == AuditEvent.actor_user_id, isouter=True)
-        .join(Project, Project.id == AuditEvent.project_id, isouter=True)
+    recent_activity = list_recent_audit_events(
+        db,
+        project_ids_filter=accessible_project_ids if not is_admin else None,
+        limit=10,
     )
-    if not is_admin:
-        audit_query = audit_query.where(AuditEvent.project_id.in_(accessible_project_ids))
-    audit_query = audit_query.order_by(AuditEvent.created_at.desc()).limit(10)
-
-    audit_rows = db.execute(audit_query).all()
-    recent_activity: List[Dict] = [
-        {
-            "id": str(event.id),
-            "action": event.action,
-            "actor": email or "unknown",
-            "projectId": slug or "unknown",
-            "secretName": (event.meta or {}).get("secretName", ""),
-            "occurredAt": event.created_at,
-        }
-        for event, email, slug in audit_rows
-    ]
 
     # --- Secrets by environment ---
     env_query = (
