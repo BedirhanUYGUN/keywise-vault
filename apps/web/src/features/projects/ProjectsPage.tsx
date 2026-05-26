@@ -28,12 +28,12 @@ import {
   deleteProjectSecret,
   type ImportCommitResponse,
   fetchSecretVersions,
-  fetchProjectSecrets,
   revealSecretValue,
   restoreSecretVersion,
   trackCopyEvent,
   updateProjectSecret,
 } from "@core/api/client";
+import { useSecretsList } from "./hooks/useSecretsList";
 import { useAuth } from "@core/auth/AuthContext";
 import { decryptSecretValue, encryptSecretValue } from "@core/crypto/vaultCrypto";
 import { getProjectVaultKey } from "@core/crypto/vaultSession";
@@ -61,7 +61,6 @@ import { envBadgeVariant, parseTags, toEnvironment, typeBadgeVariant } from "./p
 
 const envTabs: Environment[] = ["local", "dev", "prod"];
 const defaultTypeOptions = ["key", "token", "endpoint", "url", "credential", "certificate"];
-const SECRET_PAGE_SIZE = 20;
 
 type SortKey = "name" | "provider" | "type" | "environment" | "updatedAt";
 type SortDir = "asc" | "desc";
@@ -140,15 +139,6 @@ export function ProjectsPage() {
   const [snippetFormat, setSnippetFormat] = useState<CopyMode>("env");
   const [selectedSecretId, setSelectedSecretId] = useState<string>(querySecret ?? "");
 
-  const [visibleSecrets, setVisibleSecrets] = useState<Secret[]>([]);
-  const [secretPage, setSecretPage] = useState({
-    total: 0,
-    limit: SECRET_PAGE_SIZE,
-    offset: 0,
-    hasMore: false,
-  });
-  const [pageOffset, setPageOffset] = useState(0);
-  const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
   const [providerFilter, setProviderFilter] = useState("all");
@@ -215,43 +205,27 @@ export function ProjectsPage() {
     }
   }, [activeEnv, canAccessProd, updateQuery]);
 
-  useEffect(() => {
-    setPageOffset(0);
-  }, [activeProject?.id, activeEnv, providerFilter, tagFilter, typeFilter]);
+  const handleListError = useCallback((message: string) => {
+    setErrorMessage(message);
+  }, []);
 
-  const reloadSecrets = useCallback(async (nextOffset = pageOffset) => {
-    if (!user?.id || !activeProject) return;
-    setLoading(true);
-    setErrorMessage("");
-    try {
-      const page = await fetchProjectSecrets({
-        projectId: activeProject.id,
-        env: activeEnv,
-        provider: providerFilter === "all" ? undefined : providerFilter,
-        tag: tagFilter === "all" ? undefined : tagFilter,
-        type: typeFilter === "all" ? undefined : typeFilter,
-        limit: SECRET_PAGE_SIZE,
-        offset: nextOffset,
-      });
-      setVisibleSecrets(page.items);
-      setSecretPage({
-        total: page.total,
-        limit: page.limit,
-        offset: page.offset,
-        hasMore: page.hasMore,
-      });
-    } catch (error) {
-      if (error instanceof Error) setErrorMessage(error.message || "Anahtarlar yüklenemedi.");
-      setVisibleSecrets([]);
-      setSecretPage({ total: 0, limit: SECRET_PAGE_SIZE, offset: nextOffset, hasMore: false });
-    } finally {
-      setLoading(false);
-    }
-  }, [user?.id, activeProject, activeEnv, providerFilter, tagFilter, typeFilter, pageOffset]);
-
-  useEffect(() => {
-    void reloadSecrets();
-  }, [reloadSecrets]);
+  const {
+    visibleSecrets,
+    secretPage,
+    pageOffset,
+    setPageOffset,
+    loading,
+    reload: reloadSecrets,
+    PAGE_SIZE: SECRET_PAGE_SIZE,
+  } = useSecretsList({
+    userId: user?.id,
+    projectId: activeProject?.id,
+    env: activeEnv,
+    providerFilter,
+    tagFilter,
+    typeFilter,
+    onError: handleListError,
+  });
 
   useEffect(() => {
     if (!querySecret) return;
