@@ -50,7 +50,9 @@ Thumbs.db
 
 # AI Agents / Local Tools
 .agent/
+.codex/
 .claude/settings.local.json
+AGENTS.md
 skills-lock.json
 project-agent-setup-rewritten.skill
 
