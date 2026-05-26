@@ -23,13 +23,15 @@ from app.db.repositories.domain_repo import (
     LegacySecretMigrationRequired,
     _normalize_env,
     _to_uuid,
+    resolve_environment_id,
+    resolve_project_id,
+    resolve_project_slug,
+)
+from app.db.repositories.membership_repo import (
     get_project_member_role,
     has_environment_export_access,
     has_environment_read_access,
     has_project_access,
-    resolve_environment_id,
-    resolve_project_id,
-    resolve_project_slug,
 )
 from app.db.models import (
     Environment,

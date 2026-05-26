@@ -7,11 +7,11 @@ from app.api.deps import get_current_user, get_db_session
 from app.db.repositories.audit_repo import add_audit_event
 from app.db.repositories.domain_repo import (
     create_project_invite_for_admin,
-    list_managed_organizations_for_user,
     list_project_invites_for_admin,
     revoke_project_invite_for_admin,
     rotate_project_invite_for_admin,
 )
+from app.db.repositories.project_repo import list_managed_organizations_for_user
 from app.schemas.projects import (
     InviteCreateOut,
     InviteCreateRequest,

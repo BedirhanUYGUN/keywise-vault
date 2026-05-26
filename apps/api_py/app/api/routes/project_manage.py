@@ -7,17 +7,21 @@ from app.api.deps import get_db_session, require_roles
 from app.db.models import Project
 from app.db.repositories.audit_repo import add_audit_event
 from app.db.repositories.domain_repo import (
-    add_member_to_project,
-    can_manage_project,
     create_service_token_for_admin,
+    list_service_tokens_for_admin,
+    revoke_service_token_for_admin,
+)
+from app.db.repositories.membership_repo import (
+    add_member_to_project,
+    remove_member_from_project,
+    set_environment_access,
+)
+from app.db.repositories.project_repo import (
+    can_manage_project,
     create_project,
     delete_project,
     list_all_projects,
     list_managed_projects_for_user,
-    list_service_tokens_for_admin,
-    remove_member_from_project,
-    revoke_service_token_for_admin,
-    set_environment_access,
     update_project,
 )
 from app.db.repositories.vault_repo import (
@@ -152,6 +156,7 @@ def remove_project(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Project not found"
         )
+    db.commit()
 
 
 # ---------------------------------------------------------------------------

@@ -10,7 +10,7 @@ from app.api.deps import (
     require_roles,
 )
 from app.db.repositories.audit_repo import add_audit_event, list_audit_events
-from app.db.repositories.domain_repo import has_project_access
+from app.db.repositories.membership_repo import has_project_access
 from app.db.repositories.secret_repo import get_secret_for_user
 from app.schemas.audit import AuditCopyRequest, AuditEventOut
 

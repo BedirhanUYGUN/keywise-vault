@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_session
 from app.db.models.enums import EnvironmentEnum, RoleEnum
-from app.db.repositories.domain_repo import (
+from app.db.repositories.membership_repo import (
     has_environment_export_access,
     has_project_access,
 )

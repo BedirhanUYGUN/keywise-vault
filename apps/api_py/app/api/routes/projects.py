@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_session
-from app.db.repositories.domain_repo import list_projects_for_user
+from app.db.repositories.project_repo import list_projects_for_user
 from app.schemas.projects import ProjectSummaryOut
 
 

@@ -7,10 +7,8 @@ from app.api.deps import get_current_user, get_db_session, require_roles
 from app.core.rate_limit import check_rate_limit
 from app.db.models.enums import EnvironmentEnum
 from app.db.repositories.audit_repo import add_audit_event
-from app.db.repositories.domain_repo import (
-    LegacySecretMigrationRequired,
-    has_project_access,
-)
+from app.db.repositories.domain_repo import LegacySecretMigrationRequired
+from app.db.repositories.membership_repo import has_project_access
 from app.db.repositories.secret_repo import (
     create_secret,
     delete_secret,

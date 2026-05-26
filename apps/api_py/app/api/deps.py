@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.security import decode_token
-from app.db.repositories.domain_repo import get_assignments
+from app.db.repositories.membership_repo import get_assignments
 from app.db.repositories.users_repo import get_user_by_id
 from app.db.session import get_db
 

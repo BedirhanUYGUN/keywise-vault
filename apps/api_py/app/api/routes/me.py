@@ -12,7 +12,7 @@ from app.db.repositories.audit_repo import (
     add_audit_event,
     list_user_scoped_activity,
 )
-from app.db.repositories.domain_repo import list_project_ids_for_user
+from app.db.repositories.project_repo import list_project_ids_for_user
 from app.db.repositories.vault_repo import get_user_vault_profile, upsert_user_vault_profile
 from app.db.repositories.users_repo import (
     get_active_session_by_id,

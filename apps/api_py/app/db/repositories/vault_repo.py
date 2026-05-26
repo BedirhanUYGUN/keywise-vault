@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models import ProjectMember, ProjectVaultKey, User, UserVaultProfile
-from app.db.repositories.domain_repo import can_manage_project
+from app.db.repositories.project_repo import can_manage_project
 
 
 def _to_uuid(value: str | UUID) -> UUID:
