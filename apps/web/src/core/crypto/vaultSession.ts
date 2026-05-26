@@ -1,0 +1,172 @@
+import {
+  fetchMyProjectVaultKey,
+  fetchVaultProfile,
+  saveProjectVaultKey,
+  saveVaultProfile,
+  type VaultProfileResponse,
+} from "@core/api/client";
+import { generateProjectVaultKey } from "./vaultCrypto";
+import {
+  createVaultIdentity,
+  unlockVaultIdentity,
+  unwrapProjectVaultKey,
+  wrapProjectVaultKey,
+  type VaultProfilePayload,
+} from "./vaultIdentity";
+
+type PromptVaultPassword = () => string | null | Promise<string | null>;
+
+const VAULT_IDLE_TIMEOUT_MS = 15 * 60 * 1_000;
+
+const projectKeyCache = new Map<string, CryptoKey>();
+const projectKeyPromises = new Map<string, Promise<CryptoKey>>();
+let cachedProfile: VaultProfilePayload | null = null;
+let cachedPrivateKey: CryptoKey | null = null;
+let idleTimeoutId: number | null = null;
+
+export function resetVaultSession() {
+  projectKeyCache.clear();
+  projectKeyPromises.clear();
+  cachedProfile = null;
+  cachedPrivateKey = null;
+  if (idleTimeoutId !== null) {
+    window.clearTimeout(idleTimeoutId);
+    idleTimeoutId = null;
+  }
+}
+
+export async function getProjectVaultKey(
+  params: { projectId: string; userId: string; allowCreate: boolean },
+  promptVaultPassword: PromptVaultPassword = defaultPromptVaultPassword,
+): Promise<CryptoKey> {
+  const cached = projectKeyCache.get(params.projectId);
+  if (cached) {
+    scheduleVaultIdleReset();
+    return cached;
+  }
+
+  const inFlight = projectKeyPromises.get(params.projectId);
+  if (inFlight) return inFlight;
+
+  const promise = loadProjectVaultKey(params, promptVaultPassword);
+  projectKeyPromises.set(params.projectId, promise);
+  try {
+    return await promise;
+  } finally {
+    projectKeyPromises.delete(params.projectId);
+  }
+}
+
+async function loadProjectVaultKey(
+  params: { projectId: string; userId: string; allowCreate: boolean },
+  promptVaultPassword: PromptVaultPassword,
+): Promise<CryptoKey> {
+  const { profile, privateKey } = await unlockOrCreateVaultProfile(promptVaultPassword);
+
+  try {
+    const wrappedProjectKey = await fetchMyProjectVaultKey(params.projectId);
+    const projectKey = await unwrapProjectVaultKey(
+      wrappedProjectKey.encryptedProjectKey,
+      privateKey,
+    );
+    projectKeyCache.set(params.projectId, projectKey);
+    scheduleVaultIdleReset();
+    return projectKey;
+  } catch (error) {
+    if (!isNotFound(error) || !params.allowCreate) {
+      throw new Error("Project vault key bulunamadi. Proje yoneticisi bu kullanici icin key paylasmali.");
+    }
+  }
+
+  const projectKey = await generateProjectVaultKey();
+  const encryptedProjectKey = await wrapProjectVaultKey(projectKey, profile.publicKey);
+  await saveProjectVaultKey({
+    projectId: params.projectId,
+    userId: params.userId,
+    encryptedProjectKey,
+  });
+  projectKeyCache.set(params.projectId, projectKey);
+  scheduleVaultIdleReset();
+  return projectKey;
+}
+
+async function unlockOrCreateVaultProfile(
+  promptVaultPassword: PromptVaultPassword,
+): Promise<{ profile: VaultProfilePayload; privateKey: CryptoKey }> {
+  if (cachedProfile && cachedPrivateKey) {
+    return { profile: cachedProfile, privateKey: cachedPrivateKey };
+  }
+
+  const password = await promptVaultPassword();
+  if (!password) {
+    throw new Error("Vault sifresi gerekli.");
+  }
+
+  const existing = await fetchVaultProfile();
+  if (!isConfiguredProfile(existing)) {
+    const identity = await createVaultIdentity(password);
+    const saved = await saveVaultProfile(identity.profile);
+    const profile = toVaultProfile(saved);
+    cachedProfile = profile;
+    cachedPrivateKey = identity.privateKey;
+    scheduleVaultIdleReset();
+    return { profile, privateKey: identity.privateKey };
+  }
+
+  const profile = toVaultProfile(existing);
+  const unlocked = await unlockVaultIdentity(profile, password);
+  cachedProfile = profile;
+  cachedPrivateKey = unlocked.privateKey;
+  scheduleVaultIdleReset();
+  return { profile, privateKey: unlocked.privateKey };
+}
+
+function defaultPromptVaultPassword(): string | null {
+  throw new Error("Vault password prompt UI is not configured.");
+}
+
+function scheduleVaultIdleReset() {
+  if (typeof window === "undefined") return;
+  if (idleTimeoutId !== null) {
+    window.clearTimeout(idleTimeoutId);
+  }
+  idleTimeoutId = window.setTimeout(resetVaultSession, VAULT_IDLE_TIMEOUT_MS);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeunload", resetVaultSession);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      scheduleVaultIdleReset();
+    }
+  });
+}
+
+function isConfiguredProfile(profile: VaultProfileResponse): boolean {
+  return Boolean(
+    profile.configured &&
+      profile.publicKey &&
+      profile.encryptedPrivateKey &&
+      profile.kdf,
+  );
+}
+
+function toVaultProfile(profile: VaultProfileResponse): VaultProfilePayload {
+  if (!profile.publicKey || !profile.encryptedPrivateKey || !profile.kdf) {
+    throw new Error("Vault profili eksik.");
+  }
+  return {
+    publicKey: profile.publicKey as VaultProfilePayload["publicKey"],
+    encryptedPrivateKey: profile.encryptedPrivateKey,
+    kdf: profile.kdf,
+  };
+}
+
+function isNotFound(error: unknown): boolean {
+  return Boolean(
+    error &&
+      typeof error === "object" &&
+      "status" in error &&
+      (error as { status?: number }).status === 404,
+  );
+}

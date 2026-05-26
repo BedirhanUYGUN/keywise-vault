@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { registerWithProfile, type RegisterOrganizationMode, type RegisterPurpose } from "@core/api/client";
-import { useAuth } from "@core/auth/AuthContext";
+import { registerWithProfile, resendEmailVerification, type RegisterOrganizationMode, type RegisterPurpose } from "@core/api/client";
 import { Button } from "@core/ui/Button";
 import { Input } from "@core/ui/Input";
 import { Label } from "@core/ui/Label";
@@ -59,7 +58,6 @@ function mapRegisterErrorMessage(rawMessage: string): string {
 export function RegisterPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { login } = useAuth();
   const inviteFromQuery = searchParams.get("inviteCode")?.trim() ?? "";
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -72,6 +70,9 @@ export function RegisterPage() {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [issuedInviteCode, setIssuedInviteCode] = useState<string | null>(null);
+  const [verificationEmail, setVerificationEmail] = useState("");
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resendMessage, setResendMessage] = useState("");
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -109,11 +110,8 @@ export function RegisterPage() {
 
       if (result.inviteCode) {
         setIssuedInviteCode(result.inviteCode);
-        return;
       }
-
-      await login(email.trim(), password);
-      navigate("/", { replace: true });
+      setVerificationEmail(email.trim());
     } catch (error) {
       if (error instanceof Error) {
         setErrorMessage(mapRegisterErrorMessage(error.message));
@@ -143,17 +141,53 @@ export function RegisterPage() {
           )}
 
           {issuedInviteCode && (
-            <div className="space-y-3 rounded-md border border-brand-500/30 bg-brand-500/10 p-4">
+            <div className="mb-4 space-y-3 rounded-md border border-brand-500/30 bg-brand-500/10 p-4">
               <p className="text-sm font-medium text-brand-400">Organizasyon davet key oluşturuldu:</p>
               <code className="block rounded bg-[var(--muted)] px-3 py-2 font-mono text-sm">{issuedInviteCode}</code>
               <p className="text-xs text-[var(--muted-foreground)]">Bu key'i ekibinizle paylaşabilirsiniz. Kaydetmeden sayfadan ayrılmayın.</p>
+            </div>
+          )}
+
+          {verificationEmail && (
+            <div className="space-y-3 rounded-md border border-brand-500/30 bg-brand-500/10 p-4">
+              <p className="text-sm font-medium text-brand-400">Doğrulama e-postası gönderildi</p>
+              <p className="text-sm text-[var(--muted-foreground)]">
+                <strong className="text-[var(--foreground)]">{verificationEmail}</strong> adresine gönderilen
+                bağlantıyla hesabınızı doğrulayın. Giriş yapmadan önce e-postanızı doğrulamanız gerekiyor.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                onClick={async () => {
+                  setResendMessage("");
+                  try {
+                    setResendLoading(true);
+                    await resendEmailVerification({ email: verificationEmail });
+                    setResendMessage("Doğrulama bağlantısı tekrar gönderildi.");
+                  } catch (err) {
+                    if (err instanceof Error) {
+                      setResendMessage(err.message || "Doğrulama bağlantısı gönderilemedi.");
+                    }
+                  } finally {
+                    setResendLoading(false);
+                  }
+                }}
+                disabled={resendLoading}
+              >
+                {resendLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+                {resendLoading ? "Gönderiliyor..." : "Bağlantıyı Tekrar Gönder"}
+              </Button>
+              {resendMessage && (
+                <p className="text-sm text-brand-400">{resendMessage}</p>
+              )}
               <Button className="w-full" onClick={() => navigate("/login", { replace: true })}>
                 Giriş ekranına dön
               </Button>
             </div>
           )}
 
-          {!issuedInviteCode && (
+          {!verificationEmail && (
             <form className="space-y-4" onSubmit={(e) => void handleSubmit(e)}>
               {errorMessage && (
                 <div className="rounded-md border border-danger-500/30 bg-danger-500/10 px-3 py-2 text-sm text-danger-400">

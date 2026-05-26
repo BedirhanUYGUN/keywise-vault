@@ -40,7 +40,7 @@ export function ToastViewport() {
             <p className="text-sm text-[var(--muted-foreground)]">{confirmDialog.message}</p>
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => dismissConfirm(false)}>
-                {confirmDialog.cancelLabel ?? "Vazgec"}
+                {confirmDialog.cancelLabel ?? "Vazgeç"}
               </Button>
               <Button
                 variant={confirmDialog.variant === "danger" ? "destructive" : "default"}

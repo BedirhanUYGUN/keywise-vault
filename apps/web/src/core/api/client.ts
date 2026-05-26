@@ -2,6 +2,7 @@ import type {
   Assignment,
   AuditEvent,
   DashboardStats,
+  EncryptedSecretValue,
   Environment,
   Invite,
   InviteCreateResult,
@@ -21,6 +22,11 @@ import type {
   User,
   UserPreferences,
 } from "../types";
+import type {
+  ProjectVaultKeyEnvelope,
+  VaultKdfParams,
+  EncryptedPrivateKey,
+} from "../crypto/vaultIdentity";
 
 const DEFAULT_API_BASE_URL = import.meta.env.DEV ? "http://localhost:4000" : "/api";
 const RAW_API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? DEFAULT_API_BASE_URL;
@@ -33,7 +39,7 @@ const SUPABASE_URL = String(import.meta.env.VITE_SUPABASE_URL ?? "").trim();
 const SUPABASE_ANON_KEY = String(import.meta.env.VITE_SUPABASE_ANON_KEY ?? "").trim();
 
 type RequestOptions = {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   query?: Record<string, string | undefined>;
   body?: unknown;
   responseType?: "json" | "text";
@@ -42,17 +48,24 @@ type RequestOptions = {
   signal?: AbortSignal;
 };
 
+export const AUTH_UNAUTHORIZED_EVENT = "keywise:auth:unauthorized";
+
 export class ApiError extends Error {
   status: number;
   code?: string;
   requestId?: string;
+  detail?: unknown;
 
-  constructor(message: string, options: { status: number; code?: string; requestId?: string }) {
+  constructor(
+    message: string,
+    options: { status: number; code?: string; requestId?: string; detail?: unknown },
+  ) {
     super(formatErrorMessage(message, options.requestId));
     this.name = "ApiError";
     this.status = options.status;
     this.code = options.code;
     this.requestId = options.requestId;
+    this.detail = options.detail;
   }
 }
 
@@ -66,13 +79,6 @@ export type ClientErrorReport = {
 };
 
 export type ProjectSummary = Project & { keyCount: number; prodAccess: boolean };
-
-export type ImportPreviewResponse = {
-  heading: string | null;
-  totalPairs: number;
-  skipped: number;
-  preview: Array<{ key: string; value: string }>;
-};
 
 export type ImportCommitResponse = {
   projectId: string;
@@ -89,9 +95,42 @@ export type SecretMutationPayload = {
   type: SecretType;
   environment: Environment;
   keyName: string;
-  value: string;
+  value?: string;
+  encryptedValue?: EncryptedSecretValue;
   tags: string[];
   notes: string;
+};
+
+export type VaultProfileResponse = {
+  configured: boolean;
+  publicKey?: JsonWebKey;
+  encryptedPrivateKey?: EncryptedPrivateKey;
+  kdf?: VaultKdfParams;
+  updatedAt?: string;
+};
+
+export type VaultProfileUpsertPayload = {
+  publicKey: JsonWebKey;
+  encryptedPrivateKey: EncryptedPrivateKey;
+  kdf: VaultKdfParams;
+};
+
+export type ProjectVaultKeyResponse = {
+  projectId: string;
+  userId: string;
+  encryptedProjectKey: ProjectVaultKeyEnvelope;
+  updatedAt: string;
+};
+
+export type ProjectVaultMemberStatus = {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: Role;
+  vaultConfigured: boolean;
+  publicKey?: JsonWebKey;
+  hasProjectKey: boolean;
+  projectKeyUpdatedAt?: string | null;
 };
 
 export type RegisterPurpose = "personal" | "organization";
@@ -211,10 +250,34 @@ function getPayloadMessage(payload: { detail?: unknown; message?: unknown } | nu
   if (typeof payload?.detail === "string" && payload.detail.trim() !== "") {
     return payload.detail;
   }
+  if (
+    payload?.detail &&
+    typeof payload.detail === "object" &&
+    typeof (payload.detail as { message?: unknown }).message === "string"
+  ) {
+    const detailMessage = (payload.detail as { message?: string }).message;
+    if (detailMessage && detailMessage.trim() !== "") {
+      return detailMessage;
+    }
+  }
   if (typeof payload?.message === "string" && payload.message.trim() !== "") {
     return payload.message;
   }
   return "";
+}
+
+function getPayloadCode(payload: { detail?: unknown; code?: unknown } | null) {
+  if (typeof payload?.code === "string" && payload.code.trim() !== "") {
+    return payload.code;
+  }
+  if (
+    payload?.detail &&
+    typeof payload.detail === "object" &&
+    typeof (payload.detail as { code?: unknown }).code === "string"
+  ) {
+    return (payload.detail as { code: string }).code;
+  }
+  return undefined;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -241,6 +304,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     }
   }
 
+  if (response.status === 401 && options._isRetry) {
+    window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));
+  }
+
   if (!response.ok) {
     const contentType = response.headers.get("content-type") ?? "";
 
@@ -252,10 +319,15 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
         requestId?: unknown;
       } | null;
       const requestId = getResponseRequestId(response, payload ?? undefined);
-      const code = typeof payload?.code === "string" ? payload.code : undefined;
+      const code = getPayloadCode(payload);
       const message = getPayloadMessage(payload);
       if (message) {
-        throw new ApiError(message, { status: response.status, code, requestId });
+        throw new ApiError(message, {
+          status: response.status,
+          code,
+          requestId,
+          detail: payload?.detail,
+        });
       }
 
       const fallback = payload ? JSON.stringify(payload) : "";
@@ -263,6 +335,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
         status: response.status,
         code,
         requestId,
+        detail: payload?.detail,
       });
     }
 
@@ -294,7 +367,7 @@ export async function reportClientError(payload: ClientErrorReport) {
         source: payload.source,
         path: payload.path ?? window.location.pathname,
         requestId: payload.requestId,
-        componentStack: payload.componentStack,
+        componentStack: payload.componentStack?.slice(0, 4_000),
         metadata: payload.metadata ?? {},
       }),
       credentials: "include",
@@ -400,6 +473,17 @@ export function fetchSessions() {
   return request<SessionInfo[]>("/me/sessions");
 }
 
+export function fetchVaultProfile() {
+  return request<VaultProfileResponse>("/me/vault-profile");
+}
+
+export function saveVaultProfile(payload: VaultProfileUpsertPayload) {
+  return request<VaultProfileResponse>("/me/vault-profile", {
+    method: "PUT",
+    body: payload,
+  });
+}
+
 export function revokeSession(sessionId: string) {
   return request<{ ok: boolean }>(`/me/sessions/${sessionId}`, { method: "DELETE" });
 }
@@ -459,7 +543,14 @@ export function deleteProjectSecret(params: { secretId: string }) {
 }
 
 export function revealSecretValue(params: { secretId: string; reason: string }) {
-  return request<{ secretId: string; projectId: string; keyName: string; value: string }>(`/secrets/${params.secretId}/reveal`, {
+  return request<{
+    secretId: string;
+    projectId: string;
+    keyName: string;
+    value?: string;
+    encryptedValue?: EncryptedSecretValue;
+    encryptionMode?: "backend" | "client";
+  }>(`/secrets/${params.secretId}/reveal`, {
     query: { reason: params.reason },
   });
 }
@@ -522,59 +613,6 @@ export function fetchAudit(params: {
       userEmail: params.userEmail,
       from: params.from,
       to: params.to,
-    },
-  });
-}
-
-export function previewImport(content: string) {
-  return request<ImportPreviewResponse>("/imports/preview", {
-    method: "POST",
-    body: { content },
-  });
-}
-
-export function commitImport(params: {
-  projectId: string;
-  environment: Environment;
-  content: string;
-  provider: string;
-  type: SecretType;
-  conflictStrategy: "skip" | "overwrite";
-  tags: string[];
-}) {
-  return request<ImportCommitResponse>("/imports/commit", {
-    method: "POST",
-    body: {
-      projectId: params.projectId,
-      environment: params.environment,
-      content: params.content,
-      provider: params.provider,
-      type: params.type,
-      conflictStrategy: params.conflictStrategy,
-      tags: params.tags,
-    },
-  });
-}
-
-export function exportProject(params: { projectId: string; env: Environment; format: "env" | "json"; tag?: string; reason: string }) {
-  return request<string>(`/exports/${params.projectId}`, {
-    responseType: "text",
-    query: {
-      env: params.env,
-      format: params.format,
-      tag: params.tag,
-      reason: params.reason,
-    },
-  });
-}
-
-export function exportProjectAllEnvs(params: { projectId: string; format: "env" | "json"; tag?: string; reason: string }) {
-  return request<string>(`/exports/${params.projectId}/all`, {
-    responseType: "text",
-    query: {
-      format: params.format,
-      tag: params.tag,
-      reason: params.reason,
     },
   });
 }
@@ -684,6 +722,28 @@ export function updateProjectMemberRole(params: { projectId: string; userId: str
   });
 }
 
+export function fetchMyProjectVaultKey(projectId: string) {
+  return request<ProjectVaultKeyResponse>(`/projects/manage/${projectId}/vault-key`);
+}
+
+export function fetchProjectVaultMembers(projectId: string) {
+  return request<ProjectVaultMemberStatus[]>(`/projects/manage/${projectId}/vault-members`);
+}
+
+export function saveProjectVaultKey(params: {
+  projectId: string;
+  userId: string;
+  encryptedProjectKey: ProjectVaultKeyEnvelope;
+}) {
+  return request<ProjectVaultKeyResponse>(
+    `/projects/manage/${params.projectId}/vault-keys/${params.userId}`,
+    {
+      method: "PUT",
+      body: { encryptedProjectKey: params.encryptedProjectKey },
+    },
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Organization (project-admin scoped)
 // ---------------------------------------------------------------------------
@@ -762,6 +822,22 @@ export function requestPasswordReset(params: { email: string; redirectTo: string
   return request<{ message: string }>("/auth/forgot-password", {
     method: "POST",
     body: { email: params.email },
+  });
+}
+
+export function verifyEmail(params: { token: string }) {
+  return request<{ message: string }>("/auth/verify-email", {
+    method: "POST",
+    body: { token: params.token },
+    skipAuthRefresh: true,
+  });
+}
+
+export function resendEmailVerification(params: { email: string }) {
+  return request<{ message: string }>("/auth/resend-verification", {
+    method: "POST",
+    body: { email: params.email },
+    skipAuthRefresh: true,
   });
 }
 

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { exportProject, exportProjectAllEnvs } from "../api/client";
 import type { Environment } from "../types";
 import { useAppUi } from "./AppUiContext";
 import { Modal } from "./Modal";
@@ -16,6 +15,13 @@ type ExportModalProps = {
   projectName: string;
   activeEnv: Environment;
   availableTags: string[];
+  onBuildExport: (params: {
+    scope: ExportScope;
+    env: Environment;
+    format: ExportFormat;
+    tag?: string;
+    reason: string;
+  }) => Promise<string>;
 };
 
 type ExportScope = "current" | "all";
@@ -40,7 +46,14 @@ function downloadAsFile(content: string, fileName: string, mimeType: string) {
   URL.revokeObjectURL(url);
 }
 
-export function ExportModal({ open, onClose, projectId, projectName, activeEnv, availableTags }: ExportModalProps) {
+export function ExportModal({
+  open,
+  onClose,
+  projectName,
+  activeEnv,
+  availableTags,
+  onBuildExport,
+}: ExportModalProps) {
   const { copyWithTimer, showToast } = useAppUi();
 
   const [scope, setScope] = useState<ExportScope>("current");
@@ -68,26 +81,28 @@ export function ExportModal({ open, onClose, projectId, projectName, activeEnv, 
     onClose();
   };
 
-  const fetchExport = async (): Promise<string> => {
-    const tag = selectedTag === "all" ? undefined : selectedTag;
-    if (scope === "all") {
-      return exportProjectAllEnvs({ projectId, format, tag, reason: reason.trim() });
-    }
-    return exportProject({ projectId, env: activeEnv, format, tag, reason: reason.trim() });
+  const buildExport = async (): Promise<string> => {
+    return onBuildExport({
+      scope,
+      env: activeEnv,
+      format,
+      tag: selectedTag === "all" ? undefined : selectedTag,
+      reason: reason.trim(),
+    });
   };
 
   const handleCopyToClipboard = async () => {
     if (needsProdConfirm && !prodConfirmed) {
-      setErrorMessage("Prod ortamını içeren aktarım için onay gereklidir.");
+      setErrorMessage("Prod ortamini iceren aktarim icin onay gereklidir.");
       return;
     }
     try {
       setLoading(true);
       setErrorMessage("");
-      const payload = await fetchExport();
+      const payload = await buildExport();
       await copyWithTimer({
         value: payload,
-        successMessage: `${format.toUpperCase()} dışarı aktarımı panoya kopyalandı`,
+        successMessage: `${format.toUpperCase()} disari aktarim panoya kopyalandi`,
       });
       handleClose();
     } catch (error) {
@@ -99,17 +114,17 @@ export function ExportModal({ open, onClose, projectId, projectName, activeEnv, 
 
   const handleDownloadFile = async () => {
     if (needsProdConfirm && !prodConfirmed) {
-      setErrorMessage("Prod ortamını içeren aktarım için onay gereklidir.");
+      setErrorMessage("Prod ortamini iceren aktarim icin onay gereklidir.");
       return;
     }
     try {
       setLoading(true);
       setErrorMessage("");
-      const payload = await fetchExport();
+      const payload = await buildExport();
       const fileName = buildFileName(projectName, scope, activeEnv, format);
       const mimeType = format === "env" ? "text/plain" : "application/json";
       downloadAsFile(payload, fileName, mimeType);
-      showToast(`${fileName} dosyası indirildi`, "success");
+      showToast(`${fileName} dosyasi indirildi`, "success");
       handleClose();
     } catch (error) {
       if (error instanceof Error) setErrorMessage(error.message);
@@ -119,13 +134,13 @@ export function ExportModal({ open, onClose, projectId, projectName, activeEnv, 
   };
 
   return (
-    <Modal open={open} onClose={handleClose} title="Dışarı Aktar">
+    <Modal open={open} onClose={handleClose} title="Disari Aktar">
       <div className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="export-scope">Kapsam</Label>
           <Select id="export-scope" value={scope} onChange={(e) => { setScope(e.target.value as ExportScope); setProdConfirmed(false); }}>
             <option value="current">Mevcut ortam ({activeEnv.toUpperCase()})</option>
-            <option value="all">Tüm ortamlar</option>
+            <option value="all">Tum ortamlar</option>
           </Select>
         </div>
 
@@ -141,7 +156,7 @@ export function ExportModal({ open, onClose, projectId, projectName, activeEnv, 
           <div className="space-y-2">
             <Label htmlFor="export-tag">Etiket Filtresi</Label>
             <Select id="export-tag" value={selectedTag} onChange={(e) => setSelectedTag(e.target.value)}>
-              <option value="all">Tüm etiketler</option>
+              <option value="all">Tum etiketler</option>
               {availableTags.map((tag) => (
                 <option key={tag} value={tag}>{tag}</option>
               ))}
@@ -150,13 +165,13 @@ export function ExportModal({ open, onClose, projectId, projectName, activeEnv, 
         )}
 
         <div className="space-y-2">
-          <Label htmlFor="export-reason">Dışarı aktarma nedeni</Label>
+          <Label htmlFor="export-reason">Disari aktarma nedeni</Label>
           <Textarea
             id="export-reason"
             rows={3}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="Örn: CI pipeline env dosyası güncellemesi"
+            placeholder="Orn: CI pipeline env dosyasi guncellemesi"
           />
         </div>
 
@@ -170,7 +185,7 @@ export function ExportModal({ open, onClose, projectId, projectName, activeEnv, 
                 onChange={(e) => setProdConfirmed(e.target.checked)}
                 className="rounded"
               />
-              Prod ortamı hassas veri içerir. Dışarı aktarımı onaylıyorum.
+              Prod ortami hassas veri icerir. Disari aktarimi onayliyorum.
             </label>
           </div>
         )}
@@ -188,7 +203,7 @@ export function ExportModal({ open, onClose, projectId, projectName, activeEnv, 
             size="sm"
           >
             <Copy className="h-4 w-4" />
-            {loading ? "Yükleniyor..." : "Panoya Kopyala"}
+            {loading ? "Yukleniyor..." : "Panoya Kopyala"}
           </Button>
           <Button
             variant="outline"
@@ -197,10 +212,10 @@ export function ExportModal({ open, onClose, projectId, projectName, activeEnv, 
             size="sm"
           >
             <Download className="h-4 w-4" />
-            {loading ? "Yükleniyor..." : "Dosya İndir"}
+            {loading ? "Yukleniyor..." : "Dosya Indir"}
           </Button>
           <Button variant="ghost" onClick={handleClose} size="sm">
-            İptal
+            Iptal
           </Button>
         </div>
       </div>

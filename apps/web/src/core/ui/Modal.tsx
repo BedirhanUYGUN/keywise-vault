@@ -24,6 +24,10 @@ export function Modal({ open, onClose, title, children, className }: ModalProps)
       } else {
         dialog.setAttribute("open", "");
       }
+      const focusTarget = dialog.querySelector<HTMLElement>(
+        "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
+      );
+      focusTarget?.focus();
     } else if (!open && dialog.open) {
       if (typeof dialog.close === "function") {
         dialog.close();

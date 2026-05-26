@@ -7,6 +7,7 @@ import {
   createProject,
   deleteProject,
   fetchOrganizationInvites,
+  fetchProjectVaultMembers,
   fetchServiceTokens,
   fetchProjectDetails,
   fetchUsers,
@@ -17,8 +18,12 @@ import {
   updateEnvironmentAccess,
   updateProjectMemberRole,
   updateProject,
+  saveProjectVaultKey,
+  type ProjectVaultMemberStatus,
 } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
+import { getProjectVaultKey } from "@core/crypto/vaultSession";
+import { wrapProjectVaultKey } from "@core/crypto/vaultIdentity";
 import { formatDateTimeTr } from "@core/format";
 import { useProjectData } from "@core/projects/ProjectDataContext";
 import type { Environment, Invite, ManagedUser, ProjectDetail, Role, ServiceTokenInfo } from "@core/types";
@@ -28,6 +33,7 @@ import { Button } from "@core/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/ui/Card";
 import { Input } from "@core/ui/Input";
 import { Label } from "@core/ui/Label";
+import { Modal } from "@core/ui/Modal";
 import { Select } from "@core/ui/Select";
 import { Spinner } from "@core/ui/Spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@core/ui/Tabs";
@@ -37,7 +43,12 @@ const roleOptions: Role[] = ["admin", "member", "viewer"];
 const roleLabels: Record<Role, string> = { admin: "Yönetici", member: "Üye", viewer: "İzleyici" };
 const envOptions: Environment[] = ["local", "dev", "prod"];
 
-type TeamAccessTab = "projects" | "members" | "invites" | "tokens";
+type TeamAccessTab = "projects" | "members" | "vault" | "invites" | "tokens";
+
+type VaultPromptState = {
+  value: string;
+  resolve: (value: string | null) => void;
+};
 
 export function TeamAccessPage() {
   const { user } = useAuth();
@@ -72,6 +83,9 @@ export function TeamAccessPage() {
   const [expiresInHours, setExpiresInHours] = useState(720);
   const [maxUses, setMaxUses] = useState(0);
   const [latestInviteCode, setLatestInviteCode] = useState<string | null>(null);
+  const [vaultMembers, setVaultMembers] = useState<ProjectVaultMemberStatus[]>([]);
+  const [loadingVaultMembers, setLoadingVaultMembers] = useState(false);
+  const [vaultPrompt, setVaultPrompt] = useState<VaultPromptState | null>(null);
 
   const parseErrorMessage = (message: string) => {
     if (message.includes("Forbidden") || message.includes("403")) {
@@ -122,10 +136,23 @@ export function TeamAccessPage() {
     }
   }, [selected]);
 
+  const loadVaultMembers = async (projectId: string) => {
+    setLoadingVaultMembers(true);
+    try {
+      setVaultMembers(await fetchProjectVaultMembers(projectId));
+    } catch (error) {
+      setVaultMembers([]);
+      if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
+    } finally {
+      setLoadingVaultMembers(false);
+    }
+  };
+
   useEffect(() => {
     if (!selected) {
       setServiceTokens([]);
       setInvites([]);
+      setVaultMembers([]);
       return;
     }
     void fetchServiceTokens(selected.id)
@@ -134,7 +161,24 @@ export function TeamAccessPage() {
     void fetchOrganizationInvites(selected.id)
       .then((rows) => setInvites(rows))
       .catch((error: Error) => setErrorMessage(parseErrorMessage(error.message)));
+    void loadVaultMembers(selected.id);
   }, [selectedId]);
+
+  const requestVaultPassword = () =>
+    new Promise<string | null>((resolve) => {
+      setVaultPrompt({ value: "", resolve });
+    });
+
+  const closeVaultPrompt = () => {
+    vaultPrompt?.resolve(null);
+    setVaultPrompt(null);
+  };
+
+  const submitVaultPrompt = () => {
+    if (!vaultPrompt) return;
+    vaultPrompt.resolve(vaultPrompt.value);
+    setVaultPrompt(null);
+  };
 
   const handleCreate = async () => {
     if (!createForm.name.trim() || !createForm.slug.trim()) {
@@ -265,6 +309,33 @@ export function TeamAccessPage() {
       });
       showToast("Ortam erişimi güncellendi", "success");
       await refreshProjects();
+    } catch (error) {
+      if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
+    }
+  };
+
+  const handleWrapProjectVaultKey = async (member: ProjectVaultMemberStatus) => {
+    if (!selected || !user) return;
+    if (!member.publicKey) {
+      showToast("Uye once kendi vault kurulumunu tamamlamali", "error");
+      return;
+    }
+
+    try {
+      setErrorMessage("");
+      const projectKey = await getProjectVaultKey({
+        projectId: selected.id,
+        userId: user.id,
+        allowCreate: false,
+      }, requestVaultPassword);
+      const encryptedProjectKey = await wrapProjectVaultKey(projectKey, member.publicKey);
+      await saveProjectVaultKey({
+        projectId: selected.id,
+        userId: member.userId,
+        encryptedProjectKey,
+      });
+      showToast("Project vault key uye icin paylasildi", "success");
+      await loadVaultMembers(selected.id);
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
     }
@@ -513,6 +584,7 @@ export function TeamAccessPage() {
               <TabsList className="flex w-full justify-start overflow-x-auto">
                 <TabsTrigger value="projects">Projeler</TabsTrigger>
                 <TabsTrigger value="members">Üyeler</TabsTrigger>
+                <TabsTrigger value="vault">Vault</TabsTrigger>
                 <TabsTrigger value="invites">Davetler</TabsTrigger>
                 <TabsTrigger value="tokens">Servis Tokenları</TabsTrigger>
               </TabsList>
@@ -723,6 +795,62 @@ export function TeamAccessPage() {
             </Card>
               </TabsContent>
 
+              <TabsContent value="vault" className="space-y-4">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-sm flex items-center gap-2">
+                      <Key className="h-4 w-4" />
+                      Vault Key Paylasimi
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {loadingVaultMembers && <Spinner text="Vault durumlari yukleniyor..." />}
+                    {!loadingVaultMembers && vaultMembers.length === 0 && (
+                      <p className="text-sm text-[var(--muted-foreground)]">
+                        Vault durumu bulunamadi.
+                      </p>
+                    )}
+                    {vaultMembers.map((member) => {
+                      const isSelf = member.userId === user.id;
+                      const canWrap = Boolean(member.publicKey && !member.hasProjectKey && !isSelf);
+                      return (
+                        <div
+                          key={member.userId}
+                          className="flex flex-wrap items-center gap-3 rounded-md border border-[var(--border)] px-3 py-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-medium text-[var(--foreground)] truncate">
+                              {member.displayName}
+                            </div>
+                            <div className="text-xs text-[var(--muted-foreground)] truncate">
+                              {member.email}
+                            </div>
+                          </div>
+                          <Badge variant={member.vaultConfigured ? "success" : "secondary"}>
+                            {member.vaultConfigured ? "Vault aktif" : "Vault yok"}
+                          </Badge>
+                          <Badge variant={member.hasProjectKey ? "success" : "secondary"}>
+                            {member.hasProjectKey ? "Key paylasildi" : "Key eksik"}
+                          </Badge>
+                          <div className="text-xs text-[var(--muted-foreground)] min-w-[130px]">
+                            {formatDateTimeTr(member.projectKeyUpdatedAt ?? null, "Guncelleme yok")}
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void handleWrapProjectVaultKey(member)}
+                            disabled={!canWrap}
+                          >
+                            <Key className="h-3.5 w-3.5" />
+                            Key Paylas
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </CardContent>
+                </Card>
+              </TabsContent>
+
               <TabsContent value="invites" className="space-y-4">
                 <Card>
                   <CardHeader>
@@ -868,11 +996,9 @@ export function TeamAccessPage() {
                       {latestServiceToken}
                     </code>
                     <p className="text-xs text-[var(--muted-foreground)]">
-                      Bu değer sadece bir kez gösterilir. CI/CD sisteminize şimdi ekleyin.
+                      Bu deger sadece bir kez gosterilir. Plaintext export gecici olarak kapali; tokeni ileride
+                      sifreli otomasyon akisi icin saklayin.
                     </p>
-                    <pre className="text-xs font-mono bg-[var(--muted)] rounded px-3 py-2 overflow-x-auto whitespace-pre-wrap break-all">
-                      {`curl -H "X-Service-Token: ${latestServiceToken}" "${window.location.origin.includes("localhost") ? "http://localhost:4000" : window.location.origin}/service-access/projects/${selected.slug}/exports?env=dev&format=env"`}
-                    </pre>
                   </div>
                 )}
 
@@ -922,6 +1048,45 @@ export function TeamAccessPage() {
           </div>
         )}
       </div>
+      <Modal
+        open={vaultPrompt !== null}
+        onClose={closeVaultPrompt}
+        title="Vault Sifresi"
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submitVaultPrompt();
+          }}
+        >
+          <p className="text-sm text-[var(--muted-foreground)]">
+            Project key'i uye icin wrap etmek uzere vault sifrenizi girin.
+          </p>
+          <div className="space-y-1.5">
+            <Label htmlFor="team-vault-password">Vault sifresi</Label>
+            <Input
+              id="team-vault-password"
+              type="password"
+              autoFocus
+              value={vaultPrompt?.value ?? ""}
+              onChange={(event) =>
+                setVaultPrompt((current) =>
+                  current ? { ...current, value: event.target.value } : current,
+                )
+              }
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={closeVaultPrompt}>
+              Vazgec
+            </Button>
+            <Button type="submit" disabled={!vaultPrompt?.value.trim()}>
+              Devam Et
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

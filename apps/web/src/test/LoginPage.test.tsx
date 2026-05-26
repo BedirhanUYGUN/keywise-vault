@@ -7,11 +7,32 @@ import { LoginPage } from "@features/auth/LoginPage";
 const mockLogin = vi.fn();
 const mockNavigate = vi.fn();
 const mockRequestPasswordReset = vi.fn();
+const mockResendEmailVerification = vi.fn();
 const authState = { isAuthenticated: false, loading: false };
 
-vi.mock("@core/api/client", () => ({
-  requestPasswordReset: (...args: unknown[]) => mockRequestPasswordReset(...args),
-}));
+vi.mock("@core/api/client", () => {
+  class ApiError extends Error {
+    status: number;
+    code?: string;
+    detail?: unknown;
+    constructor(
+      message: string,
+      opts: { status: number; code?: string; detail?: unknown },
+    ) {
+      super(message);
+      this.name = "ApiError";
+      this.status = opts.status;
+      this.code = opts.code;
+      this.detail = opts.detail;
+    }
+  }
+  return {
+    ApiError,
+    requestPasswordReset: (...args: unknown[]) => mockRequestPasswordReset(...args),
+    resendEmailVerification: (...args: unknown[]) =>
+      mockResendEmailVerification(...args),
+  };
+});
 
 vi.mock("@core/auth/AuthContext", () => ({
   useAuth: () => ({
@@ -114,6 +135,35 @@ describe("LoginPage", () => {
 
     await waitFor(() => {
       expect(screen.getByText(/bağlanılamıyor/i)).toBeInTheDocument();
+    });
+  });
+
+  it("dogrulanmamis email icin tekrar gonder butonu gosterir", async () => {
+    const { ApiError } = await import("@core/api/client");
+    mockLogin.mockRejectedValueOnce(
+      new ApiError("E-posta adresinizi doğrulayın.", {
+        status: 403,
+        code: "email_not_verified",
+        detail: { code: "email_not_verified", email: "admin@test.com" },
+      }),
+    );
+    mockResendEmailVerification.mockResolvedValueOnce(undefined);
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.type(screen.getByPlaceholderText(/ornek@sirket/i), "admin@test.com");
+    await user.type(screen.getByPlaceholderText(/Şifrenizi girin/i), "Strong1!a");
+    await user.click(screen.getByRole("button", { name: /Giriş Yap/i }));
+
+    const resendButton = await screen.findByRole("button", {
+      name: /Doğrulama Bağlantısını Tekrar Gönder/i,
+    });
+    await user.click(resendButton);
+
+    await waitFor(() => {
+      expect(mockResendEmailVerification).toHaveBeenCalledWith({
+        email: "admin@test.com",
+      });
     });
   });
 

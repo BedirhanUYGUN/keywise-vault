@@ -4,6 +4,13 @@ export type Environment = "local" | "dev" | "prod";
 
 export type SecretType = string;
 
+export type EncryptedSecretValue = {
+  scheme: "zkn-v1";
+  algorithm: "AES-256-GCM";
+  nonce: string;
+  ciphertext: string;
+};
+
 export type Project = {
   id: string;
   name: string;
@@ -39,6 +46,8 @@ export type Secret = {
   keyName: string;
   version: number;
   valueMasked: string;
+  encryptionMode: "backend" | "client";
+  encryptedValue?: EncryptedSecretValue | null;
   updatedAt: string;
   tags: string[];
   notes: string;
@@ -142,6 +151,18 @@ export type AuditAction =
   | "invite_rotated"
   | "invite_revoked"
   | "member_joined"
+  | "member_added"
+  | "member_removed"
+  | "member_role_changed"
+  | "project_created"
+  | "project_updated"
+  | "project_deleted"
+  | "env_access_changed"
+  | "service_token_created"
+  | "service_token_revoked"
+  | "user_created"
+  | "user_updated"
+  | "user_disabled"
   | "service_exported"
   | "import_preview"
   | "import_commit";
@@ -151,7 +172,7 @@ export type AuditEvent = {
   action: AuditAction;
   actor: string;
   projectId: string;
-  secretName: string;
+  secretName: string | null;
   occurredAt: string;
 };
 

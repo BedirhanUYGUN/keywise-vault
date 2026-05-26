@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { previewImport, commitImport, type ImportPreviewResponse, type ImportCommitResponse } from "../api/client";
-import type { Environment } from "../types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ImportCommitResponse } from "../api/client";
+import { parseSecretImportContent, type ImportSecretPair } from "../crypto/secretTransfer";
+import type { Environment, SecretType } from "../types";
 import { useAppUi } from "./AppUiContext";
 import { Modal } from "./Modal";
 import { Button } from "./Button";
@@ -8,7 +9,6 @@ import { Label } from "./Label";
 import { Select } from "./Select";
 import { Textarea } from "./Textarea";
 import { Badge } from "./Badge";
-import { Spinner } from "./Spinner";
 import { Upload } from "lucide-react";
 
 type ImportModalProps = {
@@ -18,63 +18,53 @@ type ImportModalProps = {
   projectName: string;
   activeEnv: Environment;
   onImported: () => void;
+  onImportPairs: (params: {
+    environment: Environment;
+    pairs: ImportSecretPair[];
+    provider: string;
+    type: SecretType;
+    conflictStrategy: "skip" | "overwrite";
+    tags: string[];
+  }) => Promise<ImportCommitResponse>;
 };
 
 type ModalPhase = "input" | "result";
 
-export function ImportModal({ open, onClose, projectId, projectName, activeEnv, onImported }: ImportModalProps) {
+export function ImportModal({
+  open,
+  onClose,
+  projectName,
+  activeEnv,
+  onImported,
+  onImportPairs,
+}: ImportModalProps) {
   const { showToast } = useAppUi();
 
   const [phase, setPhase] = useState<ModalPhase>("input");
   const [env, setEnv] = useState<Environment>(activeEnv);
   const [content, setContent] = useState("");
-  const [preview, setPreview] = useState<ImportPreviewResponse | null>(null);
   const [summary, setSummary] = useState<ImportCommitResponse | null>(null);
   const [loading, setLoading] = useState(false);
-  const [previewLoading, setPreviewLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const preview = useMemo(
+    () => (content.trim() ? parseSecretImportContent(content) : null),
+    [content],
+  );
 
   const resetState = useCallback(() => {
     setPhase("input");
     setEnv(activeEnv);
     setContent("");
-    setPreview(null);
     setSummary(null);
     setLoading(false);
-    setPreviewLoading(false);
     setErrorMessage("");
   }, [activeEnv]);
 
   useEffect(() => {
     if (open) resetState();
   }, [open, resetState]);
-
-  // Debounced preview
-  useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (!content.trim()) {
-      setPreview(null);
-      return;
-    }
-    debounceRef.current = setTimeout(async () => {
-      try {
-        setPreviewLoading(true);
-        setErrorMessage("");
-        const result = await previewImport(content);
-        setPreview(result);
-      } catch (err) {
-        if (err instanceof Error) setErrorMessage(err.message);
-      } finally {
-        setPreviewLoading(false);
-      }
-    }, 500);
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, [content]);
 
   const handleClose = () => {
     resetState();
@@ -104,13 +94,17 @@ export function ImportModal({ open, onClose, projectId, projectName, activeEnv, 
   };
 
   const handleCommit = async () => {
+    if (!preview || preview.pairs.length === 0) {
+      setErrorMessage("Iceri aktarilacak key bulunamadi.");
+      return;
+    }
+
     try {
       setLoading(true);
       setErrorMessage("");
-      const result = await commitImport({
-        projectId,
+      const result = await onImportPairs({
         environment: env,
-        content,
+        pairs: preview.pairs,
         provider: "Imported",
         type: "key",
         conflictStrategy: "skip",
@@ -119,7 +113,7 @@ export function ImportModal({ open, onClose, projectId, projectName, activeEnv, 
       setSummary(result);
       setPhase("result");
       onImported();
-      showToast("İçeri aktarım işlemi tamamlandı", "success");
+      showToast("Iceri aktarim islemi tamamlandi", "success");
     } catch (err) {
       if (err instanceof Error) setErrorMessage(err.message);
     } finally {
@@ -129,14 +123,14 @@ export function ImportModal({ open, onClose, projectId, projectName, activeEnv, 
 
   if (phase === "result" && summary) {
     return (
-      <Modal open={open} onClose={handleClose} title="İçeri Aktarım Sonucu">
+      <Modal open={open} onClose={handleClose} title="Iceri Aktarim Sonucu">
         <div className="space-y-4">
           <p className="text-sm text-[var(--muted-foreground)]">
-            <strong>{projectName}</strong> — {summary.environment.toUpperCase()}
+            <strong>{projectName}</strong> - {summary.environment.toUpperCase()}
           </p>
           <div className="flex flex-wrap gap-2">
             <Badge variant="success">{summary.inserted} eklenen</Badge>
-            <Badge variant="warning">{summary.updated} güncellenen</Badge>
+            <Badge variant="warning">{summary.updated} guncellenen</Badge>
             <Badge variant="secondary">{summary.skipped} atlanan</Badge>
             <Badge variant="outline">{summary.total} toplam</Badge>
           </div>
@@ -149,9 +143,8 @@ export function ImportModal({ open, onClose, projectId, projectName, activeEnv, 
   }
 
   return (
-    <Modal open={open} onClose={handleClose} title="İçeri Aktar">
+    <Modal open={open} onClose={handleClose} title="Iceri Aktar">
       <div className="space-y-4">
-        {/* Environment selector */}
         <div className="space-y-2">
           <Label htmlFor="import-environment">Ortam</Label>
           <Select id="import-environment" value={env} onChange={(e) => setEnv(e.target.value as Environment)}>
@@ -161,7 +154,6 @@ export function ImportModal({ open, onClose, projectId, projectName, activeEnv, 
           </Select>
         </div>
 
-        {/* Drop zone */}
         <div
           className="flex cursor-pointer flex-col items-center gap-2 rounded-md border-2 border-dashed border-[var(--border)] p-4 text-sm text-[var(--muted-foreground)] transition-colors hover:border-[var(--primary)]"
           onClick={() => fileInputRef.current?.click()}
@@ -169,7 +161,7 @@ export function ImportModal({ open, onClose, projectId, projectName, activeEnv, 
           onDrop={handleDrop}
         >
           <Upload className="h-5 w-5" />
-          <span>Dosya sürükle veya tıklayarak seç (.env, .txt)</span>
+          <span>Dosya surukle veya tiklayarak sec (.env, .txt)</span>
           <input
             ref={fileInputRef}
             type="file"
@@ -179,9 +171,8 @@ export function ImportModal({ open, onClose, projectId, projectName, activeEnv, 
           />
         </div>
 
-        {/* Textarea */}
         <div className="space-y-2">
-          <Label htmlFor="import-content">veya yapıştır</Label>
+          <Label htmlFor="import-content">veya yapistir</Label>
           <Textarea
             id="import-content"
             rows={6}
@@ -191,45 +182,37 @@ export function ImportModal({ open, onClose, projectId, projectName, activeEnv, 
           />
         </div>
 
-        {/* Preview */}
-        {previewLoading && (
-          <div className="flex items-center gap-2 text-sm text-[var(--muted-foreground)]">
-            <Spinner text="Önizleme yükleniyor..." />
-          </div>
-        )}
-        {preview && !previewLoading && (
+        {preview && (
           <div className="space-y-2 rounded-md border border-[var(--border)] p-3">
             <div className="flex items-center gap-3 text-sm">
-              <Badge variant="outline">{preview.totalPairs} çift</Badge>
+              <Badge variant="outline">{preview.pairs.length} cift</Badge>
               {preview.skipped > 0 && <Badge variant="warning">{preview.skipped} atlanan</Badge>}
             </div>
             <div className="max-h-32 overflow-y-auto text-xs font-mono text-[var(--muted-foreground)]">
-              {preview.preview.map((pair) => (
+              {preview.pairs.slice(0, 50).map((pair) => (
                 <div key={pair.key}>{pair.key}=***</div>
               ))}
             </div>
           </div>
         )}
 
-        {/* Error */}
         {errorMessage && (
           <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-3 py-2 text-sm text-[var(--destructive)]">
             {errorMessage}
           </div>
         )}
 
-        {/* Actions */}
         <div className="flex gap-2 pt-2">
           <Button
             size="sm"
             onClick={() => void handleCommit()}
-            disabled={loading || !preview || preview.totalPairs === 0}
+            disabled={loading || !preview || preview.pairs.length === 0}
           >
             <Upload className="h-4 w-4" />
-            {loading ? "Yükleniyor..." : "İçeri Aktar"}
+            {loading ? "Yukleniyor..." : "Iceri Aktar"}
           </Button>
           <Button variant="ghost" size="sm" onClick={handleClose}>
-            İptal
+            Iptal
           </Button>
         </div>
       </div>

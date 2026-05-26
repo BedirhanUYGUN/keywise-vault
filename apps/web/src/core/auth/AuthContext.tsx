@@ -1,6 +1,13 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { bootstrapSession, fetchMe, loginWithCredentials, logoutSession } from "../api/client";
+import {
+  AUTH_UNAUTHORIZED_EVENT,
+  bootstrapSession,
+  fetchMe,
+  loginWithCredentials,
+  logoutSession,
+} from "../api/client";
+import { resetVaultSession } from "../crypto/vaultSession";
 import type { User } from "../types";
 
 type AuthContextValue = {
@@ -44,6 +51,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      resetVaultSession();
+      setUser(null);
+    };
+    window.addEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
+    return () => {
+      window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
+    };
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       isAuthenticated: user !== null,
@@ -66,6 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } catch {
           // ignore network errors on logout
         }
+        resetVaultSession();
         setUser(null);
       },
       refreshUser: async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { requestPasswordReset } from "@core/api/client";
+import { ApiError, requestPasswordReset, resendEmailVerification } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
 import { Button } from "@core/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@core/ui/Card";
@@ -17,6 +17,9 @@ export function LoginPage() {
   const [resetEmail, setResetEmail] = useState("");
   const [showResetForm, setShowResetForm] = useState(false);
   const [resetMessage, setResetMessage] = useState("");
+  const [unverifiedEmail, setUnverifiedEmail] = useState("");
+  const [resendVerificationMessage, setResendVerificationMessage] = useState("");
+  const [resendVerificationLoading, setResendVerificationLoading] = useState(false);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -27,6 +30,8 @@ export function LoginPage() {
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setErrorMessage("");
+    setUnverifiedEmail("");
+    setResendVerificationMessage("");
 
     if (!email.trim() || !password.trim()) {
       setErrorMessage("E-posta ve şifre alanları zorunludur.");
@@ -37,6 +42,16 @@ export function LoginPage() {
       await login(email.trim(), password);
       navigate("/", { replace: true });
     } catch (error) {
+      if (error instanceof ApiError && error.code === "email_not_verified") {
+        const detail = error.detail as { email?: string } | undefined;
+        setUnverifiedEmail(detail?.email ?? email.trim());
+        setErrorMessage("E-posta adresinizi doğrulayın.");
+        return;
+      }
+      if (error instanceof ApiError && error.status === 401) {
+        setErrorMessage("E-posta veya ÅŸifre hatalÄ±.");
+        return;
+      }
       if (error instanceof Error) {
         const msg = error.message;
         if (msg.includes("401") || msg.toLowerCase().includes("invalid") || msg.toLowerCase().includes("credentials")) {
@@ -47,6 +62,22 @@ export function LoginPage() {
           setErrorMessage(msg || "Giriş başarısız.");
         }
       }
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!unverifiedEmail) return;
+    setResendVerificationMessage("");
+    try {
+      setResendVerificationLoading(true);
+      await resendEmailVerification({ email: unverifiedEmail });
+      setResendVerificationMessage("Doğrulama bağlantısı e-posta adresinize gönderildi.");
+    } catch (error) {
+      if (error instanceof Error) {
+        setResendVerificationMessage(error.message || "Doğrulama bağlantısı gönderilemedi.");
+      }
+    } finally {
+      setResendVerificationLoading(false);
     }
   };
 
@@ -88,6 +119,30 @@ export function LoginPage() {
           {errorMessage && (
             <div className="mb-4 rounded-md border border-danger-500/30 bg-danger-500/10 px-3 py-2 text-sm text-danger-400">
               {errorMessage}
+            </div>
+          )}
+
+          {unverifiedEmail && (
+            <div className="mb-4 space-y-2 rounded-md border border-[var(--border)] bg-[var(--muted)] p-3 text-sm">
+              <p className="text-[var(--muted-foreground)]">
+                <strong className="text-[var(--foreground)]">{unverifiedEmail}</strong> adresine
+                gönderilen bağlantıyla hesabınızı doğrulayın.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                onClick={() => void handleResendVerification()}
+                disabled={resendVerificationLoading}
+              >
+                {resendVerificationLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+                {resendVerificationLoading
+                  ? "Gönderiliyor..."
+                  : "Doğrulama Bağlantısını Tekrar Gönder"}
+              </Button>
+              {resendVerificationMessage && (
+                <p className="text-brand-400">{resendVerificationMessage}</p>
+              )}
             </div>
           )}
 

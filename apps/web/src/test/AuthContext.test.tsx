@@ -8,13 +8,19 @@ const mockBootstrapSession = vi.fn();
 const mockLoginWithCredentials = vi.fn();
 const mockLogoutSession = vi.fn();
 const mockClearTokens = vi.fn();
+const mockResetVaultSession = vi.fn();
 
 vi.mock("@core/api/client", () => ({
+  AUTH_UNAUTHORIZED_EVENT: "keywise:auth:unauthorized",
   bootstrapSession: (...args: unknown[]) => mockBootstrapSession(...args),
   fetchMe: (...args: unknown[]) => mockFetchMe(...args),
   loginWithCredentials: (...args: unknown[]) => mockLoginWithCredentials(...args),
   logoutSession: (...args: unknown[]) => mockLogoutSession(...args),
   clearTokens: (...args: unknown[]) => mockClearTokens(...args),
+}));
+
+vi.mock("@core/crypto/vaultSession", () => ({
+  resetVaultSession: () => mockResetVaultSession(),
 }));
 
 // Test için AuthContext kullanan yardimci component

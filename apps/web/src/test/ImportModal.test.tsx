@@ -3,14 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ImportModal } from "@core/ui/ImportModal";
 
-const mockPreviewImport = vi.fn();
-const mockCommitImport = vi.fn();
 const mockShowToast = vi.fn();
-
-vi.mock("@core/api/client", () => ({
-  previewImport: (...args: unknown[]) => mockPreviewImport(...args),
-  commitImport: (...args: unknown[]) => mockCommitImport(...args),
-}));
+const mockImportPairs = vi.fn();
 
 vi.mock("@core/ui/AppUiContext", () => ({
   useAppUi: () => ({ showToast: (...args: unknown[]) => mockShowToast(...args) }),
@@ -23,21 +17,13 @@ const defaultProps = {
   projectName: "Test Project",
   activeEnv: "dev" as const,
   onImported: vi.fn(),
+  onImportPairs: mockImportPairs,
 };
 
 describe("ImportModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockPreviewImport.mockResolvedValue({
-      heading: null,
-      totalPairs: 2,
-      skipped: 0,
-      preview: [
-        { key: "API_KEY", value: "val1" },
-        { key: "DB_HOST", value: "val2" },
-      ],
-    });
-    mockCommitImport.mockResolvedValue({
+    mockImportPairs.mockResolvedValue({
       projectId: "proj-1",
       environment: "dev",
       inserted: 2,
@@ -47,7 +33,7 @@ describe("ImportModal", () => {
     });
   });
 
-  it("açılıp kapanır", () => {
+  it("acilip kapanir", () => {
     const { rerender } = render(<ImportModal {...defaultProps} />);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 
@@ -55,7 +41,7 @@ describe("ImportModal", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("içerik yapıştırıldığında otomatik önizleme tetiklenir", async () => {
+  it("icerik yapistirildiginda onizlemeyi client tarafinda uretir", async () => {
     const user = userEvent.setup();
     render(<ImportModal {...defaultProps} />);
 
@@ -64,15 +50,12 @@ describe("ImportModal", () => {
     await user.paste("API_KEY=sk-abc\nDB_HOST=localhost");
 
     await waitFor(() => {
-      expect(mockPreviewImport).toHaveBeenCalledWith("API_KEY=sk-abc\nDB_HOST=localhost");
+      expect(screen.getByText("2 cift")).toBeInTheDocument();
     });
-
-    await waitFor(() => {
-      expect(screen.getByText("2 çift")).toBeInTheDocument();
-    });
+    expect(mockImportPairs).not.toHaveBeenCalled();
   });
 
-  it("commit sonrası özet gösterir", async () => {
+  it("commit sirasinda plaintext icerigi backend yerine parent callback'e gonderir", async () => {
     const user = userEvent.setup();
     render(<ImportModal {...defaultProps} />);
 
@@ -80,19 +63,21 @@ describe("ImportModal", () => {
     await user.click(textarea);
     await user.paste("API_KEY=sk-abc\nDB_HOST=localhost");
 
-    await waitFor(() => expect(screen.getByText("2 çift")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("2 cift")).toBeInTheDocument());
 
-    // Click the commit button (the one inside the modal actions)
-    const importButtons = screen.getAllByRole("button", { name: /İçeri Aktar/i });
+    const importButtons = screen.getAllByRole("button", { name: /Iceri Aktar/i });
     const commitButton = importButtons.find((btn) => !btn.hasAttribute("disabled"));
     expect(commitButton).toBeDefined();
     await user.click(commitButton!);
 
     await waitFor(() => {
-      expect(mockCommitImport).toHaveBeenCalledWith(
+      expect(mockImportPairs).toHaveBeenCalledWith(
         expect.objectContaining({
-          projectId: "proj-1",
           environment: "dev",
+          pairs: [
+            { key: "API_KEY", value: "sk-abc" },
+            { key: "DB_HOST", value: "localhost" },
+          ],
           provider: "Imported",
           type: "key",
           conflictStrategy: "skip",
@@ -107,6 +92,6 @@ describe("ImportModal", () => {
     });
 
     expect(defaultProps.onImported).toHaveBeenCalled();
-    expect(mockShowToast).toHaveBeenCalledWith("İçeri aktarım işlemi tamamlandı", "success");
+    expect(mockShowToast).toHaveBeenCalledWith("Iceri aktarim islemi tamamlandi", "success");
   });
 });

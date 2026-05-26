@@ -6,14 +6,12 @@ import { RegisterPage } from "@features/auth/RegisterPage";
 
 const mockNavigate = vi.fn();
 const mockRegisterWithProfile = vi.fn();
-const mockLogin = vi.fn();
+const mockResendEmailVerification = vi.fn();
 
 vi.mock("@core/api/client", () => ({
   registerWithProfile: (...args: unknown[]) => mockRegisterWithProfile(...args),
-}));
-
-vi.mock("@core/auth/AuthContext", () => ({
-  useAuth: () => ({ login: (...args: unknown[]) => mockLogin(...args) }),
+  resendEmailVerification: (...args: unknown[]) =>
+    mockResendEmailVerification(...args),
 }));
 
 vi.mock("react-router-dom", async () => {
@@ -34,9 +32,8 @@ describe("RegisterPage", () => {
     vi.clearAllMocks();
   });
 
-  it("personel kaydında register ve login akislarini calistirir", async () => {
+  it("personel kayıt sonrası doğrulama maili bildirimini gösterir", async () => {
     mockRegisterWithProfile.mockResolvedValueOnce({ inviteCode: null });
-    mockLogin.mockResolvedValueOnce(undefined);
 
     const user = userEvent.setup();
     renderPage();
@@ -56,9 +53,9 @@ describe("RegisterPage", () => {
           purpose: "personal",
         }),
       );
-      expect(mockLogin).toHaveBeenCalledWith("ali@test.com", "StrongPass1!");
-      expect(mockNavigate).toHaveBeenCalledWith("/", { replace: true });
+      expect(screen.getByText(/Doğrulama e-postası gönderildi/i)).toBeInTheDocument();
     });
+    expect(mockNavigate).not.toHaveBeenCalledWith("/", { replace: true });
   });
 
   it("organizasyon olusturma kaydında invite key gosterir", async () => {
@@ -81,6 +78,5 @@ describe("RegisterPage", () => {
       expect(screen.getByText(/Organizasyon davet key oluşturuldu/i)).toBeInTheDocument();
       expect(screen.getByText("Ab1!Cd2@Ef3#")).toBeInTheDocument();
     });
-    expect(mockLogin).not.toHaveBeenCalled();
   });
 });

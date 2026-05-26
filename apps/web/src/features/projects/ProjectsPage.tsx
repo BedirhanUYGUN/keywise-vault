@@ -26,6 +26,7 @@ import {
 import {
   createProjectSecret,
   deleteProjectSecret,
+  type ImportCommitResponse,
   fetchSecretVersions,
   fetchProjectSecrets,
   revealSecretValue,
@@ -34,6 +35,9 @@ import {
   updateProjectSecret,
 } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
+import { decryptSecretValue, encryptSecretValue } from "@core/crypto/vaultCrypto";
+import { getProjectVaultKey } from "@core/crypto/vaultSession";
+import { formatSecretExport, type ImportSecretPair, type SecretExportRow } from "@core/crypto/secretTransfer";
 import { formatDateTimeTr } from "@core/format";
 import { useProjectData } from "@core/projects/ProjectDataContext";
 import type { Environment, Secret, SecretVersion } from "@core/types";
@@ -43,6 +47,7 @@ import { useAppUi } from "@core/ui/AppUiContext";
 import { Modal } from "@core/ui/Modal";
 import { Spinner } from "@core/ui/Spinner";
 import { Button } from "@core/ui/Button";
+import { Input } from "@core/ui/Input";
 import { Label } from "@core/ui/Label";
 import { Textarea } from "@core/ui/Textarea";
 import { Select } from "@core/ui/Select";
@@ -63,6 +68,10 @@ type SortKey = "name" | "provider" | "type" | "environment" | "updatedAt";
 type SortDir = "asc" | "desc";
 type SecretModalMode = "detail" | "edit";
 type CopyMode = "value" | "env" | "json" | "python" | "node";
+type VaultPromptState = {
+  value: string;
+  resolve: (value: string | null) => void;
+};
 
 const copyFormatOptions: Array<{ value: CopyMode; label: string; helper: string }> = [
   { value: "value", label: "Düz değer", helper: "Ham secret değeri" },
@@ -164,6 +173,7 @@ export function ProjectsPage() {
   const [pendingCopyRequest, setPendingCopyRequest] = useState<{ secret: Secret; mode: CopyMode } | null>(null);
   const [copyReason, setCopyReason] = useState("");
   const [copyingSecret, setCopyingSecret] = useState(false);
+  const [vaultPrompt, setVaultPrompt] = useState<VaultPromptState | null>(null);
   const [secretVersions, setSecretVersions] = useState<SecretVersion[]>([]);
   const [loadingVersions, setLoadingVersions] = useState(false);
 
@@ -307,6 +317,26 @@ export function ProjectsPage() {
     () => Array.from(new Set(visibleSecrets.map((item) => item.provider))),
     [visibleSecrets],
   );
+
+  const requestVaultPassword = useCallback(
+    () =>
+      new Promise<string | null>((resolve) => {
+        setVaultPrompt({ value: "", resolve });
+      }),
+    [],
+  );
+
+  const closeVaultPrompt = () => {
+    vaultPrompt?.resolve(null);
+    setVaultPrompt(null);
+  };
+
+  const submitVaultPrompt = () => {
+    if (!vaultPrompt) return;
+    const value = vaultPrompt.value;
+    vaultPrompt.resolve(value);
+    setVaultPrompt(null);
+  };
   const tags = useMemo(
     () => Array.from(new Set(visibleSecrets.flatMap((item) => item.tags))),
     [visibleSecrets],
@@ -318,7 +348,28 @@ export function ProjectsPage() {
 
   const readSecretValue = async (secretId: string, reason: string) => {
     const revealed = await revealSecretValue({ secretId, reason });
-    return revealed.value;
+    if (revealed.encryptionMode === "client" && revealed.encryptedValue) {
+      const projectKey = await getProjectVaultKey({
+        projectId: revealed.projectId,
+        userId: user?.id ?? "",
+        allowCreate: false,
+      }, requestVaultPassword);
+      return decryptSecretValue(revealed.encryptedValue, projectKey);
+    }
+    if (revealed.value) {
+      throw new Error("Legacy plaintext secret destegi kapatildi. Bu kayit once zero-knowledge modele tasinmali.");
+    }
+    throw new Error("Secret sifreli payload icermiyor.");
+  };
+
+  const encryptForActiveProject = async (value: string, allowCreate: boolean) => {
+    if (!activeProject || !user) throw new Error("Aktif proje bulunamadi.");
+    const projectKey = await getProjectVaultKey({
+      projectId: activeProject.id,
+      userId: user.id,
+      allowCreate,
+    }, requestVaultPassword);
+    return encryptSecretValue(value, projectKey);
   };
 
   const copySecret = async (secret: Secret, mode: CopyMode, reason: string) => {
@@ -396,6 +447,10 @@ export function ProjectsPage() {
   const submitCreate = async () => {
     if (!user || !activeProject) return;
     try {
+      const encryptedValue = await encryptForActiveProject(
+        createForm.value,
+        (activeProject.keyCount ?? secretPage.total) === 0,
+      );
       await createProjectSecret({
         projectId: activeProject.id,
         payload: {
@@ -404,7 +459,7 @@ export function ProjectsPage() {
           type: createForm.type,
           environment: activeEnv,
           keyName: createForm.keyName,
-          value: createForm.value,
+          encryptedValue,
           tags: parseTags(createForm.tags),
           notes: createForm.notes,
         },
@@ -422,6 +477,9 @@ export function ProjectsPage() {
   const submitEdit = async () => {
     if (!user || !selectedSecret) return;
     try {
+      const encryptedValue = editForm.value
+        ? await encryptForActiveProject(editForm.value, false)
+        : undefined;
       await updateProjectSecret({
         secretId: selectedSecret.id,
         payload: {
@@ -429,7 +487,7 @@ export function ProjectsPage() {
           provider: editForm.provider,
           type: editForm.type,
           keyName: editForm.keyName,
-          value: editForm.value || undefined,
+          encryptedValue,
           tags: parseTags(editForm.tags),
           notes: editForm.notes,
         },
@@ -507,6 +565,98 @@ export function ProjectsPage() {
     setShowSecretModal(false);
     setSecretModalMode("detail");
     setShowPlainValue(false);
+  };
+
+  const importEncryptedPairs = async (params: {
+    environment: Environment;
+    pairs: ImportSecretPair[];
+    provider: string;
+    type: string;
+    conflictStrategy: "skip" | "overwrite";
+    tags: string[];
+  }): Promise<ImportCommitResponse> => {
+    if (!activeProject || !user) throw new Error("Aktif proje bulunamadi.");
+    const projectKey = await getProjectVaultKey({
+      projectId: activeProject.id,
+      userId: user.id,
+      allowCreate: (activeProject.keyCount ?? secretPage.total) === 0,
+    }, requestVaultPassword);
+
+    let inserted = 0;
+    let skipped = 0;
+    for (const pair of params.pairs) {
+      const encryptedValue = await encryptSecretValue(pair.value, projectKey);
+      try {
+        await createProjectSecret({
+          projectId: activeProject.id,
+          payload: {
+            name: pair.key.toLowerCase().split("_").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" "),
+            provider: params.provider,
+            type: params.type,
+            environment: params.environment,
+            keyName: pair.key,
+            encryptedValue,
+            tags: params.tags,
+            notes: "Imported from local file",
+          },
+        });
+        inserted += 1;
+      } catch (error) {
+        if (params.conflictStrategy === "skip") {
+          skipped += 1;
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    return {
+      projectId: activeProject.id,
+      environment: params.environment,
+      inserted,
+      updated: 0,
+      skipped,
+      total: params.pairs.length,
+    };
+  };
+
+  const buildClientSideExport = async (params: {
+    scope: "current" | "all";
+    env: Environment;
+    format: "env" | "json";
+    tag?: string;
+    reason: string;
+  }) => {
+    if (!activeProject || !user) throw new Error("Aktif proje bulunamadi.");
+    const environments = params.scope === "all" ? envTabs : [params.env];
+    const rows: SecretExportRow[] = [];
+
+    for (const env of environments) {
+      let offset = 0;
+      let hasMore = true;
+      while (hasMore) {
+        const page = await fetchProjectSecrets({
+          projectId: activeProject.id,
+          env,
+          tag: params.tag,
+          limit: 100,
+          offset,
+        });
+        for (const secret of page.items) {
+          const value = await readSecretValue(secret.id, params.reason);
+          rows.push({
+            keyName: secret.keyName,
+            environment: secret.environment,
+            tags: secret.tags,
+            value,
+          });
+        }
+        hasMore = page.hasMore;
+        offset += page.limit;
+      }
+    }
+
+    return formatSecretExport(rows, params.format, params.scope);
   };
 
   if (!user) return null;
@@ -753,11 +903,21 @@ export function ProjectsPage() {
                 <div
                   key={secret.id}
                   role="button"
+                  aria-pressed={isSelected}
                   tabIndex={0}
                   onClick={() => handleRowSelect(secret)}
                   onDoubleClick={() => openSecretModal(secret, "detail")}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") openSecretModal(secret, "detail");
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      openSecretModal(secret, "detail");
+                    }
+                  }}
+                  onKeyUp={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      openSecretModal(secret, "detail");
+                    }
                   }}
                   className={cn(
                     "grid grid-cols-[2fr_1.2fr_0.8fr_0.8fr_1.4fr_1.2fr_auto_auto] items-center gap-4 px-4 py-3 text-sm transition-colors cursor-pointer outline-none",
@@ -1250,6 +1410,44 @@ export function ProjectsPage() {
         )}
       </Modal>
 
+      <Modal
+        open={vaultPrompt !== null}
+        onClose={closeVaultPrompt}
+        title="Vault Şifresi"
+      >
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submitVaultPrompt();
+          }}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="vault-password">Vault şifresi</Label>
+            <Input
+              id="vault-password"
+              autoFocus
+              type="password"
+              value={vaultPrompt?.value ?? ""}
+              onChange={(event) =>
+                setVaultPrompt((current) =>
+                  current ? { ...current, value: event.target.value } : current,
+                )
+              }
+              autoComplete="current-password"
+            />
+          </div>
+          <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-4">
+            <Button type="button" variant="outline" onClick={closeVaultPrompt}>
+              Vazgeç
+            </Button>
+            <Button type="submit" disabled={!vaultPrompt?.value.trim()}>
+              Kilidi Aç
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
       {/* Export modal */}
       <ExportModal
         open={showExportModal}
@@ -1258,6 +1456,7 @@ export function ProjectsPage() {
         projectName={activeProject.name}
         activeEnv={activeEnv}
         availableTags={tags}
+        onBuildExport={buildClientSideExport}
       />
 
       {/* Import modal */}
@@ -1267,6 +1466,7 @@ export function ProjectsPage() {
         projectId={activeProject.id}
         projectName={activeProject.name}
         activeEnv={activeEnv}
+        onImportPairs={importEncryptedPairs}
         onImported={() => {
           setPageOffset(0);
           void reloadSecrets(0);

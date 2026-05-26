@@ -11,6 +11,7 @@ import { ToastViewport } from "@core/ui/ToastViewport";
 import { LoginPage } from "@features/auth/LoginPage";
 import { ResetPasswordPage } from "@features/auth/ResetPasswordPage";
 import { RegisterPage } from "@features/auth/RegisterPage";
+import { VerifyEmailPage } from "@features/auth/VerifyEmailPage";
 
 const AuditPage = lazy(() => import("@features/audit/AuditPage").then((module) => ({ default: module.AuditPage })));
 const NotFoundPage = lazy(() => import("@features/not-found/NotFoundPage").then((module) => ({ default: module.NotFoundPage })));
@@ -46,6 +47,7 @@ function App() {
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
+              <Route path="/verify-email" element={<VerifyEmailPage />} />
 
               <Route element={<RequireAuth />}>
                 <Route element={<ProtectedLayout />}>

@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { Eye, EyeOff, KeyRound, Monitor, Save, Settings2, Shield, User } from "lucide-react";
-import { changePassword, fetchSessions, revokeAllSessions, revokeSession, updatePreferences, updateProfile } from "@core/api/client";
+import {
+  changePassword,
+  fetchSessions,
+  fetchVaultProfile,
+  revokeAllSessions,
+  revokeSession,
+  saveVaultProfile,
+  updatePreferences,
+  updateProfile,
+} from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
+import { createVaultIdentity } from "@core/crypto/vaultIdentity";
+import { resetVaultSession } from "@core/crypto/vaultSession";
 import { formatDateTimeTr } from "@core/format";
 import type { SessionInfo } from "@core/types";
 import { useAppUi } from "@core/ui/AppUiContext";
@@ -36,6 +47,12 @@ export function SettingsPage() {
   const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState("");
+  const [vaultConfigured, setVaultConfigured] = useState(false);
+  const [vaultUpdatedAt, setVaultUpdatedAt] = useState<string | null>(null);
+  const [vaultPassword, setVaultPassword] = useState("");
+  const [vaultPasswordConfirm, setVaultPasswordConfirm] = useState("");
+  const [savingVault, setSavingVault] = useState(false);
+  const [vaultError, setVaultError] = useState("");
 
   useEffect(() => {
     if (!user) return;
@@ -60,6 +77,23 @@ export function SettingsPage() {
   useEffect(() => {
     void loadSessions();
   }, [loadSessions]);
+
+  const loadVaultProfile = useCallback(async () => {
+    if (!user) return;
+    try {
+      const profile = await fetchVaultProfile();
+      setVaultConfigured(profile.configured);
+      setVaultUpdatedAt(profile.updatedAt ?? null);
+    } catch (error) {
+      if (error instanceof Error) {
+        showToast(error.message || "Vault durumu yuklenemedi", "error");
+      }
+    }
+  }, [showToast, user]);
+
+  useEffect(() => {
+    void loadVaultProfile();
+  }, [loadVaultProfile]);
 
   if (!user) return null;
 
@@ -124,6 +158,40 @@ export function SettingsPage() {
       }
     } finally {
       setSavingPassword(false);
+    }
+  };
+
+  const handleVaultSetup = async () => {
+    setVaultError("");
+    if (vaultConfigured) return;
+    if (!vaultPassword || !vaultPasswordConfirm) {
+      setVaultError("Vault sifresi ve tekrari zorunludur.");
+      return;
+    }
+    if (vaultPassword !== vaultPasswordConfirm) {
+      setVaultError("Vault sifreleri eslesmiyor.");
+      return;
+    }
+    if (vaultPassword.length < 12) {
+      setVaultError("Vault sifresi en az 12 karakter olmalidir.");
+      return;
+    }
+
+    try {
+      setSavingVault(true);
+      const identity = await createVaultIdentity(vaultPassword);
+      await saveVaultProfile(identity.profile);
+      resetVaultSession();
+      setVaultPassword("");
+      setVaultPasswordConfirm("");
+      await loadVaultProfile();
+      showToast("Vault kurulumu tamamlandi", "success");
+    } catch (error) {
+      if (error instanceof Error) {
+        setVaultError(error.message || "Vault kurulumu tamamlanamadi.");
+      }
+    } finally {
+      setSavingVault(false);
     }
   };
 
@@ -241,6 +309,71 @@ export function SettingsPage() {
 
         {/* Güvenlik Tab */}
         <TabsContent value="guvenlik">
+          <Card className="mb-4">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Shield className="h-4 w-4" />
+                Vault Guvenligi
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--border)] px-3 py-2">
+                <div>
+                  <p className="text-sm font-medium text-[var(--foreground)]">
+                    {vaultConfigured ? "Vault kurulu" : "Vault kurulumu gerekli"}
+                  </p>
+                  <p className="text-xs text-[var(--muted-foreground)]">
+                    {vaultUpdatedAt ? `Son guncelleme: ${formatDateTimeTr(vaultUpdatedAt)}` : "Henuz vault profili yok"}
+                  </p>
+                </div>
+                <Badge variant={vaultConfigured ? "success" : "secondary"}>
+                  {vaultConfigured ? "Aktif" : "Kurulmamis"}
+                </Badge>
+              </div>
+
+              {!vaultConfigured && (
+                <>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="vaultPassword">Vault Sifresi</Label>
+                      <Input
+                        id="vaultPassword"
+                        type="password"
+                        value={vaultPassword}
+                        onChange={(event) => setVaultPassword(event.target.value)}
+                        placeholder="En az 12 karakter"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="vaultPasswordConfirm">Vault Sifresi (Tekrar)</Label>
+                      <Input
+                        id="vaultPasswordConfirm"
+                        type="password"
+                        value={vaultPasswordConfirm}
+                        onChange={(event) => setVaultPasswordConfirm(event.target.value)}
+                        placeholder="Tekrar girin"
+                      />
+                    </div>
+                  </div>
+                  {vaultError && (
+                    <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive)]">
+                      {vaultError}
+                    </div>
+                  )}
+                  <div className="flex justify-end">
+                    <Button
+                      onClick={() => void handleVaultSetup()}
+                      disabled={savingVault || !vaultPassword || !vaultPasswordConfirm}
+                    >
+                      <Shield className="h-4 w-4" />
+                      {savingVault ? "Kuruluyor..." : "Vault Kur"}
+                    </Button>
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
