@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db_session, require_roles
 from app.db.models import Project
 from app.db.repositories.audit_repo import add_audit_event
-from app.db.repositories.domain_repo import (
+from app.db.repositories.service_token_repo import (
     create_service_token_for_admin,
     list_service_tokens_for_admin,
     revoke_service_token_for_admin,

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db_session
 from app.core.rate_limit import check_rate_limit
 from app.db.models.enums import EnvironmentEnum
-from app.db.repositories.domain_repo import validate_service_token_for_project
+from app.db.repositories.service_token_repo import validate_service_token_for_project
 
 
 router = APIRouter(prefix="/service-access", tags=["service-access"])

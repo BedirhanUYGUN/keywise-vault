@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_session
 from app.db.repositories.audit_repo import add_audit_event
-from app.db.repositories.domain_repo import (
+from app.db.repositories.invite_repo import (
     create_project_invite_for_admin,
     list_project_invites_for_admin,
     revoke_project_invite_for_admin,
