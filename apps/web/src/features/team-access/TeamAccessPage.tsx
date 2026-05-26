@@ -250,7 +250,14 @@ export function TeamAccessPage() {
       setErrorMessage("");
       await addProjectMember({ projectId: selected.id, userId: addMemberUserId, role: addMemberRole });
       setAddMemberUserId("");
-      showToast("Üye eklendi", "success");
+      // Zero-knowledge constraint: the new member cannot decrypt any secret
+      // until an admin wraps the project vault key for them. Send the admin
+      // straight to the vault tab and tell them what's needed.
+      showToast(
+        "Üye eklendi. Vault sekmesinden bu üye için key paylaşmanız gerekiyor.",
+        "info",
+      );
+      setActiveTab("vault");
       await loadData();
       await refreshProjects();
     } catch (error) {
