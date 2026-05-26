@@ -10,12 +10,7 @@ from app.db.repositories.service_token_repo import (
     list_service_tokens_for_admin,
     revoke_service_token_for_admin,
 )
-from app.db.repositories.vault_repo import (
-    get_project_vault_key_for_user,
-    is_project_member_by_id,
-    list_project_vault_member_statuses,
-    upsert_project_vault_key,
-)
+from app.services.vault_service import VaultService
 from app.schemas.projects import (
     EnvironmentAccessRequest,
     ProjectCreateRequest,
@@ -145,16 +140,9 @@ def get_my_project_vault_key(
     user=Depends(require_roles(["admin", "member", "viewer"])),
     db: Session = Depends(get_db_session),
 ):
-    result = get_project_vault_key_for_user(
-        db, project_id=project_id, user_id=str(user.id)
+    return VaultService(db).get_project_vault_key(
+        project_id=project_id, user_id=str(user.id)
     )
-    if result is None:
-        if not is_project_member_by_id(db, project_id, str(user.id)):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Project vault key not found"
-        )
-    return result
 
 
 @router.get("/{project_id}/vault-members", response_model=List[ProjectVaultMemberStatusOut])
@@ -163,14 +151,9 @@ def get_project_vault_members(
     user=Depends(require_roles(["admin", "member"])),
     db: Session = Depends(get_db_session),
 ):
-    result = list_project_vault_member_statuses(
-        db,
-        actor_user_id=str(user.id),
-        project_id=project_id,
+    return VaultService(db).list_member_statuses(
+        actor_user_id=str(user.id), project_id=project_id
     )
-    if result is None:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
-    return result
 
 
 @router.put("/{project_id}/vault-keys/{target_user_id}", response_model=ProjectVaultKeyOut)
@@ -181,26 +164,13 @@ def put_project_vault_key(
     user=Depends(require_roles(["admin", "member"])),
     db: Session = Depends(get_db_session),
 ):
-    result = upsert_project_vault_key(
-        db,
+    return VaultService(db).upsert_project_vault_key(
         actor_user_id=str(user.id),
         project_id=project_id,
         target_user_id=target_user_id,
         encrypted_project_key=payload.encryptedProjectKey.model_dump(),
+        algorithm=payload.encryptedProjectKey.algorithm,
     )
-    if result is None:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
-    add_audit_event(
-        db,
-        actor_user_id=str(user.id),
-        project_slug=project_id,
-        action="project_vault_key_wrapped",
-        target_type="user",
-        target_id=target_user_id,
-        metadata={"projectId": project_id, "algorithm": payload.encryptedProjectKey.algorithm},
-    )
-    db.commit()
-    return result
 
 
 # ---------------------------------------------------------------------------

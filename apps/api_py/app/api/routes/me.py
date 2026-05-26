@@ -13,7 +13,7 @@ from app.db.repositories.audit_repo import (
     list_user_scoped_activity,
 )
 from app.db.repositories.project_repo import list_project_ids_for_user
-from app.db.repositories.vault_repo import get_user_vault_profile, upsert_user_vault_profile
+from app.services.vault_service import VaultService
 from app.db.repositories.users_repo import (
     get_active_session_by_id,
     list_active_sessions_for_user,
@@ -43,10 +43,7 @@ def get_vault_profile(
     user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
-    profile = get_user_vault_profile(db, str(user.id))
-    if not profile:
-        return {"configured": False}
-    return profile
+    return VaultService(db).get_user_profile(user_id=str(user.id))
 
 
 @router.put("/vault-profile", response_model=VaultProfileOut)
@@ -55,37 +52,14 @@ def put_vault_profile(
     user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
-    # Capture the previous publicKey before upsert so we can record whether
-    # this call was a real key rotation (e.g. vault password change → new key
-    # pair). The upsert layer also uses this signal to drop now-orphan
-    # ProjectVaultKey wraps; the audit event simply reflects what happened.
-    existing = get_user_vault_profile(db, str(user.id))
-    previous_public_key = existing.get("publicKey") if existing else None
-    new_public_key = payload.publicKey.model_dump()
-    rotated = previous_public_key is not None and previous_public_key != new_public_key
-
-    profile = upsert_user_vault_profile(
-        db,
+    return VaultService(db).upsert_user_profile(
         user_id=str(user.id),
-        public_key=new_public_key,
+        public_key=payload.publicKey.model_dump(),
         encrypted_private_key=payload.encryptedPrivateKey.model_dump(),
         kdf=payload.kdf.model_dump(),
+        kdf_name=payload.kdf.name,
+        public_key_curve=payload.publicKey.crv,
     )
-    add_audit_event(
-        db,
-        actor_user_id=str(user.id),
-        project_slug=None,
-        action="vault_profile_updated",
-        target_type="vault_profile",
-        target_id=str(user.id),
-        metadata={
-            "publicKeyCurve": payload.publicKey.crv,
-            "kdf": payload.kdf.name,
-            "rotated": rotated,
-        },
-    )
-    db.commit()
-    return profile
 
 
 @router.patch("/preferences")
