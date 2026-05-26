@@ -6,18 +6,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db_session, require_roles
 from app.core.rate_limit import check_rate_limit
 from app.db.models.enums import EnvironmentEnum
-from app.db.repositories.audit_repo import add_audit_event
-from app.db.repositories.domain_repo import LegacySecretMigrationRequired
 from app.db.repositories.membership_repo import has_project_access
-from app.db.repositories.secret_repo import (
-    create_secret,
-    delete_secret,
-    get_secret_value,
-    list_secret_versions,
-    list_secrets,
-    restore_secret_version,
-    update_secret,
-)
 from app.schemas.secrets import (
     SecretCreateRequest,
     SecretOut,
@@ -26,6 +15,7 @@ from app.schemas.secrets import (
     SecretVersionOut,
     SecretUpdateRequest,
 )
+from app.services.secret_service import LegacySecretMigrationRequired, SecretService
 
 
 router = APIRouter(tags=["secrets"])
@@ -45,9 +35,8 @@ def get_project_secrets(
 ):
     if not has_project_access(db, str(user.id), project_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
-    return list_secrets(
-        db,
-        str(user.id),
+    return SecretService(db).list_for_project(
+        user_id=str(user.id),
         project_slug=project_id,
         env=env,
         provider=provider,
@@ -65,24 +54,11 @@ def create_project_secret(
     user=Depends(require_roles(["admin", "member"])),
     db: Session = Depends(get_db_session),
 ):
-    try:
-        created = create_secret(db, str(user.id), project_id, payload.model_dump())
-    except PermissionError as exc:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden") from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
-    add_audit_event(
-        db,
-        actor_user_id=str(user.id),
+    return SecretService(db).create(
+        user_id=str(user.id),
         project_slug=project_id,
-        action="secret_created",
-        target_type="secret",
-        target_id=created["id"],
-        metadata={"secretName": created["name"]},
+        payload=payload.model_dump(),
     )
-    db.commit()
-    return created
 
 
 @router.patch("/secrets/{secret_id}", response_model=SecretOut)
@@ -92,27 +68,11 @@ def patch_secret(
     user=Depends(require_roles(["admin", "member"])),
     db: Session = Depends(get_db_session),
 ):
-    try:
-        updated = update_secret(
-            db, str(user.id), secret_id, payload.model_dump(exclude_unset=True)
-        )
-    except PermissionError:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
-    if not updated:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Secret not found"
-        )
-    add_audit_event(
-        db,
-        actor_user_id=str(user.id),
-        project_slug=updated["projectId"],
-        action="secret_updated",
-        target_type="secret",
-        target_id=updated["id"],
-        metadata={"secretName": updated["name"]},
+    return SecretService(db).update(
+        user_id=str(user.id),
+        secret_id=secret_id,
+        payload=payload.model_dump(exclude_unset=True),
     )
-    db.commit()
-    return updated
 
 
 @router.delete("/secrets/{secret_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -121,24 +81,7 @@ def remove_secret(
     user=Depends(require_roles(["admin"])),
     db: Session = Depends(get_db_session),
 ):
-    try:
-        deleted = delete_secret(db, str(user.id), secret_id)
-    except PermissionError:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
-    if not deleted:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Secret not found"
-        )
-    add_audit_event(
-        db,
-        actor_user_id=str(user.id),
-        project_slug=deleted["projectId"],
-        action="secret_deleted",
-        target_type="secret",
-        target_id=deleted["id"],
-        metadata={"secretName": deleted["name"], "event": "deleted"},
-    )
-    db.commit()
+    SecretService(db).delete(user_id=str(user.id), secret_id=secret_id)
 
 
 @router.get(
@@ -164,28 +107,12 @@ def reveal_secret(
         )
 
     try:
-        value = get_secret_value(db, str(user.id), secret_id)
+        return SecretService(db).reveal(user_id=str(user.id), secret_id=secret_id)
     except LegacySecretMigrationRequired as exc:
         raise HTTPException(
             status_code=status.HTTP_410_GONE,
             detail=str(exc),
         ) from exc
-    if not value:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Secret not found"
-        )
-
-    add_audit_event(
-        db,
-        actor_user_id=str(user.id),
-        project_slug=value["projectId"],
-        action="secret_revealed",
-        target_type="secret",
-        target_id=secret_id,
-        metadata={"secretName": value["keyName"]},
-    )
-    db.commit()
-    return value
 
 
 @router.get("/secrets/{secret_id}/versions", response_model=List[SecretVersionOut])
@@ -194,12 +121,7 @@ def get_versions(
     user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
-    versions = list_secret_versions(db, str(user.id), secret_id)
-    if versions is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Secret not found"
-        )
-    return versions
+    return SecretService(db).list_versions(user_id=str(user.id), secret_id=secret_id)
 
 
 @router.post("/secrets/{secret_id}/versions/{version}/restore", response_model=SecretOut)
@@ -209,26 +131,6 @@ def restore_version(
     user=Depends(require_roles(["admin", "member"])),
     db: Session = Depends(get_db_session),
 ):
-    try:
-        restored = restore_secret_version(db, str(user.id), secret_id, version)
-    except PermissionError:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
-    if not restored:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Secret not found"
-        )
-
-    add_audit_event(
-        db,
-        actor_user_id=str(user.id),
-        project_slug=restored["projectId"],
-        action="secret_restored",
-        target_type="secret",
-        target_id=restored["id"],
-        metadata={"secretName": restored["name"], "restoredVersion": version},
+    return SecretService(db).restore_version(
+        user_id=str(user.id), secret_id=secret_id, version=version
     )
-    db.commit()
-    return restored

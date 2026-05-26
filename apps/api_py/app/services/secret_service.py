@@ -1,0 +1,199 @@
+"""Secret use-case service.
+
+Route'lar bu service'i cagirir. Service ic akis:
+  1. Repository ile veri erisimi
+  2. Audit event yazimi
+  3. db.commit() (UnitOfWork siniri)
+
+Servis HTTPException firlatmaz; domain exception (`AppError` ailesi) firlatir
+ve FastAPI exception handler bu hatalari HTTP yanitlarina cevirir.
+"""
+
+from typing import Dict, List, Optional
+
+from sqlalchemy.orm import Session
+
+from app.core.errors import ForbiddenAppError, NotFoundAppError, ValidationAppError
+from app.db.repositories.audit_repo import add_audit_event
+from app.db.repositories.domain_repo import LegacySecretMigrationRequired
+from app.db.repositories.secret_repo import (
+    create_secret,
+    delete_secret,
+    get_secret_value,
+    list_secret_versions,
+    list_secrets,
+    restore_secret_version,
+    update_secret,
+)
+
+
+class SecretService:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def list_for_project(
+        self,
+        *,
+        user_id: str,
+        project_slug: str,
+        env=None,
+        provider: Optional[str] = None,
+        tag: Optional[str] = None,
+        secret_type: Optional[str] = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> Dict:
+        return list_secrets(
+            self.db,
+            user_id,
+            project_slug=project_slug,
+            env=env,
+            provider=provider,
+            tag=tag,
+            secret_type=secret_type,
+            limit=limit,
+            offset=offset,
+        )
+
+    def create(
+        self,
+        *,
+        user_id: str,
+        project_slug: str,
+        payload: Dict,
+    ) -> Dict:
+        try:
+            created = create_secret(self.db, user_id, project_slug, payload)
+        except PermissionError as exc:
+            raise ForbiddenAppError(public_message="Forbidden") from exc
+        except ValueError as exc:
+            raise ValidationAppError(public_message=str(exc)) from exc
+
+        add_audit_event(
+            self.db,
+            actor_user_id=user_id,
+            project_slug=project_slug,
+            action="secret_created",
+            target_type="secret",
+            target_id=created["id"],
+            metadata={"secretName": created["name"]},
+        )
+        self.db.commit()
+        return created
+
+    def update(
+        self,
+        *,
+        user_id: str,
+        secret_id: str,
+        payload: Dict,
+    ) -> Dict:
+        try:
+            updated = update_secret(self.db, user_id, secret_id, payload)
+        except PermissionError as exc:
+            raise ForbiddenAppError(public_message="Forbidden") from exc
+        if not updated:
+            raise NotFoundAppError(public_message="Secret not found")
+
+        add_audit_event(
+            self.db,
+            actor_user_id=user_id,
+            project_slug=updated["projectId"],
+            action="secret_updated",
+            target_type="secret",
+            target_id=updated["id"],
+            metadata={"secretName": updated["name"]},
+        )
+        self.db.commit()
+        return updated
+
+    def delete(
+        self,
+        *,
+        user_id: str,
+        secret_id: str,
+    ) -> None:
+        try:
+            deleted = delete_secret(self.db, user_id, secret_id)
+        except PermissionError as exc:
+            raise ForbiddenAppError(public_message="Forbidden") from exc
+        if not deleted:
+            raise NotFoundAppError(public_message="Secret not found")
+
+        add_audit_event(
+            self.db,
+            actor_user_id=user_id,
+            project_slug=deleted["projectId"],
+            action="secret_deleted",
+            target_type="secret",
+            target_id=deleted["id"],
+            metadata={"secretName": deleted["name"], "event": "deleted"},
+        )
+        self.db.commit()
+
+    def reveal(
+        self,
+        *,
+        user_id: str,
+        secret_id: str,
+    ) -> Dict:
+        # LegacySecretMigrationRequired bilincli olarak yakalanmiyor: route
+        # 410 Gone'a ozellestirilmis HTTP cevap dondurur.
+        value = get_secret_value(self.db, user_id, secret_id)
+        if not value:
+            raise NotFoundAppError(public_message="Secret not found")
+
+        add_audit_event(
+            self.db,
+            actor_user_id=user_id,
+            project_slug=value["projectId"],
+            action="secret_revealed",
+            target_type="secret",
+            target_id=secret_id,
+            metadata={"secretName": value["keyName"]},
+        )
+        self.db.commit()
+        return value
+
+    def list_versions(
+        self,
+        *,
+        user_id: str,
+        secret_id: str,
+    ) -> List[Dict]:
+        versions = list_secret_versions(self.db, user_id, secret_id)
+        if versions is None:
+            raise NotFoundAppError(public_message="Secret not found")
+        return versions
+
+    def restore_version(
+        self,
+        *,
+        user_id: str,
+        secret_id: str,
+        version: int,
+    ) -> Dict:
+        try:
+            restored = restore_secret_version(self.db, user_id, secret_id, version)
+        except PermissionError as exc:
+            raise ForbiddenAppError(public_message="Forbidden") from exc
+        except ValueError as exc:
+            raise ValidationAppError(public_message=str(exc)) from exc
+        if not restored:
+            raise NotFoundAppError(public_message="Secret not found")
+
+        add_audit_event(
+            self.db,
+            actor_user_id=user_id,
+            project_slug=restored["projectId"],
+            action="secret_restored",
+            target_type="secret",
+            target_id=restored["id"],
+            metadata={"secretName": restored["name"], "restoredVersion": version},
+        )
+        self.db.commit()
+        return restored
+
+
+# Re-export for route-level catch.
+__all__ = ["SecretService", "LegacySecretMigrationRequired"]
