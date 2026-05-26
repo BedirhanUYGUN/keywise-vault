@@ -10,8 +10,8 @@ from app.api.deps import (
     require_roles,
 )
 from app.db.repositories.audit_repo import add_audit_event, list_audit_events
-from app.db.repositories.membership_repo import has_project_access
 from app.db.repositories.secret_repo import get_secret_for_user
+from app.services.policies import ProjectAccessPolicy
 from app.schemas.audit import AuditCopyRequest, AuditEventOut
 
 
@@ -29,8 +29,7 @@ def track_copy(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="projectId is required",
         )
-    if not has_project_access(db, str(user.id), payload.projectId):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+    ProjectAccessPolicy(db).assert_can_access_project(str(user.id), payload.projectId)
 
     secret = get_secret_for_user(db, str(user.id), payload.secretId)
     if not secret:

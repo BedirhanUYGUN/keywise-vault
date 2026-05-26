@@ -1,0 +1,82 @@
+"""Centralized authorization checks for project-scoped operations.
+
+Tum yetki kontrolleri tek noktada toplanir. Class metodlari pure (yan etkisiz)
+ve sadece DB session uzerinden okuma yapar.
+"""
+
+from typing import Union
+
+from sqlalchemy.orm import Session
+
+from app.core.errors import ForbiddenAppError
+from app.db.models.enums import EnvironmentEnum
+from app.db.repositories.membership_repo import (
+    has_environment_export_access,
+    has_environment_read_access,
+    has_project_access,
+)
+from app.db.repositories.project_repo import can_manage_project
+
+
+class ProjectAccessPolicy:
+    """Project ve environment seviyesinde yetki kararlari.
+
+    Tum metodlar bir DB session aldigi icin instance bazli; her route veya
+    service icinde policy = ProjectAccessPolicy(db) ile insa edilir.
+    """
+
+    def __init__(self, db: Session):
+        self.db = db
+
+    # ---- Project management (admin or project-admin) -------------------
+    def can_manage(self, actor, project_id: str) -> bool:
+        if actor.role.value == "admin":
+            return True
+        return can_manage_project(self.db, str(actor.id), project_id)
+
+    def assert_can_manage(self, actor, project_id: str) -> None:
+        if not self.can_manage(actor, project_id):
+            raise ForbiddenAppError(public_message="Forbidden")
+
+    # ---- Project membership --------------------------------------------
+    def can_access_project(self, user_id: str, project_slug: str) -> bool:
+        return has_project_access(self.db, user_id, project_slug)
+
+    def assert_can_access_project(self, user_id: str, project_slug: str) -> None:
+        if not self.can_access_project(user_id, project_slug):
+            raise ForbiddenAppError(public_message="Forbidden")
+
+    # ---- Environment-level access --------------------------------------
+    def can_read_env(
+        self,
+        user_id: str,
+        project_slug: str,
+        env: Union[EnvironmentEnum, str],
+    ) -> bool:
+        return has_environment_read_access(self.db, user_id, project_slug, env)
+
+    def assert_can_read_env(
+        self,
+        user_id: str,
+        project_slug: str,
+        env: Union[EnvironmentEnum, str],
+    ) -> None:
+        if not self.can_read_env(user_id, project_slug, env):
+            raise ForbiddenAppError(public_message="Forbidden")
+
+    def can_export_env(
+        self,
+        user_id: str,
+        project_slug: str,
+        env: Union[EnvironmentEnum, str],
+    ) -> bool:
+        return has_environment_export_access(self.db, user_id, project_slug, env)
+
+    def assert_can_export_env(
+        self,
+        user_id: str,
+        project_slug: str,
+        env: Union[EnvironmentEnum, str],
+    ) -> None:
+        if not self.can_export_env(user_id, project_slug, env):
+            raise ForbiddenAppError(public_message="Forbidden")

@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db_session, require_roles
 from app.core.rate_limit import check_rate_limit
 from app.db.models.enums import EnvironmentEnum
-from app.db.repositories.membership_repo import has_project_access
 from app.schemas.secrets import (
     SecretCreateRequest,
     SecretOut,
@@ -15,6 +14,7 @@ from app.schemas.secrets import (
     SecretVersionOut,
     SecretUpdateRequest,
 )
+from app.services.policies import ProjectAccessPolicy
 from app.services.secret_service import LegacySecretMigrationRequired, SecretService
 
 
@@ -33,8 +33,7 @@ def get_project_secrets(
     user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
-    if not has_project_access(db, str(user.id), project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+    ProjectAccessPolicy(db).assert_can_access_project(str(user.id), project_id)
     return SecretService(db).list_for_project(
         user_id=str(user.id),
         project_slug=project_id,

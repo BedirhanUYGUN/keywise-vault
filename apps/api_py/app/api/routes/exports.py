@@ -5,10 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_session
 from app.db.models.enums import EnvironmentEnum, RoleEnum
-from app.db.repositories.membership_repo import (
-    has_environment_export_access,
-    has_project_access,
-)
+from app.services.policies import ProjectAccessPolicy
 
 
 router = APIRouter(tags=["exports"])
@@ -42,11 +39,9 @@ def export_project(
             detail="Viewer cannot export by default",
         )
 
-    if not has_project_access(db, str(user.id), project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
-
-    if not has_environment_export_access(db, str(user.id), project_id, env):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+    policy = ProjectAccessPolicy(db)
+    policy.assert_can_access_project(str(user.id), project_id)
+    policy.assert_can_export_env(str(user.id), project_id, env)
 
     raise HTTPException(
         status_code=status.HTTP_410_GONE,
@@ -77,8 +72,7 @@ def export_project_all_envs(
             detail="Viewer cannot export by default",
         )
 
-    if not has_project_access(db, str(user.id), project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+    ProjectAccessPolicy(db).assert_can_access_project(str(user.id), project_id)
 
     raise HTTPException(
         status_code=status.HTTP_410_GONE,

@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import (
     ConflictAppError,
-    ForbiddenAppError,
     NotFoundAppError,
 )
 from app.db.models import Project
@@ -18,18 +17,19 @@ from app.db.repositories.membership_repo import (
     set_environment_access,
 )
 from app.db.repositories.project_repo import (
-    can_manage_project,
     create_project,
     delete_project,
     list_all_projects,
     list_managed_projects_for_user,
     update_project,
 )
+from app.services.policies import ProjectAccessPolicy
 
 
 class ProjectService:
     def __init__(self, db: Session):
         self.db = db
+        self.policy = ProjectAccessPolicy(db)
 
     # ---- Listing -------------------------------------------------------
     def list_visible(self, *, actor) -> List[Dict]:
@@ -39,10 +39,7 @@ class ProjectService:
 
     # ---- Authorization helper -----------------------------------------
     def _assert_can_manage(self, actor, project_id: str) -> None:
-        if actor.role.value == "admin":
-            return
-        if not can_manage_project(self.db, str(actor.id), project_id):
-            raise ForbiddenAppError(public_message="Forbidden")
+        self.policy.assert_can_manage(actor, project_id)
 
     # ---- Project CRUD --------------------------------------------------
     def create(
