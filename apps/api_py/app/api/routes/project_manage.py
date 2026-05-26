@@ -4,25 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db_session, require_roles
-from app.db.models import Project
 from app.db.repositories.audit_repo import add_audit_event
 from app.db.repositories.service_token_repo import (
     create_service_token_for_admin,
     list_service_tokens_for_admin,
     revoke_service_token_for_admin,
-)
-from app.db.repositories.membership_repo import (
-    add_member_to_project,
-    remove_member_from_project,
-    set_environment_access,
-)
-from app.db.repositories.project_repo import (
-    can_manage_project,
-    create_project,
-    delete_project,
-    list_all_projects,
-    list_managed_projects_for_user,
-    update_project,
 )
 from app.db.repositories.vault_repo import (
     get_project_vault_key_for_user,
@@ -47,6 +33,7 @@ from app.schemas.vault import (
     ProjectVaultKeyUpsertRequest,
     ProjectVaultMemberStatusOut,
 )
+from app.services.project_service import ProjectService
 
 
 router = APIRouter(prefix="/projects/manage", tags=["project-management"])
@@ -57,9 +44,7 @@ def get_all_projects(
     user=Depends(require_roles(["admin", "member"])),
     db: Session = Depends(get_db_session),
 ):
-    if user.role.value == "admin":
-        return list_all_projects(db)
-    return list_managed_projects_for_user(db, str(user.id))
+    return ProjectService(db).list_visible(actor=user)
 
 
 @router.post("", response_model=ProjectDetailOut, status_code=status.HTTP_201_CREATED)
@@ -68,30 +53,13 @@ def create_new_project(
     user=Depends(require_roles(["admin", "member"])),
     db: Session = Depends(get_db_session),
 ):
-    try:
-        created = create_project(
-            db,
-            slug=payload.slug,
-            name=payload.name,
-            description=payload.description,
-            tags=payload.tags,
-            created_by=str(user.id),
-        )
-        add_audit_event(
-            db,
-            actor_user_id=str(user.id),
-            project_slug=created["slug"],
-            action="project_created",
-            target_type="project",
-            target_id=created["id"],
-            metadata={"slug": created["slug"], "name": created["name"]},
-        )
-        db.commit()
-        return created
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
-        ) from exc
+    return ProjectService(db).create(
+        actor=user,
+        slug=payload.slug,
+        name=payload.name,
+        description=payload.description,
+        tags=payload.tags,
+    )
 
 
 @router.patch("/{project_id}", response_model=ProjectDetailOut)
@@ -101,32 +69,15 @@ def patch_project(
     user=Depends(require_roles(["admin", "member"])),
     db: Session = Depends(get_db_session),
 ):
-    if user.role.value != "admin" and not can_manage_project(db, str(user.id), project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
-
     data = payload.model_dump(exclude_unset=True)
-    updated = update_project(
-        db,
-        project_id,
+    return ProjectService(db).update(
+        actor=user,
+        project_id=project_id,
         name=data.get("name"),
         description=data.get("description"),
         tags=data.get("tags"),
+        changed_fields=list(data.keys()),
     )
-    if not updated:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Project not found"
-        )
-    add_audit_event(
-        db,
-        actor_user_id=str(user.id),
-        project_slug=project_id,
-        action="project_updated",
-        target_type="project",
-        target_id=project_id,
-        metadata={"changedFields": list(data.keys())},
-    )
-    db.commit()
-    return updated
 
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -135,28 +86,7 @@ def remove_project(
     user=Depends(require_roles(["admin", "member"])),
     db: Session = Depends(get_db_session),
 ):
-    if user.role.value != "admin" and not can_manage_project(db, str(user.id), project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
-
-    project = db.get(Project, project_id)
-    if not project:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Project not found"
-        )
-    add_audit_event(
-        db,
-        actor_user_id=str(user.id),
-        project_slug=project_id,
-        action="project_deleted",
-        target_type="project",
-        target_id=project_id,
-        metadata={"slug": project.slug, "name": project.name},
-    )
-    if not delete_project(db, project_id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Project not found"
-        )
-    db.commit()
+    ProjectService(db).delete(actor=user, project_id=project_id)
 
 
 # ---------------------------------------------------------------------------
@@ -171,26 +101,12 @@ def add_member(
     user=Depends(require_roles(["admin", "member"])),
     db: Session = Depends(get_db_session),
 ):
-    if user.role.value != "admin" and not can_manage_project(db, str(user.id), project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
-
-    result = add_member_to_project(db, project_id, payload.userId, payload.role.value)
-    if not result:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project or user not found",
-        )
-    add_audit_event(
-        db,
-        actor_user_id=str(user.id),
-        project_slug=project_id,
-        action="member_added",
-        target_type="user",
-        target_id=payload.userId,
-        metadata={"role": payload.role.value},
+    return ProjectService(db).add_member(
+        actor=user,
+        project_id=project_id,
+        user_id=payload.userId,
+        role=payload.role,
     )
-    db.commit()
-    return result
 
 
 @router.delete(
@@ -202,23 +118,9 @@ def remove_member(
     user=Depends(require_roles(["admin", "member"])),
     db: Session = Depends(get_db_session),
 ):
-    if user.role.value != "admin" and not can_manage_project(db, str(user.id), project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
-
-    if not remove_member_from_project(db, project_id, user_id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
-        )
-    add_audit_event(
-        db,
-        actor_user_id=str(user.id),
-        project_slug=project_id,
-        action="member_removed",
-        target_type="user",
-        target_id=user_id,
-        metadata={},
+    ProjectService(db).remove_member(
+        actor=user, project_id=project_id, user_id=user_id
     )
-    db.commit()
 
 
 @router.patch("/{project_id}/members/{user_id}", response_model=ProjectMemberOut)
@@ -229,26 +131,12 @@ def update_member_role(
     user=Depends(require_roles(["admin", "member"])),
     db: Session = Depends(get_db_session),
 ):
-    if user.role.value != "admin" and not can_manage_project(db, str(user.id), project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
-
-    result = add_member_to_project(db, project_id, user_id, payload.role.value)
-    if not result:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project or user not found",
-        )
-    add_audit_event(
-        db,
-        actor_user_id=str(user.id),
-        project_slug=project_id,
-        action="member_role_changed",
-        target_type="user",
-        target_id=user_id,
-        metadata={"role": payload.role.value},
+    return ProjectService(db).update_member_role(
+        actor=user,
+        project_id=project_id,
+        user_id=user_id,
+        role=payload.role,
     )
-    db.commit()
-    return result
 
 
 @router.get("/{project_id}/vault-key", response_model=ProjectVaultKeyOut)
@@ -327,37 +215,14 @@ def set_access(
     user=Depends(require_roles(["admin", "member"])),
     db: Session = Depends(get_db_session),
 ):
-    if user.role.value != "admin" and not can_manage_project(db, str(user.id), project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
-
-    success = set_environment_access(
-        db,
-        project_id,
-        payload.userId,
-        payload.environment,
-        payload.canRead,
-        payload.canExport,
+    return ProjectService(db).set_environment_access(
+        actor=user,
+        project_id=project_id,
+        user_id=payload.userId,
+        environment=payload.environment,
+        can_read=payload.canRead,
+        can_export=payload.canExport,
     )
-    if not success:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project or environment not found",
-        )
-    add_audit_event(
-        db,
-        actor_user_id=str(user.id),
-        project_slug=project_id,
-        action="env_access_changed",
-        target_type="user",
-        target_id=payload.userId,
-        metadata={
-            "environment": payload.environment.value,
-            "canRead": payload.canRead,
-            "canExport": payload.canExport,
-        },
-    )
-    db.commit()
-    return {"ok": True}
 
 
 @router.get("/{project_id}/service-tokens", response_model=List[ServiceTokenOut])
