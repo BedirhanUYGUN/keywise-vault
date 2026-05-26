@@ -24,7 +24,13 @@ let cachedProfile: VaultProfilePayload | null = null;
 let cachedPrivateKey: CryptoKey | null = null;
 let idleTimeoutId: number | null = null;
 
-export function resetVaultSession() {
+const VAULT_BROADCAST_CHANNEL = "keywise:vault-session";
+const vaultBroadcast: BroadcastChannel | null =
+  typeof window !== "undefined" && typeof BroadcastChannel !== "undefined"
+    ? new BroadcastChannel(VAULT_BROADCAST_CHANNEL)
+    : null;
+
+function clearLocalVaultState() {
   projectKeyCache.clear();
   projectKeyPromises.clear();
   cachedProfile = null;
@@ -33,6 +39,19 @@ export function resetVaultSession() {
     window.clearTimeout(idleTimeoutId);
     idleTimeoutId = null;
   }
+}
+
+export function resetVaultSession() {
+  clearLocalVaultState();
+  vaultBroadcast?.postMessage({ type: "reset" });
+}
+
+if (vaultBroadcast) {
+  vaultBroadcast.addEventListener("message", (event) => {
+    if (event.data && (event.data as { type?: string }).type === "reset") {
+      clearLocalVaultState();
+    }
+  });
 }
 
 export async function getProjectVaultKey(

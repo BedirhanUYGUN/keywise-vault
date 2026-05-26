@@ -20,7 +20,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-  "pytest>=8.3.3"
+  "pytest>=8.3.3",
+  "ruff>=0.6.0"
 ]
 
 [build-system]
@@ -29,3 +30,16 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["app"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+# Pragmatic starter set — catches real issues without flooding the build.
+select = ["E", "F", "I", "B", "UP"]
+ignore = [
+  "E501",  # long lines: handled by formatter convention, not enforced.
+  "B008",  # FastAPI dependency injection uses Depends() defaults.
+]
