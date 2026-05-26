@@ -109,35 +109,65 @@ Production ortaminda default veya ornek secret kullanmayin.
 ```text
 Keywise/
   apps/
-    api_py/       FastAPI backend
-    web/          React web uygulamasi
-  docs/           Mimari, plan ve release dokumanlari
-  docker-compose.yml
-  Dockerfile      API image
-  .env.docker.example
+    api_py/       FastAPI backend (SecretService/ProjectService/VaultService + repository split)
+    web/          React web uygulamasi (Vite + http.ts altyapisi + domain API modulleri)
+    landing/      Statik tanitim sitesi (Cloudflare Pages hedefli)
+  docs/           Mimari, plan, runbook ve release dokumanlari
+  docker-compose.yml  PostgreSQL + migrate + API + web stack'i
+  Dockerfile          API image
+  .env.docker.example Docker compose icin sablon
+  LICENSE             MIT
+```
+
+Backend katmani (`apps/api_py/app/`):
+
+```text
+api/routes/         FastAPI route'lari (HTTP adapter)
+services/           SecretService, ProjectService, VaultService, auth_service, registration_service
+services/policies/  ProjectAccessPolicy
+services/email/     EmailProvider strategy (Resend, SMTP)
+services/export/    ExportFormatter strategy (env, json) — zero-knowledge export icin hazirlik
+db/repositories/    secret_repo, project_repo, membership_repo, invite_repo, service_token_repo,
+                    vault_repo, audit_repo, users_repo, domain_repo (cross-domain helpers)
+db/models/          SQLAlchemy modelleri + OneTimeTokenMixin
+core/               config, security, crypto, errors (AppError ailesi), logging, rate_limit
+```
+
+Web katmani (`apps/web/src/`):
+
+```text
+core/api/           http.ts (alt katman) + auth/meApi/vaultApi/projectsApi/secretsApi/
+                    auditApi/usersApi/organizationsApi/dashboardApi/errorReporting + client.ts (re-export)
+core/auth/          AuthContext, RouteGuards
+core/crypto/        vaultCrypto, vaultIdentity, vaultSession, secretTransfer
+core/hooks/         usePolling (visibility-aware)
+core/ui/            Reusable bilesenler (Modal, ExportModal, ImportModal, LiveDashboard, ...)
+core/typeGuards.ts  Domain string-union'lar icin runtime guard'lar
+features/           Sayfa bazli moduller (auth, projects, team-access, settings, audit, ...)
 ```
 
 ## Test ve Dogrulama
 
-Web:
+Web (mevcut basari kriterleri: typecheck temiz + 86 vitest test):
 
 ```bash
-npm run typecheck -w apps/web
-npm test -w apps/web
-npm run build -w apps/web
+npm run typecheck -w apps/web   # tsc --noEmit
+npm test -w apps/web            # vitest run
+npm run build -w apps/web       # tsc -b && vite build
 ```
 
-API:
+API (mevcut basari kriteri: 149 pytest test):
 
 ```bash
 cd apps/api_py
 python -m pytest
 ```
 
-Docker config:
+Tum stack (Docker):
 
 ```bash
-docker compose --env-file .env.docker.example config
+docker compose --env-file .env.docker.example config   # syntax/env dogrulama
+docker compose up --build                              # gercek calistirma
 ```
 
 ## Guvenlik Ozeti
