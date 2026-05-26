@@ -1,19 +1,19 @@
+"""Email gonderim fasadi.
+
+Tarihsel olarak tek dosyada toplanmis email akisi. `EmailProvider` strategy
+pattern'i `app.services.email` paketine alindi; bu dosya HTML template'leri
+ve high-level send_* fonksiyonlarini barindirir, provider secimi factory'ye
+delege edilir.
+"""
+
 import logging
-import smtplib
 from html import escape
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 from typing import Optional
 
-import httpx
-
 from app.core.config import get_settings
+from app.services.email import EmailSendError, get_email_provider
 
 logger = logging.getLogger(__name__)
-
-
-class EmailSendError(Exception):
-    """Raised when email sending fails."""
 
 
 def _button(url: str, label: str) -> str:
@@ -115,81 +115,6 @@ def _build_password_changed_text(settings_url: str) -> str:
     )
 
 
-def _send_via_resend(to: str, subject: str, html: str, text: Optional[str] = None) -> None:
-    settings = get_settings()
-    if not settings.RESEND_API_KEY:
-        raise EmailSendError("RESEND_API_KEY yapilandirilmamis.")
-
-    from_email = settings.SMTP_FROM_EMAIL or "noreply@example.com"
-
-    try:
-        response = httpx.post(
-            "https://api.resend.com/emails",
-            headers={
-                "Authorization": f"Bearer {settings.RESEND_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "from": from_email,
-                "to": [to],
-                "subject": subject,
-                "html": html,
-                **({"text": text} if text else {}),
-            },
-            timeout=10.0,
-        )
-    except httpx.HTTPError as exc:
-        logger.exception("Resend API baglanti hatasi: %s", to)
-        raise EmailSendError(f"Resend API baglanti hatasi: {exc}") from exc
-
-    if response.status_code not in (200, 201):
-        logger.error("Resend API hata %s: %s", response.status_code, response.text)
-        raise EmailSendError(f"Resend API hata: {response.status_code}")
-
-
-def _send_via_smtp(to: str, subject: str, html: str, text: Optional[str] = None) -> None:
-    settings = get_settings()
-    if not settings.SMTP_HOST:
-        raise EmailSendError("SMTP_HOST yapilandirilmamis.")
-
-    msg = MIMEMultipart("alternative")
-    msg["Subject"] = subject
-    msg["From"] = settings.SMTP_FROM_EMAIL or settings.SMTP_USER
-    msg["To"] = to
-    if text:
-        msg.attach(MIMEText(text, "plain", "utf-8"))
-    msg.attach(MIMEText(html, "html", "utf-8"))
-
-    try:
-        server = smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT)
-        if settings.SMTP_USE_TLS:
-            server.starttls()
-        if settings.SMTP_USER:
-            server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-        server.sendmail(msg["From"], [to], msg.as_string())
-        server.quit()
-    except Exception as exc:
-        logger.exception("SMTP gonderim hatasi: %s", to)
-        raise EmailSendError(f"SMTP hatasi: {exc}") from exc
-
-
-def send_email(to: str, subject: str, html: str, text: Optional[str] = None) -> None:
-    """Send an email using the configured provider. Raises EmailSendError on failure."""
-    settings = get_settings()
-
-    if settings.RESEND_API_KEY:
-        _send_via_resend(to, subject, html, text)
-    elif settings.SMTP_HOST:
-        _send_via_smtp(to, subject, html, text)
-    else:
-        raise EmailSendError(
-            "E-posta gonderimi yapilandirilmamis. "
-            "RESEND_API_KEY veya SMTP_HOST ayarlayin."
-        )
-
-    logger.info("E-posta gonderildi: %s", to)
-
-
 def _build_verification_email_html(verify_link: str, expire_hours: int) -> str:
     body = (
         f"<p>Bu bağlantı <strong>{expire_hours} saat</strong> boyunca geçerlidir.</p>"
@@ -216,6 +141,13 @@ def _build_verification_email_text(verify_link: str, expire_hours: int) -> str:
         "Bu istegi siz yapmadiysaniz, bu e-postayi yok sayabilirsiniz.\n\n"
         "Guvenlik notu: Keywise sizden asla sifrenizi veya key degerlerinizi e-posta ile istemez."
     )
+
+
+def send_email(to: str, subject: str, html: str, text: Optional[str] = None) -> None:
+    """Send an email using the configured provider. Raises EmailSendError on failure."""
+    provider = get_email_provider()
+    provider.send(to=to, subject=subject, html=html, text=text)
+    logger.info("E-posta gonderildi: %s", to)
 
 
 def send_email_verification(email: str, verification_token: str) -> None:
@@ -249,3 +181,12 @@ def send_password_changed_email(email: str) -> None:
     html = _build_password_changed_html(settings_url)
     text = _build_password_changed_text(settings_url)
     send_email(email, subject, html, text)
+
+
+__all__ = [
+    "EmailSendError",
+    "send_email",
+    "send_email_verification",
+    "send_password_reset_email",
+    "send_password_changed_email",
+]
