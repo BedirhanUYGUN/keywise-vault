@@ -4,6 +4,26 @@ const KDF_ITERATIONS = 600_000;
 
 type JsonWebKeyObject = JsonWebKey;
 
+// EC P-256 public key icin backend'in (EcP256PublicKey, extra="forbid") kabul
+// ettigi tek alan kumesi. WebCrypto exportKey("jwk") ciktiya `ext` ve `key_ops`
+// alanlarini da ekler; bunlar gonderilirse Pydantic "extra_forbidden" ile
+// reddeder. Bu yardimci sadece kanonik alanlari secer.
+type EcP256PublicJwk = {
+  kty: string;
+  crv: string;
+  x: string;
+  y: string;
+};
+
+function toEcP256PublicJwk(jwk: JsonWebKeyObject): EcP256PublicJwk {
+  return {
+    kty: jwk.kty as string,
+    crv: jwk.crv as string,
+    x: jwk.x as string,
+    y: jwk.y as string,
+  };
+}
+
 export type VaultKdfParams = {
   name: "PBKDF2-SHA-256";
   iterations: number;
@@ -40,10 +60,9 @@ export async function createVaultIdentity(vaultPassword: string): Promise<{
     true,
     ["deriveKey"],
   );
-  const publicKey = (await crypto.subtle.exportKey(
-    "jwk",
-    keyPair.publicKey,
-  )) as JsonWebKeyObject;
+  const publicKey = toEcP256PublicJwk(
+    (await crypto.subtle.exportKey("jwk", keyPair.publicKey)) as JsonWebKeyObject,
+  );
   const privateJwk = await crypto.subtle.exportKey("jwk", keyPair.privateKey);
   const salt = randomBytes(16);
   const nonce = randomBytes(PROFILE_NONCE_BYTES);
@@ -133,10 +152,9 @@ export async function wrapProjectVaultKey(
   return {
     scheme: "zkn-v1",
     algorithm: "ECDH-ES+A256GCM",
-    ephemeralPublicKey: (await crypto.subtle.exportKey(
-      "jwk",
-      ephemeral.publicKey,
-    )) as JsonWebKeyObject,
+    ephemeralPublicKey: toEcP256PublicJwk(
+      (await crypto.subtle.exportKey("jwk", ephemeral.publicKey)) as JsonWebKeyObject,
+    ),
     nonce: bytesToBase64Url(nonce),
     ciphertext: bytesToBase64Url(new Uint8Array(ciphertext)),
   };

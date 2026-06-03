@@ -45,6 +45,13 @@ def get_project_member_role(
 
 
 def is_project_admin(db: Session, user_id: str, project_slug: str) -> bool:
+    # Global admin'ler her projeyi yonetebilir (can_manage_project ile ayni
+    # davranis). Aksi halde uyesi olmadiklari projelerde 403 alir ve ekip
+    # yonetimi sayfasi yaniltici "en az bir projede yonetici olun" uyarisi verir.
+    user_role = db.scalar(select(User.role).where(User.id == _to_uuid(user_id)))
+    if user_role == RoleEnum.admin:
+        return True
+
     role = get_project_member_role(db, user_id, project_slug)
     return role == RoleEnum.admin
 

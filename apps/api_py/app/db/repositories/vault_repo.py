@@ -176,9 +176,10 @@ def list_project_vault_member_statuses(
     actor_user_id: str,
     project_id: str,
 ) -> Optional[List[Dict[str, Any]]]:
+    # Salt-okunur listeleme: can_manage_project zaten global admin'i ve proje
+    # admin uyesini kapsar. Ayrica is_project_member_by_id sart kosmak, uyesi
+    # olmayan global admin'i gereksiz yere disarda birakirdi.
     if not can_manage_project(db, actor_user_id, project_id):
-        return None
-    if not is_project_member_by_id(db, project_id, actor_user_id):
         return None
 
     try:
