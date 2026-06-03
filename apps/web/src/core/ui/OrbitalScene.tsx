@@ -139,12 +139,12 @@ export const OrbitalScene = forwardRef<OrbitalSceneHandle, Props>(function Orbit
     };
     container.addEventListener("pointermove", handlePointer);
 
-    function resize() {
+    const resize = () => {
       const rect = container.getBoundingClientRect();
       camera.aspect = rect.width / Math.max(rect.height, 1);
       camera.updateProjectionMatrix();
       renderer.setSize(rect.width, rect.height, false);
-    }
+    };
 
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(container);

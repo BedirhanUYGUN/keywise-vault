@@ -8,8 +8,8 @@ vi.mock("@core/api/client", () => ({
   fetchRecentActivity: (...args: unknown[]) => mockFetchRecentActivity(...args),
 }));
 
-vi.mock("@core/ui/OrbitalScene", () => {
-  const React = require("react");
+vi.mock("@core/ui/OrbitalScene", async () => {
+  const React = await vi.importActual<typeof import("react")>("react");
   return {
     OrbitalScene: React.forwardRef((_props: unknown, ref: React.Ref<unknown>) => {
       React.useImperativeHandle(ref, () => ({

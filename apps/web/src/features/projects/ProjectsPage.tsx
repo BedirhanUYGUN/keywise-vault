@@ -26,6 +26,7 @@ import {
 import {
   createProjectSecret,
   deleteProjectSecret,
+  fetchProjectSecrets,
   type ImportCommitResponse,
   fetchSecretVersions,
   revealSecretValue,
