@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import ForbiddenAppError, NotFoundAppError
 from app.db.repositories.audit_repo import add_audit_event
+from app.db.repositories.domain_repo import resolve_project_id
 from app.db.repositories.vault_repo import (
     get_project_vault_key_for_user,
     get_user_vault_profile,
@@ -19,6 +20,17 @@ from app.db.repositories.vault_repo import (
 class VaultService:
     def __init__(self, db: Session):
         self.db = db
+
+    def _resolve_project_uuid(self, project_id: str) -> str:
+        """Web istemcisi proje kimligi olarak slug gonderir; UUID'ye cevir.
+
+        Slug'in dogrudan `_to_uuid`'e gitmesi vault akisini 404 yerine 403
+        ile kiriyordu (zero-knowledge bootstrap production'da hic calismadi).
+        """
+        project_uuid = resolve_project_id(self.db, project_id)
+        if project_uuid is None:
+            raise NotFoundAppError(public_message="Project not found")
+        return str(project_uuid)
 
     # ---- User vault profile -------------------------------------------
     def get_user_profile(self, *, user_id: str) -> Dict:
@@ -73,6 +85,7 @@ class VaultService:
     def get_project_vault_key(
         self, *, project_id: str, user_id: str
     ) -> Dict:
+        project_id = self._resolve_project_uuid(project_id)
         result = get_project_vault_key_for_user(
             self.db, project_id=project_id, user_id=user_id
         )
@@ -91,6 +104,7 @@ class VaultService:
         encrypted_project_key: Dict[str, Any],
         algorithm: str,
     ) -> Dict:
+        project_id = self._resolve_project_uuid(project_id)
         result = upsert_project_vault_key(
             self.db,
             actor_user_id=actor_user_id,
@@ -115,6 +129,7 @@ class VaultService:
     def list_member_statuses(
         self, *, actor_user_id: str, project_id: str
     ) -> List[Dict[str, Any]]:
+        project_id = self._resolve_project_uuid(project_id)
         result = list_project_vault_member_statuses(
             self.db,
             actor_user_id=actor_user_id,

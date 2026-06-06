@@ -94,7 +94,10 @@ async function loadProjectVaultKey(
     return projectKey;
   } catch (error) {
     if (!isNotFound(error)) {
-      throw new Error("Project vault key bulunamadi. Proje yoneticisi bu kullanici icin key paylasmali.");
+      // 404 disindaki hatalari ayni "key paylasilmali" mesajinin arkasina
+      // gizleme; gercek sebep gorunmezse teshis imkansizlasiyor.
+      const reason = error instanceof Error && error.message ? ` (${error.message})` : "";
+      throw new Error(`Project vault key alinamadi${reason}`);
     }
     if (!params.allowCreate && !(await canBootstrapProjectKey(params.projectId))) {
       throw new Error("Project vault key bulunamadi. Proje yoneticisi bu kullanici icin key paylasmali.");
