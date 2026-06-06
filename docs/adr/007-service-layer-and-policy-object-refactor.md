@@ -3,7 +3,7 @@
 - **Tarih**: 2026-05-26
 - **Durum**: Kabul edildi ve uygulandi (Faz 2.4-2.13 + Faz 3.1-3.2 + 3.7-3.8 tamam; Faz 3.3 kismi)
 - **Karar veren**: Bedirhan (proje sahibi)
-- **Iliskili belge**: `docs/planning/oop-refactor-execution-plan.md`
+- **Iliskili belge**: `docs/planning/oop-refactor-execution-plan.md` (refactor tamamlandiktan sonra silindi; git gecmisinde mevcut)
 
 ## Baglam
 
@@ -88,6 +88,7 @@ Service'ler `HTTPException` firlatmaz; `app.core.errors.AppError` ailesinden uyg
 Plan'in `Faz 3.3 — ProjectsPage hooklara bolme` icinde sadece `useSecretsList` cikartildi; geri kalan `useSecretMutations` ve `useSecretReveal` ileride ayrilacak. `Faz 3.4 — modal componente bolme`, `Faz 3.5 — TeamAccessPage`, `Faz 3.6 — SettingsPage` parcalama islemleri henuz baslamadi; UoW + service layer + policy object + repository split tamamlandigi icin bu sayfa bolme isleri bagimsiz ve dusuk riskli olarak yapilabilir.
 
 ## Iliskili Belgeler
-- `docs/planning/oop-refactor-execution-plan.md` (uygulama planinin ilerleme notlari bolumu)
+- `docs/planning/oop-refactor-execution-plan.md` (silindi; ilerleme notlari git gecmisinde mevcut)
+- `docs/BACKLOG.md` (eksik kalan Faz 3.3-3.6 maddeleri buraya tasindi)
 - `docs/module-map.md` (yeni modul snapshot'i)
 - `docs/project-map.md` (katman haritasi guncel hali)

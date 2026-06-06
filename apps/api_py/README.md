@@ -65,7 +65,7 @@ API `http://localhost:4000`'de calisir. Production modunda `/docs`, `/redoc`, `/
 ## Test
 
 ```bash
-python -m pytest                 # mevcut: 149 test yesil
+python -m pytest                 # mevcut: 150 test yesil
 python -m pytest tests/test_secrets.py -k reveal
 python -m pytest --durations=10  # hot path olcumleri
 ```
@@ -93,4 +93,4 @@ Production'da bu kullanicilari ASLA olusturma; `scripts/seed_dev.py` sadece loca
 - `docs/adr/007-service-layer-and-policy-object-refactor.md` — mevcut mimarinin temelleri
 - `docs/adr/004-zero-knowledge-secret-architecture-and-backup.md` — zero-knowledge model
 - `docs/module-map.md` — modul sahipligi haritasi
-- `docs/API_QUICKSTART.md` — endpoint kullanimi
+- `docs/guides/api-quickstart.md` — endpoint kullanimi

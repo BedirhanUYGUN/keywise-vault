@@ -44,7 +44,7 @@ apps/web/src/
     users/            UsersPage (admin)
     search/           SearchPage
     not-found/        NotFoundPage
-  test/               Vitest + Testing Library testleri (mevcut: 86 test yesil)
+  test/               Vitest + Testing Library testleri (mevcut: 94 test yesil)
 ```
 
 ## API Modul Sahipligi

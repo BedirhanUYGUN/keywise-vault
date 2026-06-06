@@ -64,4 +64,4 @@ Hedef, kullanicinin projeyi indirip kendi Docker ortaminda DB, API ve web arayuz
 - `apps/web/nginx.conf` - static web ve `/api` proxy
 - `docker-compose.yml` - DB, migration, API ve web servisleri
 - `.env.docker.example` - Docker env sablonu
-- `docs/planning/web-only-docker-transition-plan.md` - uygulama plani
+- Uygulama plani (`docs/planning/web-only-docker-transition-plan.md`) tamamlandiktan sonra silindi; git gecmisinde mevcut.

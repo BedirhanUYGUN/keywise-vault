@@ -112,7 +112,7 @@ Keywise/
     api_py/       FastAPI backend (SecretService/ProjectService/VaultService + repository split)
     web/          React web uygulamasi (Vite + http.ts altyapisi + domain API modulleri)
     landing/      Statik tanitim sitesi (Cloudflare Pages hedefli)
-  docs/           Mimari, plan, runbook ve release dokumanlari
+  docs/           Mimari haritalar, ADR'ler, runbook'lar ve kullanim kilavuzlari
   docker-compose.yml  PostgreSQL + migrate + API + web stack'i
   Dockerfile          API image
   .env.docker.example Docker compose icin sablon
