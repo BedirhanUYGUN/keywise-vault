@@ -27,3 +27,19 @@ export function RequireRole({ allowed }: { allowed: Role[] }) {
   }
   return <Outlet />;
 }
+
+export function RequireCompanyAccount() {
+  const { user, initializing } = useAuth();
+  if (initializing && !user) {
+    return <BootSplash />;
+  }
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+  // Bireysel hesaplar ekip/company sayfalarina giremez; accountType eski
+  // oturum payload'larinda olmayabilir, yoklugu bireysel sayilir.
+  if (user.accountType !== "company") {
+    return <Navigate to="/projects" replace />;
+  }
+  return <Outlet />;
+}

@@ -94,6 +94,7 @@ def user_profile_response(user, db: Session):
         "email": user.email,
         "name": user.display_name,
         "role": user.role,
+        "accountType": user.account_type,
         "assignments": get_assignments(db, str(user.id)),
         "preferences": user.preferences or {},
     }

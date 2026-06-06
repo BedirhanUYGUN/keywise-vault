@@ -7,7 +7,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.models.enums import RoleEnum
+from app.db.models.enums import AccountTypeEnum, RoleEnum
 
 
 class User(Base):
@@ -21,6 +21,12 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[RoleEnum] = mapped_column(
         Enum(RoleEnum, name="role_type", native_enum=False), nullable=False
+    )
+    account_type: Mapped[AccountTypeEnum] = mapped_column(
+        Enum(AccountTypeEnum, name="account_type", native_enum=False),
+        nullable=False,
+        default=AccountTypeEnum.personal,
+        server_default="personal",
     )
     password_hash: Mapped[str] = mapped_column(String(500), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

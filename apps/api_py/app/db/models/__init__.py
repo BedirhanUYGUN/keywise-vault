@@ -1,5 +1,5 @@
 from app.db.models.audit import AuditEvent
-from app.db.models.enums import EnvironmentEnum, RoleEnum
+from app.db.models.enums import AccountTypeEnum, EnvironmentEnum, RoleEnum
 from app.db.models.project import (
     Environment,
     EnvironmentAccess,
@@ -17,6 +17,7 @@ from app.db.models.user import User
 from app.db.models.vault import ProjectVaultKey, UserVaultProfile
 
 __all__ = [
+    "AccountTypeEnum",
     "AuditEvent",
     "EmailVerificationToken",
     "Environment",

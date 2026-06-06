@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from sqlalchemy import select
 
-from app.db.models import ProjectInvite, ProjectMember, RoleEnum, User
+from app.db.models import AccountTypeEnum, ProjectInvite, ProjectMember, RoleEnum, User
 from tests.conftest import _make_user
 
 
@@ -53,6 +53,7 @@ class TestRegister:
 
         user = db.scalar(select(User).where(User.email == "ali@test.com"))
         assert user is not None
+        assert user.account_type == AccountTypeEnum.personal
 
         membership = db.scalar(
             select(ProjectMember).where(ProjectMember.user_id == user.id)
@@ -82,6 +83,7 @@ class TestRegister:
 
         owner = db.scalar(select(User).where(User.email == "ayse@test.com"))
         assert owner is not None
+        assert owner.account_type == AccountTypeEnum.company
 
         invite = db.scalar(select(ProjectInvite).where(ProjectInvite.created_by == owner.id))
         assert invite is not None
@@ -123,6 +125,7 @@ class TestRegister:
         user = db.scalar(select(User).where(User.email == "can@test.com"))
         assert user is not None
         assert user.role == RoleEnum.viewer
+        assert user.account_type == AccountTypeEnum.company
 
         membership = db.scalar(
             select(ProjectMember).where(

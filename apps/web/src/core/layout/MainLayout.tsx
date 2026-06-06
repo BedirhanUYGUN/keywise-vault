@@ -6,10 +6,6 @@ import { Modal } from "../ui/Modal";
 import { cn } from "../ui/cn";
 import {
   FolderKey,
-  Search,
-  Settings,
-  Users,
-  ClipboardList,
   LogOut,
   Menu,
   X,
@@ -18,6 +14,7 @@ import {
   Moon,
   Sun,
 } from "lucide-react";
+import { isCompanyAccount, visibleNavItemsFor } from "./navItems";
 
 const pageTitles: Record<string, string> = {
   "/": "Projeler",
@@ -25,6 +22,7 @@ const pageTitles: Record<string, string> = {
   "/team-access": "Ekip & Erişim",
   "/organizations": "Ekip & Erişim",
   "/search": "Arama",
+  "/activity": "Geçmişim",
   "/settings": "Ayarlar",
   "/users": "Kullanıcılar",
   "/project-manage": "Ekip & Erişim",
@@ -32,23 +30,6 @@ const pageTitles: Record<string, string> = {
 };
 
 const brandName = "Keywise";
-
-type NavItem = {
-  to: string;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  roles?: string[];
-  adminOnly?: boolean;
-};
-
-const navItems: NavItem[] = [
-  { to: "/", label: "Projeler", icon: FolderKey },
-  { to: "/team-access", label: "Ekip & Erişim", icon: Users, roles: ["admin", "member"] },
-  { to: "/search", label: "Arama", icon: Search },
-  { to: "/settings", label: "Ayarlar", icon: Settings },
-  { to: "/users", label: "Kullanıcılar", icon: Users, adminOnly: true },
-  { to: "/audit", label: "Denetim Kaydı", icon: ClipboardList, adminOnly: true },
-];
 
 function useTheme() {
   const [theme, setTheme] = useState<"dark" | "light">(() => {
@@ -121,11 +102,8 @@ export function MainLayout() {
 
   if (!user) return null;
 
-  const visibleNavItems = navItems.filter((item) => {
-    if (item.adminOnly) return user.role === "admin";
-    if (item.roles) return item.roles.includes(user.role);
-    return true;
-  });
+  const companyAccount = isCompanyAccount(user);
+  const visibleNavItems = visibleNavItemsFor(user);
 
   return (
     <div className="flex h-screen overflow-hidden bg-[var(--background)]">
@@ -196,7 +174,9 @@ export function MainLayout() {
           <div className="flex items-center justify-between">
             <div className="flex flex-col truncate">
               <span className="truncate text-sm font-medium">{user.name}</span>
-              <span className="text-xs text-[var(--muted-foreground)]">{user.role.toUpperCase()}</span>
+              <span className="text-xs text-[var(--muted-foreground)]">
+                {companyAccount ? user.role.toUpperCase() : "Bireysel"}
+              </span>
             </div>
             <div className="flex items-center gap-1">
               <button
@@ -253,14 +233,16 @@ export function MainLayout() {
             >
               <Keyboard className="h-4 w-4" />
             </button>
-            {user.role === "viewer" ? (
-              <span className="rounded-full bg-warning-500/15 px-2.5 py-0.5 text-xs font-medium text-warning-500">
-                Salt okunur
-              </span>
-            ) : (
-              <span className="rounded-full bg-brand-500/15 px-2.5 py-0.5 text-xs font-medium text-brand-400">
-                Düzenleme aktif
-              </span>
+            {companyAccount && (
+              user.role === "viewer" ? (
+                <span className="rounded-full bg-warning-500/15 px-2.5 py-0.5 text-xs font-medium text-warning-500">
+                  Salt okunur
+                </span>
+              ) : (
+                <span className="rounded-full bg-brand-500/15 px-2.5 py-0.5 text-xs font-medium text-brand-400">
+                  Düzenleme aktif
+                </span>
+              )
             )}
           </div>
         </header>

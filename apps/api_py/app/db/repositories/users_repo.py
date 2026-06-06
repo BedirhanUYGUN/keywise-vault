@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import get_password_hash
 from app.db.models import RefreshToken, User
-from app.db.models.enums import RoleEnum
+from app.db.models.enums import AccountTypeEnum, RoleEnum
 
 
 def get_user_by_email(db: Session, email: str) -> Optional[User]:
@@ -203,10 +203,13 @@ def create_user(
     if existing:
         raise ValueError("Bu e-posta adresi zaten kullanilmaktadir")
 
+    # Admin'in Kullanicilar sayfasindan actigi hesaplar ekip uyesidir;
+    # bireysel degil company olarak isaretlenir.
     user = User(
         email=email,
         display_name=display_name,
         role=cast(RoleEnum, RoleEnum(role)),
+        account_type=AccountTypeEnum.company,
         password_hash=get_password_hash(password),
         is_active=True,
     )

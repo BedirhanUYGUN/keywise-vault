@@ -1,5 +1,7 @@
 export type Role = "admin" | "member" | "viewer";
 
+export type AccountType = "personal" | "company";
+
 export type Environment = "local" | "dev" | "prod";
 
 export type SecretType = string;
@@ -32,6 +34,8 @@ export type User = {
   email: string;
   name: string;
   role: Role;
+  /** Eski oturum payload'larinda bulunmayabilir; yoklugu "personal" sayilir. */
+  accountType?: AccountType;
   assignments: Assignment[];
   preferences: UserPreferences;
 };

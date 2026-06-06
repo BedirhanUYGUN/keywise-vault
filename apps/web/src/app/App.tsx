@@ -1,7 +1,7 @@
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "@core/auth/AuthContext";
-import { RequireAuth, RequireRole } from "@core/auth/RouteGuards";
+import { RequireAuth, RequireCompanyAccount, RequireRole } from "@core/auth/RouteGuards";
 import { MainLayout } from "@core/layout/MainLayout";
 import { ProjectDataProvider } from "@core/projects/ProjectDataContext";
 import { AppUiProvider } from "@core/ui/AppUiContext";
@@ -13,6 +13,7 @@ import { ResetPasswordPage } from "@features/auth/ResetPasswordPage";
 import { RegisterPage } from "@features/auth/RegisterPage";
 import { VerifyEmailPage } from "@features/auth/VerifyEmailPage";
 
+const ActivityPage = lazy(() => import("@features/activity/ActivityPage").then((module) => ({ default: module.ActivityPage })));
 const AuditPage = lazy(() => import("@features/audit/AuditPage").then((module) => ({ default: module.AuditPage })));
 const NotFoundPage = lazy(() => import("@features/not-found/NotFoundPage").then((module) => ({ default: module.NotFoundPage })));
 const ProjectsPage = lazy(() => import("@features/projects/ProjectsPage").then((module) => ({ default: module.ProjectsPage })));
@@ -54,18 +55,21 @@ function App() {
                   <Route path="/" element={<Suspense fallback={<RouteFallback />}><ProjectsPage /></Suspense>} />
                   <Route path="/projects" element={<Suspense fallback={<RouteFallback />}><ProjectsPage /></Suspense>} />
                   <Route path="/search" element={<Suspense fallback={<RouteFallback />}><SearchPage /></Suspense>} />
+                  <Route path="/activity" element={<Suspense fallback={<RouteFallback />}><ActivityPage /></Suspense>} />
                   <Route path="/settings" element={<Suspense fallback={<RouteFallback />}><SettingsPage /></Suspense>} />
                   <Route path="/import" element={<Navigate to="/projects" replace />} />
 
-                  <Route element={<RequireRole allowed={["admin", "member"]} />}>
-                    <Route path="/team-access" element={<Suspense fallback={<RouteFallback />}><TeamAccessPage /></Suspense>} />
-                    <Route path="/organizations" element={<Navigate to="/team-access" replace />} />
-                    <Route path="/project-manage" element={<Navigate to="/team-access" replace />} />
-                  </Route>
+                  <Route element={<RequireCompanyAccount />}>
+                    <Route element={<RequireRole allowed={["admin", "member"]} />}>
+                      <Route path="/team-access" element={<Suspense fallback={<RouteFallback />}><TeamAccessPage /></Suspense>} />
+                      <Route path="/organizations" element={<Navigate to="/team-access" replace />} />
+                      <Route path="/project-manage" element={<Navigate to="/team-access" replace />} />
+                    </Route>
 
-                  <Route element={<RequireRole allowed={["admin"]} />}>
-                    <Route path="/users" element={<Suspense fallback={<RouteFallback />}><UsersPage /></Suspense>} />
-                    <Route path="/audit" element={<Suspense fallback={<RouteFallback />}><AuditPage /></Suspense>} />
+                    <Route element={<RequireRole allowed={["admin"]} />}>
+                      <Route path="/users" element={<Suspense fallback={<RouteFallback />}><UsersPage /></Suspense>} />
+                      <Route path="/audit" element={<Suspense fallback={<RouteFallback />}><AuditPage /></Suspense>} />
+                    </Route>
                   </Route>
 
                   <Route path="*" element={<Suspense fallback={<RouteFallback />}><NotFoundPage /></Suspense>} />

@@ -7,6 +7,11 @@ class RoleEnum(str, enum.Enum):
     viewer = "viewer"
 
 
+class AccountTypeEnum(str, enum.Enum):
+    personal = "personal"
+    company = "company"
+
+
 class EnvironmentEnum(str, enum.Enum):
     local = "local"
     dev = "dev"

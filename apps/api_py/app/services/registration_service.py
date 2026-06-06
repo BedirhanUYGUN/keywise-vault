@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 from app.core.config import get_settings
 from app.core.security import get_password_hash
 from app.db.models import (
+    AccountTypeEnum,
     AuditEvent,
     Environment,
     EnvironmentAccess,
@@ -237,6 +238,13 @@ def register_with_profile(
         payload.purpose == RegisterPurposeEnum.organization
         and payload.organizationMode == "join"
     )
+    # Kayit amaci kalici hesap tipine cevrilir: bireysel kullanici company
+    # yuklerini (ekip & erisim, roller, davetler) hic gormez.
+    account_type = (
+        AccountTypeEnum.personal
+        if payload.purpose == RegisterPurposeEnum.personal
+        else AccountTypeEnum.company
+    )
     if not getattr(settings, "ALLOW_OPEN_REGISTRATION", True) and not is_join_flow:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -266,6 +274,7 @@ def register_with_profile(
                 existing.password_hash = get_password_hash(payload.password)
                 existing.display_name = display_name
                 existing.is_active = True
+                existing.account_type = account_type
                 db.add(existing)
                 db.flush()
                 user = existing
@@ -279,6 +288,7 @@ def register_with_profile(
                 existing.password_hash = get_password_hash(payload.password)
                 existing.display_name = display_name
                 existing.is_active = True
+                existing.account_type = account_type
                 db.add(existing)
                 db.flush()
                 user = existing
@@ -298,6 +308,7 @@ def register_with_profile(
             email=email,
             display_name=display_name,
             role=user_role,
+            account_type=account_type,
             password_hash=get_password_hash(payload.password),
             is_active=True,
         )
