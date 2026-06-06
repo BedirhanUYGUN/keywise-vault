@@ -40,9 +40,6 @@ export function ProjectCardsGrid({
           {projects.length} proje
         </p>
       </div>
-      <Suspense fallback={<LiveDashboardSkeleton />}>
-        <LiveDashboard />
-      </Suspense>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {projects.map((project) => (
           <Card
@@ -73,6 +70,10 @@ export function ProjectCardsGrid({
           </Card>
         ))}
       </div>
+      {/* Canli aktivite proje kartlarinin altinda kalir (2026-06 istegi). */}
+      <Suspense fallback={<LiveDashboardSkeleton />}>
+        <LiveDashboard />
+      </Suspense>
     </div>
   );
 }
