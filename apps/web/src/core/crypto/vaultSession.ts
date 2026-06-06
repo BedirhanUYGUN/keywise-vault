@@ -1,5 +1,6 @@
 import {
   fetchMyProjectVaultKey,
+  fetchProjectVaultMembers,
   fetchVaultProfile,
   saveProjectVaultKey,
   saveVaultProfile,
@@ -92,7 +93,10 @@ async function loadProjectVaultKey(
     scheduleVaultIdleReset();
     return projectKey;
   } catch (error) {
-    if (!isNotFound(error) || !params.allowCreate) {
+    if (!isNotFound(error)) {
+      throw new Error("Project vault key bulunamadi. Proje yoneticisi bu kullanici icin key paylasmali.");
+    }
+    if (!params.allowCreate && !(await canBootstrapProjectKey(params.projectId))) {
       throw new Error("Project vault key bulunamadi. Proje yoneticisi bu kullanici icin key paylasmali.");
     }
   }
@@ -138,6 +142,20 @@ async function unlockOrCreateVaultProfile(
   cachedPrivateKey = unlocked.privateKey;
   scheduleVaultIdleReset();
   return { profile, privateKey: unlocked.privateKey };
+}
+
+async function canBootstrapProjectKey(projectId: string): Promise<boolean> {
+  // Hic kimsede wrapped project key yoksa (ornegin zero-knowledge oncesi
+  // legacy projeler) ilk key'i proje yoneticisi guvenle olusturabilir;
+  // vault-members endpoint'i sadece yoneticilere acik oldugu icin yetki
+  // kontrolu de buradan gelir. Baska uyede key varsa key bolunmesi riskine
+  // karsi yonetici paylasimi beklenir.
+  try {
+    const members = await fetchProjectVaultMembers(projectId);
+    return members.every((member) => !member.hasProjectKey);
+  } catch {
+    return false;
+  }
 }
 
 function defaultPromptVaultPassword(): string | null {

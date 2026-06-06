@@ -440,6 +440,7 @@ export function ProjectsPage() {
 
   const submitEdit = async () => {
     if (!user || !selectedSecret) return;
+    setErrorMessage("");
     try {
       const encryptedValue = editForm.value
         ? await encryptForActiveProject(editForm.value, false)
@@ -522,6 +523,7 @@ export function ProjectsPage() {
   const openSecretModal = (secret: Secret, mode: SecretModalMode) => {
     handleRowSelect(secret);
     setSecretModalMode(mode);
+    setErrorMessage("");
     setShowSecretModal(true);
   };
 
@@ -1051,6 +1053,11 @@ export function ProjectsPage() {
       >
         {selectedSecret && (
           <div className="flex flex-col gap-5 overflow-y-auto max-h-[calc(85vh-5rem)]">
+            {errorMessage && (
+              <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive)]">
+                {errorMessage}
+              </div>
+            )}
             {secretModalMode === "detail" ? (
               <>
                 {/* Detail header */}
