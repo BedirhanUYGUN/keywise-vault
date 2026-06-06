@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 import logging
+import os
 import time
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -28,6 +29,11 @@ settings = get_settings()
 configure_logging(settings.LOG_LEVEL)
 logger = logging.getLogger(__name__)
 IS_PRODUCTION = settings.APP_ENV.strip().lower() == "production"
+
+# Render injects the deployed commit SHA into the container; CI's post-deploy
+# smoke test polls /health/ready until this matches the commit it just built.
+# (Settings ignores extra env vars, so a plain os.getenv keeps this decoupled.)
+APP_VERSION = os.getenv("RENDER_GIT_COMMIT", "unknown")
 
 if IS_PRODUCTION and not settings.RESEND_API_KEY and not settings.SMTP_HOST:
     logger.warning(
@@ -179,7 +185,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 @app.get("/health")
 def health(db: Session = Depends(get_db_session)):
     db.execute(text("SELECT 1"))
-    return {"ok": True}
+    return {"ok": True, "version": APP_VERSION}
 
 
 @app.get("/health/live")
@@ -192,6 +198,7 @@ def health_ready(db: Session = Depends(get_db_session)):
     db.execute(text("SELECT 1"))
     return {
         "ok": True,
+        "version": APP_VERSION,
         "checks": {
             "database": "ok",
             "config": "ok",
