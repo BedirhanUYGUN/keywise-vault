@@ -143,12 +143,14 @@ core/crypto/        vaultCrypto, vaultIdentity, vaultSession, secretTransfer
 core/hooks/         usePolling (visibility-aware)
 core/ui/            Reusable bilesenler (Modal, ExportModal, ImportModal, LiveDashboard, ...)
 core/typeGuards.ts  Domain string-union'lar icin runtime guard'lar
-features/           Sayfa bazli moduller (auth, projects, team-access, settings, audit, ...)
+core/layout/        MainLayout + navItems (hesap tipine gore nav/erisim)
+features/           Sayfa bazli moduller (auth, projects, team-access, settings,
+                    audit, activity/Gecmisim, ...)
 ```
 
 ## Test ve Dogrulama
 
-Web (mevcut basari kriterleri: typecheck temiz + 86 vitest test):
+Web (mevcut basari kriterleri: typecheck temiz + 94 vitest test):
 
 ```bash
 npm run typecheck -w apps/web   # tsc --noEmit
@@ -156,7 +158,7 @@ npm test -w apps/web            # vitest run
 npm run build -w apps/web       # tsc -b && vite build
 ```
 
-API (mevcut basari kriteri: 149 pytest test):
+API (mevcut basari kriteri: 152 pytest test):
 
 ```bash
 cd apps/api_py

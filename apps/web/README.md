@@ -22,11 +22,13 @@ apps/web/src/
       dashboardApi.ts     Dashboard stats
       errorReporting.ts   Client-side hata raporu (best-effort)
       client.ts           Geriye uyumlu re-export aggregator
-    auth/             AuthContext + RouteGuards (RequireAuth, RequireRole)
+    auth/             AuthContext + RouteGuards (RequireAuth, RequireRole,
+                      RequireCompanyAccount)
     crypto/           Client-side zero-knowledge crypto (vaultCrypto, vaultIdentity,
                       vaultSession, secretTransfer)
     hooks/            usePolling (visibility-aware periyodik polling)
-    layout/           MainLayout (sidebar, breadcrumb, tema)
+    layout/           MainLayout (sidebar, breadcrumb, tema) + navItems
+                      (hesap tipine gore nav gorunurlugu)
     platform/         tokenStorage (web-only no-op; legacy temizlik)
     projects/         ProjectDataContext (proje listesi cache + state)
     ui/               Reusable bilesenler (Modal, ExportModal, ImportModal,
@@ -39,7 +41,8 @@ apps/web/src/
     projects/         ProjectsPage + hooks/useSecretsList + bilesenler
     team-access/      TeamAccessPage
     settings/         SettingsPage
-    audit/            AuditPage
+    audit/            AuditPage (company)
+    activity/         ActivityPage (Gecmisim — kendi islem gecmisi, her hesap)
     dashboard/        DashboardPage
     users/            UsersPage (admin)
     search/           SearchPage
@@ -85,5 +88,6 @@ Docker production build icinde `VITE_API_BASE_URL=/api` kullanilir; Nginx `/api/
 ## Iliskili Belgeler
 
 - `docs/adr/007-service-layer-and-policy-object-refactor.md` — Frontend HTTP/domain split + hooks
+- `docs/adr/008-account-type-personal-company-split.md` — Bireysel/Company nav + route gating
 - `docs/adr/004-zero-knowledge-secret-architecture-and-backup.md` — client-side crypto modeli
 - `docs/project-map.md` ve `docs/module-map.md` — katmanlar ve modul sahipligi

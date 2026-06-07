@@ -18,6 +18,7 @@ Mevcut belge kategorileri:
 - [`adr/005-web-only-docker-self-host.md`](adr/005-web-only-docker-self-host.md)
 - [`adr/006-production-deployment-and-security-decisions.md`](adr/006-production-deployment-and-security-decisions.md)
 - [`adr/007-service-layer-and-policy-object-refactor.md`](adr/007-service-layer-and-policy-object-refactor.md) — Service layer + ProjectAccessPolicy + repository split (mevcut backend mimarisinin temeli)
+- [`adr/008-account-type-personal-company-split.md`](adr/008-account-type-personal-company-split.md) — Bireysel/Company hesap ayrimi (account_type, nav + route gating)
 
 ## Kilavuzlar
 
