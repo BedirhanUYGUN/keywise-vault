@@ -1,7 +1,8 @@
 import { lazy, Suspense } from "react";
-import { Key } from "lucide-react";
+import { Key, Plus } from "lucide-react";
 import type { ProjectSummary } from "@core/api/client";
 import { Badge } from "@core/ui/Badge";
+import { Button } from "@core/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/ui/Card";
 
 const LiveDashboard = lazy(() =>
@@ -28,17 +29,29 @@ function handlePlasmaMove(event: React.PointerEvent<HTMLDivElement>) {
 export function ProjectCardsGrid({
   projects,
   onSelect,
+  canCreateProject = false,
+  onCreateProject,
 }: {
   projects: ProjectSummary[];
   onSelect: (id: string) => void;
+  canCreateProject?: boolean;
+  onCreateProject?: () => void;
 }) {
   return (
     <div className="flex flex-col gap-6 p-6">
-      <div>
-        <h1 className="text-xl font-semibold text-[var(--foreground)]">Projeler</h1>
-        <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
-          {projects.length} proje
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold text-[var(--foreground)]">Projeler</h1>
+          <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
+            {projects.length} proje
+          </p>
+        </div>
+        {canCreateProject && onCreateProject && (
+          <Button onClick={onCreateProject}>
+            <Plus className="h-4 w-4" />
+            Yeni Proje
+          </Button>
+        )}
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {projects.map((project) => (

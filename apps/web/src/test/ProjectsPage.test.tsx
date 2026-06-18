@@ -51,6 +51,7 @@ const mockSecrets: Secret[] = [
 // --- Mock'lar ---
 const mockFetchProjects = vi.fn();
 const mockFetchProjectSecrets = vi.fn();
+const mockCreateProject = vi.fn();
 const mockCreateProjectSecret = vi.fn();
 const mockDeleteProjectSecret = vi.fn();
 const mockFetchSecretVersions = vi.fn();
@@ -60,14 +61,17 @@ const mockRestoreSecretVersion = vi.fn();
 const mockTrackCopyEvent = vi.fn();
 const mockShowToast = vi.fn();
 const mockCopyWithTimer = vi.fn();
+const mockRefreshProjects = vi.fn();
 let mockProjectData = {
   projects: mockProjectList,
   loading: false,
   error: "",
+  refreshProjects: mockRefreshProjects,
 };
 
 vi.mock("@core/api/client", () => ({
   fetchProjects: (...args: unknown[]) => mockFetchProjects(...args),
+  createProject: (...args: unknown[]) => mockCreateProject(...args),
   fetchProjectSecrets: (...args: unknown[]) => mockFetchProjectSecrets(...args),
   createProjectSecret: (...args: unknown[]) => mockCreateProjectSecret(...args),
   deleteProjectSecret: (...args: unknown[]) => mockDeleteProjectSecret(...args),
@@ -117,8 +121,17 @@ function renderPage(initialEntries: string[] = ["/projects?project=p1"]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockProjectData = { projects: mockProjectList, loading: false, error: "" };
+  mockProjectData = { projects: mockProjectList, loading: false, error: "", refreshProjects: mockRefreshProjects };
   mockFetchProjects.mockResolvedValue(mockProjectList);
+  mockRefreshProjects.mockResolvedValue(undefined);
+  mockCreateProject.mockResolvedValue({
+    id: "uuid-p2",
+    slug: "personal-api",
+    name: "Personal API",
+    description: "",
+    tags: [],
+    members: [],
+  });
   mockFetchProjectSecrets.mockResolvedValue({
     items: mockSecrets,
     total: 2,
@@ -240,7 +253,7 @@ describe("ProjectsPage", () => {
   });
 
   it("atanmış proje yoksa uyari gosterir", async () => {
-    mockProjectData = { projects: [], loading: false, error: "" };
+    mockProjectData = { projects: [], loading: false, error: "", refreshProjects: mockRefreshProjects };
     renderPage(["/projects"]);
 
     await waitFor(() => {
@@ -263,7 +276,7 @@ describe("ProjectsPage", () => {
       { id: "p1", name: "Apollo API", tags: ["api", "backend"], keyCount: 3, prodAccess: true },
       { id: "p2", name: "Web App", tags: [], keyCount: 0, prodAccess: false },
     ];
-    mockProjectData = { projects: multiProjects, loading: false, error: "" };
+    mockProjectData = { projects: multiProjects, loading: false, error: "", refreshProjects: mockRefreshProjects };
     renderPage(["/projects"]);
 
     await waitFor(() => {
@@ -322,5 +335,33 @@ describe("ProjectsPage", () => {
 
     // Env tabs should no longer be visible
     expect(screen.queryByRole("tab", { name: "DEV" })).not.toBeInTheDocument();
+  });
+
+  it("atanmis proje yoksa proje olusturma aksiyonu sunar", async () => {
+    mockProjectData = { projects: [], loading: false, error: "", refreshProjects: mockRefreshProjects };
+    renderPage(["/projects"]);
+
+    expect(await screen.findByRole("button", { name: /proje olustur|proje oluştur/i })).toBeInTheDocument();
+  });
+
+  it("proje gridinden yeni proje olusturur", async () => {
+    const user = userEvent.setup();
+    renderPage(["/projects"]);
+
+    await waitFor(() => expect(screen.getByText("Apollo API")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /yeni proje/i }));
+    await user.type(screen.getByLabelText(/proje adi|proje adı/i), "Personal API");
+    await user.click(screen.getByRole("button", { name: /^olustur$|^oluştur$/i }));
+
+    await waitFor(() => {
+      expect(mockCreateProject).toHaveBeenCalledWith({
+        name: "Personal API",
+        slug: "personal-api",
+        description: "",
+        tags: [],
+      });
+      expect(mockRefreshProjects).toHaveBeenCalled();
+      expect(mockShowToast).toHaveBeenCalledWith("Proje oluşturuldu", "success");
+    });
   });
 });

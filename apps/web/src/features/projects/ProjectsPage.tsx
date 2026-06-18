@@ -24,6 +24,7 @@ import {
   Upload,
 } from "lucide-react";
 import {
+  createProject,
   createProjectSecret,
   deleteProjectSecret,
   fetchProjectSecrets,
@@ -71,6 +72,31 @@ type VaultPromptState = {
   value: string;
   resolve: (value: string | null) => void;
 };
+
+type ProjectCreateFormState = {
+  name: string;
+  slug: string;
+  description: string;
+  tags: string;
+};
+
+const emptyProjectForm: ProjectCreateFormState = {
+  name: "",
+  slug: "",
+  description: "",
+  tags: "",
+};
+
+function slugifyProjectInput(value: string) {
+  return value
+    .trim()
+    .toLocaleLowerCase("tr")
+    .replace(/ı/g, "i")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
 
 const copyFormatOptions: Array<{ value: CopyMode; label: string; helper: string }> = [
   { value: "value", label: "Düz değer", helper: "Ham secret değeri" },
@@ -129,7 +155,7 @@ function SortableHeader({
 export function ProjectsPage() {
   const { user } = useAuth();
   const { copyWithTimer, showToast, confirm } = useAppUi();
-  const { projects, loading: projectsLoading, error: projectsError } = useProjectData();
+  const { projects, loading: projectsLoading, error: projectsError, refreshProjects } = useProjectData();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const queryProject = searchParams.get("project");
@@ -148,6 +174,10 @@ export function ProjectsPage() {
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [createForm, setCreateForm] = useState<SecretFormState>(emptyForm);
+  const [showProjectCreateModal, setShowProjectCreateModal] = useState(false);
+  const [projectCreateForm, setProjectCreateForm] = useState<ProjectCreateFormState>(emptyProjectForm);
+  const [projectCreateError, setProjectCreateError] = useState("");
+  const [projectCreateSubmitting, setProjectCreateSubmitting] = useState(false);
 
   const [showExportModal, setShowExportModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
@@ -198,6 +228,7 @@ export function ProjectsPage() {
     ? (projects.find((p) => p.id === queryProject) ?? null)
     : null;
   const canAccessProd = activeProject?.prodAccess ?? false;
+  const canCreateProject = Boolean(user && user.role !== "viewer");
 
   useEffect(() => {
     if (activeEnv === "prod" && !canAccessProd) {
@@ -317,6 +348,55 @@ export function ProjectsPage() {
     () => Array.from(new Set([...defaultTypeOptions, ...visibleSecrets.map((s) => s.type)])).sort(),
     [visibleSecrets],
   );
+
+  const openProjectCreateModal = () => {
+    if (!canCreateProject) return;
+    setProjectCreateError("");
+    setShowProjectCreateModal(true);
+  };
+
+  const closeProjectCreateModal = () => {
+    if (projectCreateSubmitting) return;
+    setShowProjectCreateModal(false);
+    setProjectCreateError("");
+    setProjectCreateForm(emptyProjectForm);
+  };
+
+  const submitProjectCreate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!canCreateProject || projectCreateSubmitting) return;
+
+    const name = projectCreateForm.name.trim();
+    const slug = slugifyProjectInput(projectCreateForm.slug || projectCreateForm.name);
+    if (!name) {
+      setProjectCreateError("Proje adı zorunludur.");
+      return;
+    }
+    if (!slug) {
+      setProjectCreateError("Slug için en az bir harf veya rakam kullanın.");
+      return;
+    }
+
+    setProjectCreateSubmitting(true);
+    setProjectCreateError("");
+    try {
+      const created = await createProject({
+        name,
+        slug,
+        description: projectCreateForm.description.trim(),
+        tags: projectCreateForm.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
+      });
+      setShowProjectCreateModal(false);
+      setProjectCreateForm(emptyProjectForm);
+      showToast("Proje oluşturuldu", "success");
+      await refreshProjects();
+      updateQuery({ project: created.slug, env: null, secret: null });
+    } catch (error) {
+      if (error instanceof Error) setProjectCreateError(error.message);
+    } finally {
+      setProjectCreateSubmitting(false);
+    }
+  };
 
   const readSecretValue = async (secretId: string) => {
     const revealed = await revealSecretValue({ secretId });
@@ -624,6 +704,75 @@ export function ProjectsPage() {
     return formatSecretExport(rows, params.format, params.scope);
   };
 
+  const projectCreateModal = (
+    <Modal
+      open={showProjectCreateModal}
+      onClose={closeProjectCreateModal}
+      title="Yeni Proje"
+    >
+      <form className="space-y-4" onSubmit={(event) => void submitProjectCreate(event)}>
+        {projectCreateError && (
+          <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-3 py-2 text-sm text-[var(--destructive)]">
+            {projectCreateError}
+          </div>
+        )}
+        <div className="space-y-2">
+          <Label htmlFor="project-create-name">Proje adı</Label>
+          <Input
+            id="project-create-name"
+            value={projectCreateForm.name}
+            onChange={(event) => setProjectCreateForm((prev) => ({ ...prev, name: event.target.value }))}
+            disabled={projectCreateSubmitting}
+            autoComplete="off"
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="project-create-slug">Slug</Label>
+          <Input
+            id="project-create-slug"
+            placeholder="Boş bırakılırsa proje adından üretilir"
+            value={projectCreateForm.slug}
+            onChange={(event) => setProjectCreateForm((prev) => ({ ...prev, slug: event.target.value }))}
+            disabled={projectCreateSubmitting}
+            autoComplete="off"
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="project-create-description">Açıklama</Label>
+          <Input
+            id="project-create-description"
+            value={projectCreateForm.description}
+            onChange={(event) => setProjectCreateForm((prev) => ({ ...prev, description: event.target.value }))}
+            disabled={projectCreateSubmitting}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="project-create-tags">Etiketler</Label>
+          <Input
+            id="project-create-tags"
+            placeholder="backend, web"
+            value={projectCreateForm.tags}
+            onChange={(event) => setProjectCreateForm((prev) => ({ ...prev, tags: event.target.value }))}
+            disabled={projectCreateSubmitting}
+          />
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={closeProjectCreateModal}
+            disabled={projectCreateSubmitting}
+          >
+            Vazgeç
+          </Button>
+          <Button type="submit" disabled={projectCreateSubmitting}>
+            {projectCreateSubmitting ? "Oluşturuluyor..." : "Oluştur"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+
   if (!user) return null;
 
   // ─── Empty state (no project) ───────────────────────────────────────────────
@@ -642,28 +791,42 @@ export function ProjectsPage() {
     }
     if (projects.length === 0) {
       return (
-        <div className="flex h-full items-center justify-center p-8">
-          <div className="flex flex-col items-center gap-4 text-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--muted)]">
-              <FolderOpen className="h-8 w-8 text-[var(--muted-foreground)]" />
-            </div>
-            <div>
-              <h3 className="text-base font-semibold text-[var(--foreground)]">
-                Atanmış proje bulunmuyor
-              </h3>
-              <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                Henüz size atanmış bir proje yok. Yöneticinizden proje ataması talep edin.
-              </p>
+        <>
+          <div className="flex h-full items-center justify-center p-8">
+            <div className="flex max-w-md flex-col items-center gap-4 text-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--muted)]">
+                <FolderOpen className="h-8 w-8 text-[var(--muted-foreground)]" />
+              </div>
+              <div>
+                <h3 className="text-base font-semibold text-[var(--foreground)]">
+                  Atanmış proje bulunmuyor
+                </h3>
+                <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+                  Henüz size atanmış bir proje yok. Yöneticinizden proje ataması talep edin.
+                </p>
+              </div>
+              {canCreateProject && (
+                <Button onClick={openProjectCreateModal}>
+                  <Plus className="h-4 w-4" />
+                  Proje oluştur
+                </Button>
+              )}
             </div>
           </div>
-        </div>
+          {projectCreateModal}
+        </>
       );
     }
     return (
-      <ProjectCardsGrid
-        projects={projects}
-        onSelect={(id) => updateQuery({ project: id })}
-      />
+      <>
+        <ProjectCardsGrid
+          projects={projects}
+          onSelect={(id) => updateQuery({ project: id })}
+          canCreateProject={canCreateProject}
+          onCreateProject={openProjectCreateModal}
+        />
+        {projectCreateModal}
+      </>
     );
   }
 
