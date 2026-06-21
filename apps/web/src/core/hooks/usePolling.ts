@@ -7,6 +7,11 @@ export type UsePollingOptions = {
   pauseWhenHidden?: boolean;
   /** Hook aktif degil (mount sirasinda calistirma). Default: false. */
   disabled?: boolean;
+  /**
+   * `tick` reject ederse cagrilir. Verilmezse hata sessizce yutulur (ama
+   * unhandled rejection olusmaz). Polling her durumda devam eder.
+   */
+  onError?: (error: unknown) => void;
 };
 
 /**
@@ -26,12 +31,15 @@ export function usePolling(
     intervalMs = 8000,
     pauseWhenHidden = true,
     disabled = false,
+    onError,
   } = options;
 
   // tick fonksiyonu sik degisebilir; ref ile en gunceli yakala (effect'i
   // restart etmemek icin).
   const tickRef = useRef(tick);
   tickRef.current = tick;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
 
   useEffect(() => {
     if (disabled) return;
@@ -48,6 +56,12 @@ export function usePolling(
       isFirstRun = false;
       try {
         await tickRef.current({ initial, cancelled: isCancelled });
+      } catch (error) {
+        // tick reject ederse unhandled rejection olusmasin; hatayi onError'a
+        // ilet (varsa) ama polling'i durdurma -> finally yeniden planlar.
+        if (!cancelled) {
+          onErrorRef.current?.(error);
+        }
       } finally {
         if (!cancelled) {
           schedule();

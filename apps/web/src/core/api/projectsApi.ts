@@ -16,7 +16,10 @@ export type ImportCommitResponse = {
   environment: Environment;
   inserted: number;
   updated: number;
+  /** Zaten var olan (409 cakisma) ve bilincli atlanan key sayisi. */
   skipped: number;
+  /** Gercek hatayla (network/encryption/validation) eklenemeyen key sayisi. */
+  failed: number;
   total: number;
 };
 

@@ -24,6 +24,7 @@ import {
   Upload,
 } from "lucide-react";
 import {
+  ApiError,
   createProject,
   createProjectSecret,
   deleteProjectSecret,
@@ -190,6 +191,8 @@ export function ProjectsPage() {
   const [isRevealing, setIsRevealing] = useState(false);
   const [showPlainValue, setShowPlainValue] = useState(false);
   const [copyingSecret, setCopyingSecret] = useState(false);
+  // Mutasyon (olustur/duzenle/sil) sirasinda double-submit'i engeller.
+  const [submitting, setSubmitting] = useState(false);
   const [vaultPrompt, setVaultPrompt] = useState<VaultPromptState | null>(null);
   const [secretVersions, setSecretVersions] = useState<SecretVersion[]>([]);
   const [loadingVersions, setLoadingVersions] = useState(false);
@@ -234,8 +237,11 @@ export function ProjectsPage() {
     if (activeEnv === "prod" && !canAccessProd) {
       setActiveEnv("dev");
       updateQuery({ env: "dev", secret: null });
+      // Sessiz yonlendirme yerine kullaniciyi bilgilendir (ornegin paylasilan
+      // bir prod deep-link'i): aksi halde link bozuk/silinmis gibi gorunur.
+      showToast("Bu projede prod erişiminiz yok; dev ortamı gösteriliyor.", "info");
     }
-  }, [activeEnv, canAccessProd, updateQuery]);
+  }, [activeEnv, canAccessProd, updateQuery, showToast]);
 
   const handleListError = useCallback((message: string) => {
     setErrorMessage(message);
@@ -247,6 +253,7 @@ export function ProjectsPage() {
     pageOffset,
     setPageOffset,
     loading,
+    loadError,
     reload: reloadSecrets,
     PAGE_SIZE: SECRET_PAGE_SIZE,
   } = useSecretsList({
@@ -489,7 +496,20 @@ export function ProjectsPage() {
   }, [selectedSecret, showSecretModal, maskValuesPreference, showPlainValue, isRevealing, toggleReveal]);
 
   const submitCreate = async () => {
-    if (!user || !activeProject) return;
+    if (!user || !activeProject || submitting) return;
+    setErrorMessage("");
+
+    // Client-side dogrulama: bos/eksik form'u sunucuya gondermeden once yakala
+    // (sifreleme round-trip'i + 422 yerine net inline mesaj).
+    const name = createForm.name.trim();
+    const keyName = createForm.keyName.trim();
+    const type = createForm.type.trim();
+    if (!name || !keyName || !type || createForm.value.length === 0) {
+      setErrorMessage("Ad, ortam değişken adı, tip ve gizli değer zorunludur.");
+      return;
+    }
+
+    setSubmitting(true);
     try {
       const encryptedValue = await encryptForActiveProject(
         createForm.value,
@@ -498,11 +518,11 @@ export function ProjectsPage() {
       await createProjectSecret({
         projectId: activeProject.id,
         payload: {
-          name: createForm.name,
-          provider: createForm.provider,
-          type: createForm.type,
+          name,
+          provider: createForm.provider.trim(),
+          type,
           environment: activeEnv,
-          keyName: createForm.keyName,
+          keyName,
           encryptedValue,
           tags: parseTags(createForm.tags),
           notes: createForm.notes,
@@ -515,12 +535,24 @@ export function ProjectsPage() {
       await reloadSecrets(0);
     } catch (error) {
       if (error instanceof Error) setErrorMessage(error.message);
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const submitEdit = async () => {
-    if (!user || !selectedSecret) return;
+    if (!user || !selectedSecret || submitting) return;
     setErrorMessage("");
+
+    const name = editForm.name.trim();
+    const keyName = editForm.keyName.trim();
+    const type = editForm.type.trim();
+    if (!name || !keyName || !type) {
+      setErrorMessage("Ad, ortam değişken adı ve tip zorunludur.");
+      return;
+    }
+
+    setSubmitting(true);
     try {
       const encryptedValue = editForm.value
         ? await encryptForActiveProject(editForm.value, false)
@@ -528,10 +560,10 @@ export function ProjectsPage() {
       await updateProjectSecret({
         secretId: selectedSecret.id,
         payload: {
-          name: editForm.name,
-          provider: editForm.provider,
-          type: editForm.type,
-          keyName: editForm.keyName,
+          name,
+          provider: editForm.provider.trim(),
+          type,
+          keyName,
           encryptedValue,
           tags: parseTags(editForm.tags),
           notes: editForm.notes,
@@ -542,11 +574,13 @@ export function ProjectsPage() {
       await reloadSecrets(pageOffset);
     } catch (error) {
       if (error instanceof Error) setErrorMessage(error.message);
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const removeSecret = async (target?: Secret) => {
-    if (!user) return;
+    if (!user || submitting) return;
     const secretToDelete = target ?? selectedSecret;
     if (!secretToDelete) return;
     const approved = await confirm({
@@ -557,6 +591,7 @@ export function ProjectsPage() {
       variant: "danger",
     });
     if (!approved) return;
+    setSubmitting(true);
     try {
       await deleteProjectSecret({ secretId: secretToDelete.id });
       showToast("Anahtar silindi", "success");
@@ -566,6 +601,8 @@ export function ProjectsPage() {
       await reloadSecrets(pageOffset);
     } catch (error) {
       if (error instanceof Error) setErrorMessage(error.message);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -630,9 +667,10 @@ export function ProjectsPage() {
 
     let inserted = 0;
     let skipped = 0;
+    let failed = 0;
     for (const pair of params.pairs) {
-      const encryptedValue = await encryptSecretValue(pair.value, projectKey);
       try {
+        const encryptedValue = await encryptSecretValue(pair.value, projectKey);
         await createProjectSecret({
           projectId: activeProject.id,
           payload: {
@@ -648,11 +686,16 @@ export function ProjectsPage() {
         });
         inserted += 1;
       } catch (error) {
-        if (params.conflictStrategy === "skip") {
+        // Yalnizca gercek cakismayi (409 = key zaten var) "atlandi" say. Diger
+        // tum hatalar (network/encryption/validation/5xx) "failed" olur; aksi
+        // halde sessizce kaybolan key'ler basariyla atlanmis gibi gorunur ve
+        // kullanici kaynak dosyasini silip veri kaybeder.
+        const isConflict = error instanceof ApiError && error.status === 409;
+        if (isConflict) {
           skipped += 1;
-          continue;
+        } else {
+          failed += 1;
         }
-        throw error;
       }
     }
 
@@ -662,6 +705,7 @@ export function ProjectsPage() {
       inserted,
       updated: 0,
       skipped,
+      failed,
       total: params.pairs.length,
     };
   };
@@ -675,6 +719,7 @@ export function ProjectsPage() {
     if (!activeProject || !user) throw new Error("Aktif proje bulunamadi.");
     const environments = params.scope === "all" ? envTabs : [params.env];
     const rows: SecretExportRow[] = [];
+    const skippedKeys: string[] = [];
 
     for (const env of environments) {
       let offset = 0;
@@ -688,17 +733,32 @@ export function ProjectsPage() {
           offset,
         });
         for (const secret of page.items) {
-          const value = await readSecretValue(secret.id);
-          rows.push({
-            keyName: secret.keyName,
-            environment: secret.environment,
-            tags: secret.tags,
-            value,
-          });
+          try {
+            const value = await readSecretValue(secret.id);
+            rows.push({
+              keyName: secret.keyName,
+              environment: secret.environment,
+              tags: secret.tags,
+              value,
+            });
+          } catch {
+            // Tek bir eski/bozuk kayit tum export'u cokertmesin: bu key'i atla,
+            // geri kalanini disari aktar ve atlananlari kullaniciya bildir.
+            skippedKeys.push(secret.keyName);
+          }
         }
         hasMore = page.hasMore;
         offset += page.limit;
       }
+    }
+
+    if (skippedKeys.length > 0) {
+      const preview = skippedKeys.slice(0, 5).join(", ");
+      const suffix = skippedKeys.length > 5 ? "…" : "";
+      showToast(
+        `${skippedKeys.length} anahtar dışa aktarılamadı (eski/bozuk format): ${preview}${suffix}`,
+        "warning",
+      );
     }
 
     return formatSecretExport(rows, params.format, params.scope);
@@ -938,8 +998,14 @@ export function ProjectsPage() {
               secretTypes={secretTypes}
             />
             <div className="mt-6 flex items-center gap-2">
-              <Button onClick={() => void submitCreate()}>Oluştur</Button>
-              <Button variant="outline" onClick={() => setShowCreateForm(false)}>
+              <Button onClick={() => void submitCreate()} disabled={submitting}>
+                {submitting ? "Oluşturuluyor..." : "Oluştur"}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => setShowCreateForm(false)}
+                disabled={submitting}
+              >
                 İptal
               </Button>
             </div>
@@ -1016,19 +1082,38 @@ export function ProjectsPage() {
 
           {/* Rows */}
           {sortedSecrets.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 py-16 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--muted)]">
-                <Key className="h-6 w-6 text-[var(--muted-foreground)]" />
-              </div>
-              <div>
-                <p className="text-sm font-medium text-[var(--foreground)]">
-                  Bu ortamda anahtar bulunmuyor
+            loadError ? (
+              // Yukleme hata ile bitti: "anahtar yok" demek yaniltici olur
+              // (kullanici bos sanip mukerrer ekleyebilir). Hatayi + tekrar
+              // dene'yi goster.
+              <div className="flex flex-col items-center gap-3 py-16 text-center">
+                <p className="text-sm font-medium text-[var(--destructive)]">
+                  Anahtarlar yüklenemedi
                 </p>
-                <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
-                  Yeni bir anahtar ekleyerek başlayabilirsiniz.
-                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void reloadSecrets(pageOffset)}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Tekrar Dene
+                </Button>
               </div>
-            </div>
+            ) : (
+              <div className="flex flex-col items-center gap-3 py-16 text-center">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--muted)]">
+                  <Key className="h-6 w-6 text-[var(--muted-foreground)]" />
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-[var(--foreground)]">
+                    Bu ortamda anahtar bulunmuyor
+                  </p>
+                  <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
+                    Yeni bir anahtar ekleyerek başlayabilirsiniz.
+                  </p>
+                </div>
+              </div>
+            )
           ) : (
             sortedSecrets.map((secret, idx) => {
               const isSelected = secret.id === selectedSecret?.id;
@@ -1213,6 +1298,7 @@ export function ProjectsPage() {
         onClose={closeSecretModal}
         title={secretModalMode === "edit" ? "Anahtarı Düzenle" : "Anahtar Detayları"}
         className="max-w-2xl"
+        busy={submitting}
       >
         {selectedSecret && (
           <div className="flex flex-col gap-5 overflow-y-auto max-h-[calc(85vh-5rem)]">
@@ -1463,8 +1549,14 @@ export function ProjectsPage() {
                   secretTypes={secretTypes}
                 />
                 <div className="flex items-center gap-2 border-t border-[var(--border)] pt-4">
-                  <Button onClick={() => void submitEdit()}>Kaydet</Button>
-                  <Button variant="outline" onClick={() => setSecretModalMode("detail")}>
+                  <Button onClick={() => void submitEdit()} disabled={submitting}>
+                    {submitting ? "Kaydediliyor..." : "Kaydet"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => setSecretModalMode("detail")}
+                    disabled={submitting}
+                  >
                     Vazgeç
                   </Button>
                   {user.role === "admin" && (
@@ -1472,6 +1564,7 @@ export function ProjectsPage() {
                       variant="destructive"
                       className="ml-auto"
                       onClick={() => void removeSecret()}
+                      disabled={submitting}
                     >
                       <Trash2 className="h-4 w-4" />
                       Sil
@@ -1549,4 +1642,3 @@ export function ProjectsPage() {
     </div>
   );
 }
-

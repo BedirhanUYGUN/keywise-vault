@@ -1,12 +1,13 @@
 import { useAppUi } from "./AppUiContext";
 import { Modal } from "./Modal";
 import { Button } from "./Button";
-import { CheckCircle2, XCircle, Info } from "lucide-react";
+import { CheckCircle2, XCircle, Info, AlertTriangle } from "lucide-react";
 
 const toneConfig = {
   success: { icon: CheckCircle2, bg: "bg-brand-500/15", border: "border-brand-500/30", text: "text-brand-400" },
   error: { icon: XCircle, bg: "bg-danger-500/15", border: "border-danger-500/30", text: "text-danger-400" },
   info: { icon: Info, bg: "bg-[var(--secondary)]", border: "border-[var(--border)]", text: "text-[var(--foreground)]" },
+  warning: { icon: AlertTriangle, bg: "bg-warning-500/15", border: "border-warning-500/30", text: "text-warning-500" },
 };
 
 export function ToastViewport() {

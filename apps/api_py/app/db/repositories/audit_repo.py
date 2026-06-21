@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from uuid import UUID
@@ -7,6 +8,8 @@ from sqlalchemy.orm import Session
 
 from app.core.logging import redact_sensitive_data
 from app.db.models import AuditEvent, Project, User
+
+logger = logging.getLogger(__name__)
 
 _AUDIT_SAFE_METADATA_KEYS = {
     "secretName",
@@ -26,6 +29,21 @@ _AUDIT_SAFE_METADATA_KEYS = {
 
 def _to_uuid(value: str) -> UUID:
     return UUID(value)
+
+
+def _safe_to_uuid(value: Optional[str]) -> Optional[UUID]:
+    """UUID'e cevir; cevrilemiyorsa None don (firlatma).
+
+    Audit yazimi, bir id beklenmedik sekilde UUID degilse parent transaction'i
+    (ve dolayisiyla gecerli is mutasyonunu) 500 ile cokertmemeli. Ham deger
+    cagiran tarafindan metadata'ya yazilir, kolon None birakilir.
+    """
+    if not value:
+        return None
+    try:
+        return UUID(str(value))
+    except (ValueError, AttributeError, TypeError):
+        return None
 
 
 def _resolve_project_id(db: Session, project_identifier: str) -> Optional[UUID]:
@@ -64,13 +82,38 @@ def add_audit_event(
             if key in raw_metadata:
                 redacted_metadata[key] = raw_metadata[key]
 
-    project_id = _resolve_project_id(db, project_slug) if project_slug else None
+    # Id'leri savunmaci cevir: gecersiz bir id, is mutasyonu zaten staged iken
+    # add_audit_event'i (ve onunla birlikte tum istegi) 500 ile cokertmesin.
+    actor_uuid = _safe_to_uuid(actor_user_id)
+    target_uuid = _safe_to_uuid(target_id)
+    if actor_user_id and actor_uuid is None:
+        logger.warning("audit: gecersiz actor_user_id=%r action=%s", actor_user_id, action)
+        if isinstance(redacted_metadata, dict):
+            redacted_metadata.setdefault("actorUserIdRaw", str(actor_user_id))
+    if target_id and target_uuid is None:
+        logger.warning("audit: gecersiz target_id=%r action=%s", target_id, action)
+        if isinstance(redacted_metadata, dict):
+            redacted_metadata.setdefault("targetIdRaw", str(target_id))
+
+    project_id = None
+    if project_slug:
+        project_id = _resolve_project_id(db, project_slug)
+        if project_id is None:
+            # Slug acikca verildi ama proje cozumlenemedi: olayi yine de yaz
+            # (audit kaybolmamali) ama orphan satiri loglayarak teshis edilebilir
+            # kil (programlama/veri hatasi sinyali).
+            logger.warning(
+                "audit: project cozumlenemedi slug=%r action=%s (orphan audit row)",
+                project_slug,
+                action,
+            )
+
     event = AuditEvent(
-        actor_user_id=_to_uuid(actor_user_id) if actor_user_id else None,
+        actor_user_id=actor_uuid,
         project_id=project_id,
         action=action,
         target_type=target_type,
-        target_id=_to_uuid(target_id) if target_id else None,
+        target_id=target_uuid,
         meta=redacted_metadata,
     )
     db.add(event)

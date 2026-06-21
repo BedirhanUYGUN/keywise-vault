@@ -27,22 +27,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [initializing, setInitializing] = useState(true);
 
-  // Sayfa yenilendiginde mevcut token ile oturum kontrolu
+  // Sayfa yenilendiginde mevcut token ile oturum kontrolu.
+  // Bootstrap anonim kullanici icin 200 + authenticated:false doner; bu yuzden
+  // bir reject GERCEK bir baglanti sorunudur ("oturum yok" degil). Gecici bir
+  // network/5xx blip'inde gercek bir oturumu sessizce logout edip /login'e
+  // atmamak icin birkac kez backoff ile tekrar dene.
   useEffect(() => {
     let cancelled = false;
+    const MAX_ATTEMPTS = 3;
+    const delay = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
     void (async () => {
-      try {
-        const session = await bootstrapSession();
-        if (!cancelled && session.authenticated) {
-          setUser(session.user);
+      for (let attempt = 1; attempt <= MAX_ATTEMPTS && !cancelled; attempt += 1) {
+        try {
+          const session = await bootstrapSession();
+          if (!cancelled && session.authenticated) {
+            setUser(session.user);
+          }
+          break; // basari (authenticated true ya da false) -> dongu biter
+        } catch (error) {
+          if (cancelled) return;
+          if (attempt >= MAX_ATTEMPTS) {
+            // Tum denemeler basarisiz: public ekranlarin acilmasini engelleme,
+            // ama hatayi yutma -> sessiz logout artik loglanir ve teshis edilebilir.
+            console.error("Oturum bootstrap basarisiz (baglanti sorunu olabilir):", error);
+            break;
+          }
+          await delay(attempt * 400);
         }
-      } catch {
-        // Bootstrap hatasi public ekranlarin acilmasini engellememeli.
-      } finally {
-        if (!cancelled) {
-          setInitializing(false);
-        }
+      }
+      if (!cancelled) {
+        setInitializing(false);
       }
     })();
 

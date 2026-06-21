@@ -156,8 +156,15 @@ async function canBootstrapProjectKey(projectId: string): Promise<boolean> {
   try {
     const members = await fetchProjectVaultMembers(projectId);
     return members.every((member) => !member.hasProjectKey);
-  } catch {
-    return false;
+  } catch (error) {
+    // Yalnizca beklenen yetki sinyalini (403 = bootstrap yetkisi yok) yut.
+    // Network/5xx gibi gercek hatalari yukari firlat ki cagiran taraf gercek
+    // sebebi yuzeye cikarabilsin; aksi halde gecici bir hata, yetkili bir
+    // yoneticiyi "key paylasilmali" mesajiyla kalici kilitlenmis gibi gosterir.
+    if (isForbidden(error)) {
+      return false;
+    }
+    throw error;
   }
 }
 
@@ -174,7 +181,11 @@ function scheduleVaultIdleReset() {
 }
 
 if (typeof window !== "undefined") {
-  window.addEventListener("beforeunload", resetVaultSession);
+  // beforeunload'da yalnizca yerel durumu temizle; broadcast YAPMA. Aksi halde
+  // tek bir sekmeyi kapatmak kardes sekmelere "reset" yollar ve onlarin acik
+  // vault'unu kilitler (beklenmedik yeniden sifre istemi). Broadcast reset
+  // sadece acik logout / AUTH_UNAUTHORIZED icin saklanir.
+  window.addEventListener("beforeunload", clearLocalVaultState);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
       scheduleVaultIdleReset();
@@ -203,10 +214,18 @@ function toVaultProfile(profile: VaultProfileResponse): VaultProfilePayload {
 }
 
 function isNotFound(error: unknown): boolean {
+  return hasStatus(error, 404);
+}
+
+function isForbidden(error: unknown): boolean {
+  return hasStatus(error, 403);
+}
+
+function hasStatus(error: unknown, status: number): boolean {
   return Boolean(
     error &&
       typeof error === "object" &&
       "status" in error &&
-      (error as { status?: number }).status === 404,
+      (error as { status?: number }).status === status,
   );
 }

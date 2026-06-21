@@ -250,6 +250,10 @@ export function TeamAccessPage() {
       setErrorMessage("");
       await addProjectMember({ projectId: selected.id, userId: addMemberUserId, role: addMemberRole });
       setAddMemberUserId("");
+      // Once listeyi yenile; basarisiz olursa catch'e duser ve "Üye eklendi"
+      // bildirimi + vault sekmesine gecis YAPILMAZ (yaniltici basari onlenir).
+      await loadData();
+      await refreshProjects();
       // Zero-knowledge constraint: the new member cannot decrypt any secret
       // until an admin wraps the project vault key for them. Send the admin
       // straight to the vault tab and tell them what's needed.
@@ -258,8 +262,6 @@ export function TeamAccessPage() {
         "info",
       );
       setActiveTab("vault");
-      await loadData();
-      await refreshProjects();
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
     }
@@ -314,7 +316,15 @@ export function TeamAccessPage() {
         canRead: accessRead,
         canExport: accessExport,
       });
-      showToast("Ortam erişimi güncellendi", "success");
+      // Her iki yetki de kapaliysa bu aslinda bir erisim KALDIRMA islemidir;
+      // "guncellendi" demek yaniltici olur (admin yetki vermek isterken
+      // kazara kaldirmis olabilir). Toast sonucu durustce yansitsin.
+      showToast(
+        !accessRead && !accessExport
+          ? "Ortam erişimi kaldırıldı"
+          : "Ortam erişimi güncellendi",
+        !accessRead && !accessExport ? "warning" : "success",
+      );
       await refreshProjects();
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
@@ -356,7 +366,14 @@ export function TeamAccessPage() {
       setLatestServiceToken(created.token);
       setServiceTokenName("");
       showToast("Servis token oluşturuldu", "success");
-      setServiceTokens(await fetchServiceTokens(selected.id));
+      // Liste yenilemesini AYRI ele al: token "yalnizca bir kez" gosterilir;
+      // bir refresh hatasi token panelini bir hata banner'iyla ortup
+      // kullanicinin tek kopyasini kaybetmesine yol acmamali.
+      try {
+        setServiceTokens(await fetchServiceTokens(selected.id));
+      } catch {
+        // Token olusturuldu ve gosteriliyor; liste yenileme hatasi yutulur.
+      }
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
     }
@@ -386,10 +403,25 @@ export function TeamAccessPage() {
     setInvites(await fetchOrganizationInvites(selected.id));
   };
 
+  // Davet ayarlarini dogrula: bos/gecersiz girdi sessizce 1 saat / 0 kullanima
+  // dusmek yerine net bir mesajla reddedilir.
+  const validateInviteSettings = (): boolean => {
+    if (!Number.isFinite(expiresInHours) || expiresInHours < 1) {
+      setErrorMessage("Geçerlilik süresi en az 1 saat olmalıdır.");
+      return false;
+    }
+    if (!Number.isFinite(maxUses) || maxUses < 0) {
+      setErrorMessage("Kullanım limiti 0 veya daha büyük olmalıdır.");
+      return false;
+    }
+    return true;
+  };
+
   const handleCreateInvite = async () => {
     if (!selected) return;
+    setErrorMessage("");
+    if (!validateInviteSettings()) return;
     try {
-      setErrorMessage("");
       const created = await createOrganizationInvite({ projectId: selected.id, expiresInHours, maxUses });
       setLatestInviteCode(created.code);
       showToast("Yeni davet anahtarı oluşturuldu", "success");
@@ -401,8 +433,9 @@ export function TeamAccessPage() {
 
   const handleRotateInvite = async () => {
     if (!selected) return;
+    setErrorMessage("");
+    if (!validateInviteSettings()) return;
     try {
-      setErrorMessage("");
       const created = await rotateOrganizationInvite({ projectId: selected.id, expiresInHours, maxUses });
       setLatestInviteCode(created.code);
       showToast("Aktif davet anahtarı yenilendi", "success");
@@ -875,8 +908,10 @@ export function TeamAccessPage() {
                           type="number"
                           min={1}
                           max={8760}
-                          value={expiresInHours}
-                          onChange={(event) => setExpiresInHours(Number(event.target.value || 1))}
+                          value={Number.isNaN(expiresInHours) ? "" : expiresInHours}
+                          onChange={(event) =>
+                            setExpiresInHours(event.target.value === "" ? NaN : Number(event.target.value))
+                          }
                         />
                       </div>
                       <div className="space-y-1.5">
@@ -886,8 +921,10 @@ export function TeamAccessPage() {
                           type="number"
                           min={0}
                           max={10000}
-                          value={maxUses}
-                          onChange={(event) => setMaxUses(Number(event.target.value || 0))}
+                          value={Number.isNaN(maxUses) ? "" : maxUses}
+                          onChange={(event) =>
+                            setMaxUses(event.target.value === "" ? NaN : Number(event.target.value))
+                          }
                         />
                       </div>
                     </div>

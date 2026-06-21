@@ -56,8 +56,8 @@ Service'ler `HTTPException` firlatmaz; `app.core.errors.AppError` ailesinden uyg
 - `can_export_env(user_id, project_slug, env)` / `assert_can_export_env(...)`
 
 ### 6. Strategy Pattern
-- `app/services/email/` — `EmailProvider` (abstract) + `ResendEmailProvider` + `SmtpEmailProvider` + `factory.get_email_provider()`.
-- `app/services/export/` — `ExportFormatter` (abstract) + `EnvFormatter` + `JsonFormatter` + `factory.get_formatter(...)`. Plaintext export 410 Gone'a alindigi icin su an cagirilmiyor; zero-knowledge akisi tekrar acildiginda hazirdir.
+- `app/services/email/` — `EmailProvider` (abstract) + `ResendEmailProvider` + `SmtpEmailProvider` + `factory.get_email_provider()` + `is_email_configured()`.
+- `app/services/export/` — **Kaldirildi (2026-06-09 hata taramasi).** Plaintext export 410 Gone'a alindiktan sonra hicbir cagiran kalmadigi (erisilemez) ve formatter'lar sessiz veri-kaybi tuzaklari (`pair.get("value", "")`) icerdigi icin `ExportFormatter`/`EnvFormatter`/`JsonFormatter` silindi. Export tamamen client-side (`secretTransfer.ts`). `routes/exports.py` 410 kontrat stub'i olarak kalir.
 
 ### 7. Mixin (DRY)
 `OneTimeTokenMixin` (apps/api_py/app/db/models/one_time_token_mixin.py) `id`, `token_hash`, `user_id`, `expires_at`, `used_at`, `created_at` alanlarini paylasilir hale getirdi; `EmailVerificationToken` ve `PasswordResetToken` 27 satirdan 6 satira indi.

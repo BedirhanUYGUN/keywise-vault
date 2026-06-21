@@ -122,11 +122,16 @@ export function SettingsPage() {
   const handlePreferencesSave = async () => {
     try {
       setSaving(true);
+      // Bos/gecersiz girdi (Number("")=0 veya NaN) [5,300] araligina kistirilir;
+      // aksi halde pano hic temizlenmeyebilir (guvenlik ozelligini bozar) ya da
+      // sunucuya aralik disi bir deger gider.
+      const boundedClipboard = Math.max(5, Math.min(300, Math.floor(localClipboard || 30)));
       await updatePreferences({
         maskValues,
-        clipboardSeconds: localClipboard,
+        clipboardSeconds: boundedClipboard,
       });
-      setClipboardSeconds(localClipboard);
+      setClipboardSeconds(boundedClipboard);
+      setLocalClipboard(boundedClipboard);
       await refreshUser();
       showToast("Ayarlar kaydedildi", "success");
     } catch (error) {
@@ -271,7 +276,18 @@ export function SettingsPage() {
       await saveVaultProfile(newIdentity.profile);
       resetVaultSession();
       closeVaultRotate();
-      await loadVaultProfile();
+      // Rotation basarili: durumu optimistic guncelle ve SESSIZCE yenile.
+      // loadVaultProfile() kendi hata toast'ini gosterdiginden asagidaki basari
+      // (info) toast'ini maskeleyebilirdi; burada sessiz refresh ile basari
+      // mesajini son/gorunur tutuyoruz ve state gercegi yansitiyor.
+      setVaultConfigured(true);
+      try {
+        const refreshed = await fetchVaultProfile();
+        setVaultConfigured(refreshed.configured);
+        setVaultUpdatedAt(refreshed.updatedAt ?? null);
+      } catch {
+        // Yenileme hatasi kritik degil: rotation zaten kalici olarak yapildi.
+      }
       showToast(
         "Vault sifresi degisti. Projelere yeniden erisim icin proje yoneticileri size key paylasmali.",
         "info",

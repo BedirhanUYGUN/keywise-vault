@@ -9,9 +9,15 @@ type ModalProps = {
   title: string;
   children: ReactNode;
   className?: string;
+  /**
+   * Devam eden bir islem (submit) varsa true verin: backdrop tiklamasi, Esc ve
+   * X ile kapanma engellenir. Boylece modal islem bitmeden kapanip icindeki
+   * hata/sonuc mesajini ve devam eden mutasyonu sessizce kaybetmez.
+   */
+  busy?: boolean;
 };
 
-export function Modal({ open, onClose, title, children, className }: ModalProps) {
+export function Modal({ open, onClose, title, children, className, busy = false }: ModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -39,19 +45,23 @@ export function Modal({ open, onClose, title, children, className }: ModalProps)
 
   const handleBackdropClick = useCallback(
     (event: React.MouseEvent<HTMLDialogElement>) => {
+      if (busy) return;
       if (event.target === dialogRef.current) {
         onClose();
       }
     },
-    [onClose],
+    [onClose, busy],
   );
 
   const handleCancel = useCallback(
     (event: React.SyntheticEvent) => {
+      // Esc her zaman dialog'un varsayilan kapanmasini engeller; islem
+      // devam ediyorsa onClose'u da cagirmayiz.
       event.preventDefault();
+      if (busy) return;
       onClose();
     },
-    [onClose],
+    [onClose, busy],
   );
 
   if (!open) return null;
@@ -71,8 +81,9 @@ export function Modal({ open, onClose, title, children, className }: ModalProps)
           <h3 className="text-lg font-semibold">{title}</h3>
           <button
             type="button"
-            className="rounded-sm opacity-70 ring-offset-[var(--background)] transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-[var(--ring)] focus:ring-offset-2 cursor-pointer"
+            className="rounded-sm opacity-70 ring-offset-[var(--background)] transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-[var(--ring)] focus:ring-offset-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-30"
             onClick={onClose}
+            disabled={busy}
           >
             <X className="h-4 w-4" />
             <span className="sr-only">Kapat</span>

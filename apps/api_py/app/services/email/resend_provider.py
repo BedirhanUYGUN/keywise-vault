@@ -24,7 +24,16 @@ class ResendEmailProvider(EmailProvider):
         if not settings.RESEND_API_KEY:
             raise EmailSendError("RESEND_API_KEY yapilandirilmamis.")
 
-        from_email = settings.SMTP_FROM_EMAIL or "noreply@example.com"
+        # Yanlis yapilandirmayi gecerli gorunen bir placeholder ("noreply@example.com")
+        # ile maskeleme: Resend dogrulanmamis domainden gonderimi reddeder/karantinaya
+        # alir, bu da dogrulama/sifirlama maillerinin sessizce dusmesine yol acar.
+        # Gonderen adresi yoksa gurultulu hata ver.
+        from_email = settings.SMTP_FROM_EMAIL
+        if not from_email:
+            raise EmailSendError(
+                "Gonderen adresi yapilandirilmamis (SMTP_FROM_EMAIL). "
+                "Resend dogrulanmis bir gonderen adresi gerektirir."
+            )
 
         try:
             response = httpx.post(

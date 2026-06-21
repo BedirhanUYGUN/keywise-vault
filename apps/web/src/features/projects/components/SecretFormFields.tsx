@@ -18,7 +18,10 @@ export type SecretFormState = {
 export const emptyForm: SecretFormState = {
   name: "",
   provider: "",
-  type: "key",
+  // Bos baslar ki "Tip secin" placeholder'i aktif olsun ve kullanici tipi
+  // bilincli secsin; aksi halde dokunulmayan form sessizce "key" tipinde
+  // yanlis veri kaydedebilir. submitCreate tipin secildigini dogrular.
+  type: "",
   keyName: "",
   value: "",
   tags: "",

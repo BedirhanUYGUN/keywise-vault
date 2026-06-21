@@ -102,8 +102,15 @@ export function VerifyEmailPage() {
           )}
 
           {status === "success" && (
-            <div className="rounded-md border border-brand-500/30 bg-brand-500/10 px-3 py-2 text-sm text-brand-400">
-              Hesabınız doğrulandı.
+            <div className="space-y-4">
+              <div className="rounded-md border border-brand-500/30 bg-brand-500/10 px-3 py-2 text-sm text-brand-400">
+                Hesabınız doğrulandı.
+              </div>
+              {/* Timer'a guvenme: arka plandaki sekmede setTimeout kisitlanabilir.
+                  Kullaniciya her zaman manuel bir cikis yolu sun. */}
+              <Button className="w-full" onClick={() => navigate("/login", { replace: true })}>
+                Giriş Yap
+              </Button>
             </div>
           )}
 

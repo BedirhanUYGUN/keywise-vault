@@ -26,6 +26,18 @@ def _extract_error_message(response: httpx.Response) -> str:
     return response.text.strip()
 
 
+def _email_confirmed_in_profile(profile: Dict[str, Any]) -> bool:
+    """Supabase profilinde e-postanin onaylanmis olup olmadigini bildirir.
+
+    Supabase, kullanicilari `email_confirm=True` ile olusturdugumuz icin
+    `email_confirmed_at` (ya da `confirmed_at`) dolu doner. Bu durum, yerel
+    `email_verified` gate'i ile Supabase'in gercekligi arasindaki ayrismayi
+    kapatmak icin yerel bayraga yansitilir; aksi halde Supabase ile saglanan
+    bir kullanici bizim mailimizi hic almadigi icin kalici 403 alir.
+    """
+    return bool(profile.get("email_confirmed_at") or profile.get("confirmed_at"))
+
+
 def _supabase_auth_headers(api_key: str, *, access_token: Optional[str] = None):
     headers = {
         "apikey": api_key,
@@ -286,6 +298,8 @@ def resolve_user_from_supabase_token(db: Session, access_token: str):
 
     email = profile["email"].strip().lower()
     supabase_user_id = str(profile.get("id") or "").strip()
+    email_confirmed = _email_confirmed_in_profile(profile)
+    now = datetime.now(timezone.utc)
 
     user = None
     if supabase_user_id:
@@ -313,6 +327,11 @@ def resolve_user_from_supabase_token(db: Session, access_token: str):
             role=RoleEnum(settings.SUPABASE_DEFAULT_ROLE),
             password_hash=get_password_hash(secrets.token_urlsafe(48)),
             is_active=True,
+            # Supabase = auth kaynagi: e-posta onayini yerel gate'e yansit.
+            # Aksi halde auto-provision edilen kullanici hic mail almadigi icin
+            # kalici 403 alir (login email dogrulamasiyla bloke).
+            email_verified=email_confirmed,
+            email_verified_at=now if email_confirmed else None,
         )
         db.add(user)
         db.commit()
@@ -323,5 +342,15 @@ def resolve_user_from_supabase_token(db: Session, access_token: str):
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found",
         )
+
+    # Mevcut/yeni baglanmis kullanicilar icin de Supabase onayini geriye doldur:
+    # Supabase auth aciksa dogrulama kaynagi Supabase'dir, yerel bayrak onunla
+    # tutarli olmalidir (aksi halde gecmiste mailsiz olusmus bir kayit takilir).
+    if email_confirmed and not user.email_verified:
+        user.email_verified = True
+        user.email_verified_at = now
+        db.add(user)
+        db.commit()
+        db.refresh(user)
 
     return user

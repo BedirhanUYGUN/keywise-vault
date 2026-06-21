@@ -52,9 +52,14 @@ export function ResetPasswordPage() {
       setSuccessMessage("Şifreniz güncellendi. Giriş sayfasına yönlendiriliyorsunuz.");
       window.setTimeout(() => navigate("/login", { replace: true }), 1200);
     } catch (error) {
-      if (error instanceof Error) {
-        setErrorMessage(error.message || "Şifre güncellenemedi.");
-      }
+      // Error-olmayan reddetmelerde de mesaj goster: aksi halde (ornegin
+      // suresi dolmus token) buton donmesi durur ama hicbir geri bildirim
+      // olmaz -> kullanici sessiz bir no-op ile takilir.
+      setErrorMessage(
+        error instanceof Error && error.message
+          ? error.message
+          : "Şifre güncellenemedi. Bağlantı geçersiz veya süresi dolmuş olabilir.",
+      );
     } finally {
       setLoading(false);
     }
@@ -73,7 +78,12 @@ export function ResetPasswordPage() {
         <CardContent>
           {errorMessage && (
             <div className="mb-4 rounded-md border border-danger-500/30 bg-danger-500/10 px-3 py-2 text-sm text-danger-400">
-              {errorMessage}
+              <p>{errorMessage}</p>
+              <p className="mt-1.5">
+                <Link to="/login" className="font-medium underline hover:no-underline">
+                  Yeni bir şifre sıfırlama bağlantısı isteyin
+                </Link>
+              </p>
             </div>
           )}
           {successMessage && (

@@ -26,6 +26,13 @@ os.environ["APP_ENV"] = "test"
 os.environ["CORS_ORIGINS"] = "http://localhost:5173"
 os.environ["SUPABASE_AUTH_ENABLED"] = "false"
 os.environ["SUPABASE_AUTO_PROVISION_USERS"] = "false"
+# E-posta dogrulamasi login'i bloke eden bir gate ve kayit, saglayici
+# yapilandirilmamissa kullaniciyi olusturmadan 503 doner. Testler gercek bir
+# deployment'i temsil etmeli: e-posta YAPILANDIRILMIS sayilir (asagidaki
+# autouse fixture gercek ag cikisini engeller; token yakalayan testler ust
+# seviye send_* fonksiyonlarini zaten override eder).
+os.environ["RESEND_API_KEY"] = "test-resend-key"
+os.environ["SMTP_FROM_EMAIL"] = "noreply@keywise.test"
 
 # --- Simdi guvenle import edebiliriz ---
 from app.core.config import get_settings  # noqa: E402
@@ -180,6 +187,22 @@ def _clean_tables():
         db.commit()
     finally:
         db.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_network_email(monkeypatch):
+    """Testlerde gercek SMTP/Resend ag cikisini engelle.
+
+    E-posta yapilandirilmis SAYILIR (is_email_configured True) ama dusuk seviye
+    `send_email` no-op yapilir; boylece dogrulama maili gondermeyi mock'lamayan
+    kayit testleri ag cagrisi yapmaz. Token yakalayan testler `send_email_verification`
+    / `send_password_reset_email` gibi ust seviye fonksiyonlari ayrica
+    monkeypatch'leyerek bunu override eder.
+    """
+    monkeypatch.setattr(
+        "app.services.email_service.send_email",
+        lambda *args, **kwargs: None,
+    )
 
 
 @pytest.fixture()

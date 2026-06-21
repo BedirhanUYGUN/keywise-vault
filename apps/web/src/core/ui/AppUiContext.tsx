@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 type Toast = {
   id: number;
   message: string;
-  tone: "success" | "error" | "info";
+  tone: "success" | "error" | "info" | "warning";
 };
 
 type ConfirmOptions = {
@@ -100,9 +100,12 @@ export function AppUiProvider({ children }: { children: ReactNode }) {
       },
       copyWithTimer: async ({ value: text, successMessage, onCopied }) => {
         await navigator.clipboard.writeText(text);
-        if (onCopied) {
-          await onCopied();
-        }
+
+        // Pano yazma BASARILI: derhal basari toast'ini goster ve otomatik
+        // pano-temizleme timer'ini KUR. Bunlar onCopied'dan (audit takibi)
+        // ONCE/bagimsiz yapilir; aksi halde audit hatasi hem "kopyalandi"
+        // bildirimini hem de guvenlik-kritik pano temizligini engeller ve
+        // secret panoda SURESIZ kalir.
         setToast({ id: Date.now(), message: successMessage, tone: "success" });
         if (hideTimerRef.current !== null) {
           window.clearTimeout(hideTimerRef.current);
@@ -115,6 +118,11 @@ export function AppUiProvider({ children }: { children: ReactNode }) {
         clearClipboardTimerRef.current = window.setTimeout(() => {
           void navigator.clipboard.writeText("").catch(() => undefined);
         }, clipboardSeconds * 1000);
+
+        // Audit takibi best-effort: hatasi kopyalama UX'ini/temizligini bozmasin.
+        if (onCopied) {
+          void Promise.resolve().then(onCopied).catch(() => undefined);
+        }
       },
       confirm: confirmFn,
       confirmDialog,

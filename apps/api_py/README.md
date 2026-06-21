@@ -10,7 +10,6 @@ services/                         Use-case servisleri (SecretService, ProjectSer
                                   auth_service, registration_service, email_service)
 services/policies/                ProjectAccessPolicy (tek noktada yetki)
 services/email/                   EmailProvider strategy (Resend, SMTP) + factory
-services/export/                  ExportFormatter strategy (env, json) + factory
 db/repositories/                  Sadece veri erisimi; db.commit() yasak
   secret_repo, project_repo, membership_repo, invite_repo, service_token_repo,
   vault_repo, audit_repo, users_repo, domain_repo (cross-domain helpers)
@@ -65,7 +64,7 @@ API `http://localhost:4000`'de calisir. Production modunda `/docs`, `/redoc`, `/
 ## Test
 
 ```bash
-python -m pytest                 # mevcut: 152 test yesil
+python -m pytest                 # mevcut: 147 test yesil
 python -m pytest tests/test_secrets.py -k reveal
 python -m pytest --durations=10  # hot path olcumleri
 ```

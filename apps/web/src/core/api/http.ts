@@ -179,7 +179,22 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     return undefined as T;
   }
 
-  return (await response.json()) as T;
+  // Basarili ama bos/204-benzeri govdeler ile JSON content-type dondurup bos
+  // govde gonderen proxy'ler `response.json()`'da ham SyntaxError firlatir.
+  // Govdeyi once text olarak okuyup bos ise undefined don, parse hatasini da
+  // normalize edilmis ApiError'a cevir.
+  const successText = await response.text();
+  if (!successText) {
+    return undefined as T;
+  }
+  try {
+    return JSON.parse(successText) as T;
+  } catch {
+    throw new ApiError(`Sunucu yanıtı çözümlenemedi (HTTP ${response.status})`, {
+      status: response.status,
+      requestId: getResponseRequestId(response),
+    });
+  }
 }
 
 type AuthTokensResponse = {
@@ -189,11 +204,24 @@ type AuthTokensResponse = {
   expiresAt: string;
 };
 
-export async function refreshSession() {
-  // Web: refresh cookie is sent automatically.
-  await request<AuthTokensResponse>("/auth/refresh", {
-    method: "POST",
-    body: {},
-    skipAuthRefresh: true,
-  });
+let refreshPromise: Promise<void> | null = null;
+
+export function refreshSession(): Promise<void> {
+  // Single-flight: eszamanli 401'ler TEK bir /auth/refresh turuna binmeli.
+  // Aksi halde N istek N paralel refresh atar; backend tek-kullanimlik refresh
+  // token rotasyonunda ikinci+ istegi "token reuse" sayip tum token ailesini
+  // iptal eder (revoke_refresh_token_family) -> kullanici tum sekmelerden atilir.
+  if (!refreshPromise) {
+    // Web: refresh cookie otomatik gonderilir.
+    refreshPromise = request<AuthTokensResponse>("/auth/refresh", {
+      method: "POST",
+      body: {},
+      skipAuthRefresh: true,
+    })
+      .then(() => undefined)
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
 }

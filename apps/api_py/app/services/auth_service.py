@@ -97,6 +97,12 @@ def login_with_password(
             )
         except HTTPException as exc:
             user = get_user_by_email(db, normalized_email)
+            # Bridge YALNIZCA gercek ilk migrasyon icindir: Supabase oncesi var
+            # olan, hic Supabase'e baglanmamis (supabase_user_id IS NULL) legacy
+            # bir kullanici. `not user.supabase_user_id` kosulu kritiktir: zaten
+            # Supabase kimligi olan bir kullanici icin Supabase 401'i (ornegin
+            # IdP'de devre disi birakilmis/banlanmis) SERT bir hatadir; local
+            # password ile yeniden provision edip IdP kilidini delmemeliyiz.
             can_bridge_local_user = (
                 exc.status_code == status.HTTP_401_UNAUTHORIZED
                 and user is not None
@@ -360,7 +366,14 @@ def request_password_reset(
         try:
             send_password_reset_email(target_email, token)
         except EmailSendError:
-            logger.exception("Sifre sifirlama e-postasi gonderilemedi: %s", target_email)
+            # Alarm uretilebilir yapilandirilmis hata: bir mail-gateway kesintisi
+            # aksi halde yalnizca dagilmis loglar uretir ve sessizce hesap
+            # kurtarmayi bozar. Bu marker'i izleme/alerting'e baglayin.
+            logger.error(
+                "EMAIL_DELIVERY_FAILED channel=password_reset email=%s",
+                target_email,
+                exc_info=True,
+            )
 
     background_tasks.add_task(_send)
 
@@ -442,7 +455,20 @@ def issue_email_verification(
 
     See ``request_password_reset`` for the sync/background contract.
     """
-    from app.services.email_service import EmailSendError, send_email_verification
+    from app.services.email_service import (
+        EmailSendError,
+        is_email_configured,
+        send_email_verification,
+    )
+
+    # E-posta dogrulamasi login'i bloke eden bir gate. Saglayici hic
+    # yapilandirilmamissa, token uretip arka plana atip sessizce dusurmek
+    # yerine SENKRON ve gurultulu hata ver: boylece /resend-verification 503
+    # dalina ulasir ve kayit (register) kullaniciyi olusturmadan once durur.
+    if not is_email_configured():
+        raise EmailSendError(
+            "E-posta gonderimi yapilandirilmamis. RESEND_API_KEY/SMTP_HOST ayarlayin."
+        )
 
     settings = get_settings()
     now = datetime.now(timezone.utc)
@@ -477,7 +503,14 @@ def issue_email_verification(
         try:
             send_email_verification(target_email, token)
         except EmailSendError:
-            logger.exception("Email dogrulama gonderilemedi: %s", target_email)
+            # Saglayici yapilandirilmis ama gecici (transient) bir gonderim
+            # hatasi: kullanici dogrulanana kadar login bloke oldugundan bu
+            # alarm uretilebilir bir marker olarak loglanir.
+            logger.error(
+                "EMAIL_DELIVERY_FAILED channel=email_verification email=%s",
+                target_email,
+                exc_info=True,
+            )
 
     background_tasks.add_task(_send)
 

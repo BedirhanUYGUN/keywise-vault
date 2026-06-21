@@ -29,6 +29,7 @@ describe("ImportModal", () => {
       inserted: 2,
       updated: 0,
       skipped: 0,
+      failed: 0,
       total: 2,
     });
   });
@@ -88,10 +89,44 @@ describe("ImportModal", () => {
 
     await waitFor(() => {
       expect(screen.getByText("2 eklenen")).toBeInTheDocument();
-      expect(screen.getByText("0 atlanan")).toBeInTheDocument();
+      expect(screen.getByText("0 atlanan (zaten var)")).toBeInTheDocument();
     });
 
     expect(defaultProps.onImported).toHaveBeenCalled();
     expect(mockShowToast).toHaveBeenCalledWith("Iceri aktarim islemi tamamlandi", "success");
+  });
+
+  it("gercek hata (failed) varsa basariyi maskelemez, uyari gosterir", async () => {
+    mockImportPairs.mockResolvedValue({
+      projectId: "proj-1",
+      environment: "dev",
+      inserted: 1,
+      updated: 0,
+      skipped: 0,
+      failed: 1,
+      total: 2,
+    });
+
+    const user = userEvent.setup();
+    render(<ImportModal {...defaultProps} />);
+
+    const textarea = screen.getByPlaceholderText(/API_KEY/);
+    await user.click(textarea);
+    await user.paste("API_KEY=sk-abc\nDB_HOST=localhost");
+
+    await waitFor(() => expect(screen.getByText("2 cift")).toBeInTheDocument());
+
+    const importButtons = screen.getAllByRole("button", { name: /Iceri Aktar/i });
+    const commitButton = importButtons.find((btn) => !btn.hasAttribute("disabled"));
+    await user.click(commitButton!);
+
+    await waitFor(() => {
+      expect(screen.getByText("1 eklenemedi")).toBeInTheDocument();
+    });
+    // Basari toast'i DEGIL, warning gosterilmeli (sessiz veri kaybi maskelenmez).
+    expect(mockShowToast).toHaveBeenCalledWith(
+      "Iceri aktarim tamamlandi: 1 eklendi, 1 eklenemedi",
+      "warning",
+    );
   });
 });

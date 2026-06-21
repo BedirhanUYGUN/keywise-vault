@@ -140,7 +140,10 @@ class SecretService:
         # LegacySecretMigrationRequired bilincli olarak yakalanmiyor: route
         # 410 Gone'a ozellestirilmis HTTP cevap dondurur.
         value = get_secret_value(self.db, user_id, secret_id)
-        if not value:
+        # Yalnizca gercek "yok / erisim yok" durumunu 404'e cevir. `if not value`
+        # bos/falsy bir yapiyi (ornegin decrypt sonrasi {}) da 404 sayardi ve
+        # olasi bir veri-butunlugu sorununu "Secret not found" arkasina gizlerdi.
+        if value is None:
             raise NotFoundAppError(public_message="Secret not found")
 
         add_audit_event(

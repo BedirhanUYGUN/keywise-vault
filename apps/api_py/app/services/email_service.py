@@ -11,7 +11,7 @@ from html import escape
 from typing import Optional
 
 from app.core.config import get_settings
-from app.services.email import EmailSendError, get_email_provider
+from app.services.email import EmailSendError, get_email_provider, is_email_configured
 
 logger = logging.getLogger(__name__)
 
@@ -185,6 +185,7 @@ def send_password_changed_email(email: str) -> None:
 
 __all__ = [
     "EmailSendError",
+    "is_email_configured",
     "send_email",
     "send_email_verification",
     "send_password_reset_email",

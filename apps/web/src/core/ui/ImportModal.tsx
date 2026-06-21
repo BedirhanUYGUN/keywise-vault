@@ -113,7 +113,15 @@ export function ImportModal({
       setSummary(result);
       setPhase("result");
       onImported();
-      showToast("Iceri aktarim islemi tamamlandi", "success");
+      // Gercek hata (failed) varsa basariyi maskeleme: warning goster.
+      if (result.failed > 0) {
+        showToast(
+          `Iceri aktarim tamamlandi: ${result.inserted} eklendi, ${result.failed} eklenemedi`,
+          "warning",
+        );
+      } else {
+        showToast("Iceri aktarim islemi tamamlandi", "success");
+      }
     } catch (err) {
       if (err instanceof Error) setErrorMessage(err.message);
     } finally {
@@ -130,10 +138,18 @@ export function ImportModal({
           </p>
           <div className="flex flex-wrap gap-2">
             <Badge variant="success">{summary.inserted} eklenen</Badge>
-            <Badge variant="warning">{summary.updated} guncellenen</Badge>
-            <Badge variant="secondary">{summary.skipped} atlanan</Badge>
+            <Badge variant="secondary">{summary.skipped} atlanan (zaten var)</Badge>
+            {summary.failed > 0 && (
+              <Badge variant="destructive">{summary.failed} eklenemedi</Badge>
+            )}
             <Badge variant="outline">{summary.total} toplam</Badge>
           </div>
+          {summary.failed > 0 && (
+            <p className="text-xs text-[var(--destructive)]">
+              {summary.failed} anahtar bir hata nedeniyle eklenemedi (atlananlardan
+              farkli). Lutfen tekrar deneyin; kaynak dosyanizi silmeyin.
+            </p>
+          )}
           <div className="flex pt-2">
             <Button size="sm" onClick={handleClose}>Kapat</Button>
           </div>
@@ -143,7 +159,7 @@ export function ImportModal({
   }
 
   return (
-    <Modal open={open} onClose={handleClose} title="Iceri Aktar">
+    <Modal open={open} onClose={handleClose} title="Iceri Aktar" busy={loading}>
       <div className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="import-environment">Ortam</Label>

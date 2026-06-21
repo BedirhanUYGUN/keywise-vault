@@ -44,6 +44,9 @@ export function useSecretsList(params: UseSecretsListParams) {
   const [secretPage, setSecretPage] = useState<SecretPageState>(EMPTY_PAGE);
   const [pageOffset, setPageOffset] = useState(0);
   const [loading, setLoading] = useState(false);
+  // Son yuklemenin hata ile mi bittigini ayri tut: bos liste ile basarisiz
+  // yukleme ayni "0 kayit" gorunmesin (hata + "anahtar yok" celiskili mesaj).
+  const [loadError, setLoadError] = useState(false);
 
   const reload = useCallback(
     async (nextOffset = pageOffset) => {
@@ -59,6 +62,7 @@ export function useSecretsList(params: UseSecretsListParams) {
           limit: SECRET_PAGE_SIZE,
           offset: nextOffset,
         });
+        setLoadError(false);
         setVisibleSecrets(page.items);
         setSecretPage({
           total: page.total,
@@ -68,6 +72,7 @@ export function useSecretsList(params: UseSecretsListParams) {
         });
       } catch (error) {
         if (error instanceof Error && onError) onError(error.message || "Anahtarlar yüklenemedi.");
+        setLoadError(true);
         setVisibleSecrets([]);
         setSecretPage({
           total: 0,
@@ -99,6 +104,7 @@ export function useSecretsList(params: UseSecretsListParams) {
     pageOffset,
     setPageOffset,
     loading,
+    loadError,
     reload,
     PAGE_SIZE: SECRET_PAGE_SIZE,
   };

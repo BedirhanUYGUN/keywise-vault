@@ -250,6 +250,22 @@ def register_with_profile(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Open registration is disabled. Use an organization invite.",
         )
+
+    # E-posta dogrulamasi login'i bloke eden bir gate (bkz. email_verification
+    # policy). Mail saglayici hic yapilandirilmamissa, asla dogrulanamayacak ve
+    # bu yuzden kalici olarak 403 alacak bir kullanici olusturmak yerine kaydi
+    # gurultulu sekilde reddet. Boylece sessiz kalici kilit yerine net bir 503.
+    from app.services.email_service import is_email_configured
+
+    if not is_email_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "E-posta dogrulama gonderimi su an yapilandirilmamis; "
+                "kayit gecici olarak alinamiyor. Lutfen yonetici ile iletisime gecin."
+            ),
+        )
+
     supabase_user_id = None
 
     if settings.SUPABASE_AUTH_ENABLED:
@@ -289,6 +305,12 @@ def register_with_profile(
                 existing.display_name = display_name
                 existing.is_active = True
                 existing.account_type = account_type
+                # Inaktif bir hesabin yeniden kaydi e-posta sahipligini yeniden
+                # kanitlamali (e-posta el degistirmis olabilir): dogrulama
+                # bayragini sifirla ki asagidaki akis dogrulama mailini yeniden
+                # tetiklesin ve login dogrulanana kadar bloke kalsin.
+                existing.email_verified = False
+                existing.email_verified_at = None
                 db.add(existing)
                 db.flush()
                 user = existing

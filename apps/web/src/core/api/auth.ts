@@ -1,4 +1,4 @@
-import type { Assignment, Role, UserPreferences } from "../types";
+import type { AccountType, Assignment, Role, UserPreferences } from "../types";
 import { request } from "./http";
 
 const SUPABASE_AUTH_ENABLED = String(import.meta.env.VITE_SUPABASE_AUTH_ENABLED ?? "false").toLowerCase() === "true";
@@ -35,6 +35,7 @@ type MeResponse = {
   email: string;
   name: string;
   role: Role;
+  accountType?: AccountType;
   assignments: Assignment[];
   preferences: UserPreferences;
 };

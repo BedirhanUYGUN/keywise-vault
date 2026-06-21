@@ -116,7 +116,9 @@ export function SearchPage() {
       setResultPage({ total: 0, limit: SEARCH_PAGE_SIZE, offset: 0, hasMore: false });
       setPageOffset(0);
       setErrorMessage("");
-      setHasSearched(true);
+      // Hic kriter yokken arama yapilmadi: "Sonuç bulunamadı" yaniltici olur.
+      // hasSearched=false -> "Arama kriteri girin" istemi gosterilir.
+      setHasSearched(false);
       setLoading(false);
       return;
     }

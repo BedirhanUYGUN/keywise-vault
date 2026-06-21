@@ -126,7 +126,6 @@ api/routes/         FastAPI route'lari (HTTP adapter)
 services/           SecretService, ProjectService, VaultService, auth_service, registration_service
 services/policies/  ProjectAccessPolicy
 services/email/     EmailProvider strategy (Resend, SMTP)
-services/export/    ExportFormatter strategy (env, json) — zero-knowledge export icin hazirlik
 db/repositories/    secret_repo, project_repo, membership_repo, invite_repo, service_token_repo,
                     vault_repo, audit_repo, users_repo, domain_repo (cross-domain helpers)
 db/models/          SQLAlchemy modelleri + OneTimeTokenMixin
@@ -150,7 +149,7 @@ features/           Sayfa bazli moduller (auth, projects, team-access, settings,
 
 ## Test ve Dogrulama
 
-Web (mevcut basari kriterleri: typecheck temiz + 94 vitest test):
+Web (mevcut basari kriterleri: typecheck temiz + 97 vitest test):
 
 ```bash
 npm run typecheck -w apps/web   # tsc --noEmit
@@ -158,7 +157,7 @@ npm test -w apps/web            # vitest run
 npm run build -w apps/web       # tsc -b && vite build
 ```
 
-API (mevcut basari kriteri: 152 pytest test):
+API (mevcut basari kriteri: 147 pytest test):
 
 ```bash
 cd apps/api_py

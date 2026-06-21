@@ -129,7 +129,7 @@ export function ExportModal({
   };
 
   return (
-    <Modal open={open} onClose={handleClose} title="Disari Aktar">
+    <Modal open={open} onClose={handleClose} title="Disari Aktar" busy={loading}>
       <div className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="export-scope">Kapsam</Label>
