@@ -1580,7 +1580,7 @@ export function ProjectsPage() {
       <Modal
         open={vaultPrompt !== null}
         onClose={closeVaultPrompt}
-        title="Vault Şifresi"
+        title="Vault Kilidi"
       >
         <form
           className="flex flex-col gap-4"
@@ -1589,6 +1589,11 @@ export function ProjectsPage() {
             submitVaultPrompt();
           }}
         >
+          <p className="text-sm leading-6 text-[var(--muted-foreground)]">
+            Vault şifreniz sunucuya gönderilmez; sadece bu cihazda secret değerlerini
+            şifreleyen proje anahtarını açmak için kullanılır. Bu sekmede 1 saat açık
+            tutulur, sayfa yenilenince veya çıkış yapınca kilitlenir.
+          </p>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="vault-password">Vault şifresi</Label>
             <Input

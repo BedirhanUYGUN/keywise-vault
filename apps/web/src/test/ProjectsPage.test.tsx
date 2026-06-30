@@ -62,6 +62,7 @@ const mockTrackCopyEvent = vi.fn();
 const mockShowToast = vi.fn();
 const mockCopyWithTimer = vi.fn();
 const mockRefreshProjects = vi.fn();
+const mockGetProjectVaultKey = vi.fn();
 let mockProjectData = {
   projects: mockProjectList,
   loading: false,
@@ -91,6 +92,10 @@ vi.mock("@core/auth/AuthContext", () => ({
 
 vi.mock("@core/projects/ProjectDataContext", () => ({
   useProjectData: () => mockProjectData,
+}));
+
+vi.mock("@core/crypto/vaultSession", () => ({
+  getProjectVaultKey: (...args: unknown[]) => mockGetProjectVaultKey(...args),
 }));
 
 vi.mock("@core/ui/AppUiContext", () => ({
@@ -140,6 +145,7 @@ beforeEach(() => {
     hasMore: false,
   });
   mockFetchSecretVersions.mockResolvedValue([]);
+  mockGetProjectVaultKey.mockResolvedValue(null);
 });
 
 describe("ProjectsPage", () => {
@@ -363,5 +369,36 @@ describe("ProjectsPage", () => {
       expect(mockRefreshProjects).toHaveBeenCalled();
       expect(mockShowToast).toHaveBeenCalledWith("Proje oluşturuldu", "success");
     });
+  });
+
+  it("vault sifresi modalinda neden istendigini ve gecici tutuldugunu aciklar", async () => {
+    const user = userEvent.setup();
+    mockRevealSecretValue.mockResolvedValue({
+      projectId: "p1",
+      encryptionMode: "client",
+      encryptedValue: {
+        scheme: "zkn-v1",
+        algorithm: "AES-256-GCM",
+        nonce: "nonce",
+        ciphertext: "ciphertext",
+      },
+    });
+    mockGetProjectVaultKey.mockImplementationOnce((_, promptVaultPassword) =>
+      promptVaultPassword(),
+    );
+
+    renderPage();
+
+    await waitFor(() => expect(screen.getAllByText("Stripe Key").length).toBeGreaterThanOrEqual(1));
+    const stripeRow = screen.getAllByRole("button").find(
+      (el) => el.getAttribute("tabindex") === "0" && el.textContent?.includes("Stripe Key"),
+    );
+    expect(stripeRow).toBeTruthy();
+    (stripeRow as HTMLElement).focus();
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Göster" }));
+
+    expect(await screen.findByText(/vault şifreniz sunucuya gönderilmez/i)).toBeInTheDocument();
+    expect(screen.getByText(/bu sekmede 1 saat açık tutulur/i)).toBeInTheDocument();
   });
 });

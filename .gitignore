@@ -71,3 +71,4 @@ apps/api_py/.pytest_cache/
 # App specific
 apps/*/dist/
 downloads/
+round-05-worker-02-cand-001

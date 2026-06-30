@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { generateProjectVaultKey } from "@core/crypto/vaultCrypto";
+import { createVaultIdentity, wrapProjectVaultKey } from "@core/crypto/vaultIdentity";
 import { getProjectVaultKey, resetVaultSession } from "@core/crypto/vaultSession";
 
 const mockFetchVaultProfile = vi.fn();
@@ -18,6 +20,7 @@ vi.mock("@core/api/client", () => ({
 describe("vaultSession", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useRealTimers();
     resetVaultSession();
   });
 
@@ -127,5 +130,45 @@ describe("vaultSession", () => {
 
     expect(promptSpy).not.toHaveBeenCalled();
     promptSpy.mockRestore();
+  });
+
+  it("keeps the unlocked vault in memory through normal editing gaps", async () => {
+    vi.useFakeTimers();
+    const password = "uzun ve gizli vault sifresi";
+    const identity = await createVaultIdentity(password);
+    const firstProjectKey = await generateProjectVaultKey();
+    const secondProjectKey = await generateProjectVaultKey();
+    const wrappedProjectKeys = new Map([
+      ["p1", await wrapProjectVaultKey(firstProjectKey, identity.profile.publicKey)],
+      ["p2", await wrapProjectVaultKey(secondProjectKey, identity.profile.publicKey)],
+    ]);
+    const promptVaultPassword = vi.fn().mockResolvedValue(password);
+
+    mockFetchVaultProfile.mockResolvedValue({ configured: true, ...identity.profile });
+    mockFetchMyProjectVaultKey.mockImplementation((projectId: string) =>
+      Promise.resolve({
+        projectId,
+        userId: "u1",
+        encryptedProjectKey: wrappedProjectKeys.get(projectId),
+        updatedAt: new Date().toISOString(),
+      }),
+    );
+
+    try {
+      await getProjectVaultKey(
+        { projectId: "p1", userId: "u1", allowCreate: false },
+        promptVaultPassword,
+      );
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+      await getProjectVaultKey(
+        { projectId: "p2", userId: "u1", allowCreate: false },
+        promptVaultPassword,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(promptVaultPassword).toHaveBeenCalledTimes(1);
+    expect(mockFetchVaultProfile).toHaveBeenCalledTimes(1);
   });
 });

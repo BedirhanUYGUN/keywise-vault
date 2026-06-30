@@ -17,7 +17,7 @@ import {
 
 type PromptVaultPassword = () => string | null | Promise<string | null>;
 
-const VAULT_IDLE_TIMEOUT_MS = 15 * 60 * 1_000;
+const VAULT_IDLE_TIMEOUT_MS = 60 * 60 * 1_000;
 
 const projectKeyCache = new Map<string, CryptoKey>();
 const projectKeyPromises = new Map<string, Promise<CryptoKey>>();
