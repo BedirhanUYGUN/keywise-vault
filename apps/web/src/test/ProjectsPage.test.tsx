@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { ProjectsPage } from "@features/projects/ProjectsPage";
+import { getSecretReadErrorMessage, ProjectsPage } from "@features/projects/ProjectsPage";
 import type { Secret } from "@core/types";
 import type { ProjectSummary } from "@core/api/client";
 
@@ -400,5 +400,15 @@ describe("ProjectsPage", () => {
 
     expect(await screen.findByText(/vault şifreniz sunucuya gönderilmez/i)).toBeInTheDocument();
     expect(screen.getByText(/bu sekmede 1 saat açık tutulur/i)).toBeInTheDocument();
+  });
+
+  it("legacy secret reveal hatasini kullanicinin yapabilecegi aksiyona cevirir", async () => {
+    const message = getSecretReadErrorMessage(
+      new Error("Legacy secret migration required before reveal Hata kodu: req_legacy"),
+    );
+
+    expect(message).toMatch(/eski .*format/i);
+    expect(message).toMatch(/D.zenle/i);
+    expect(message).not.toMatch(/Legacy secret migration required/i);
   });
 });

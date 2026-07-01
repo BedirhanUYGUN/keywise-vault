@@ -64,6 +64,8 @@ import { envBadgeVariant, parseTags, toEnvironment, typeBadgeVariant } from "./p
 
 const envTabs: Environment[] = ["local", "dev", "prod"];
 const defaultTypeOptions = ["key", "token", "endpoint", "url", "credential", "certificate"];
+const LEGACY_SECRET_REVEAL_MESSAGE =
+  "Bu kayıt eski şifreleme formatında. Değeri görmek veya kopyalamak için Düzenle ekranında değeri tekrar yapıştırıp kaydedin; kayıt yeni zero-knowledge formata taşınır.";
 
 type SortKey = "name" | "provider" | "type" | "environment" | "updatedAt";
 type SortDir = "asc" | "desc";
@@ -87,6 +89,17 @@ const emptyProjectForm: ProjectCreateFormState = {
   description: "",
   tags: "",
 };
+
+export function getSecretReadErrorMessage(error: unknown) {
+  const message = error instanceof Error ? error.message : "";
+  if (
+    message.includes("Legacy secret migration required") ||
+    message.includes("zero-knowledge öncesi")
+  ) {
+    return LEGACY_SECRET_REVEAL_MESSAGE;
+  }
+  return message || "Secret değeri okunamadı.";
+}
 
 function slugifyProjectInput(value: string) {
   return value
@@ -416,9 +429,7 @@ export function ProjectsPage() {
       return decryptSecretValue(revealed.encryptedValue, projectKey);
     }
     if (revealed.value) {
-      throw new Error(
-        "Bu kayıt eski (zero-knowledge öncesi) bir formatta. Görüntülemek için kaydı silip değeri yeniden oluşturun; mevcut sürüm geçmişi de bu sebeple decrypt edilemez.",
-      );
+      throw new Error(LEGACY_SECRET_REVEAL_MESSAGE);
     }
     throw new Error("Secret şifreli payload içermiyor. Kayıt bozuksa silip yeniden oluşturun.");
   };
@@ -452,7 +463,7 @@ export function ProjectsPage() {
         },
       });
     } catch (error) {
-      if (error instanceof Error) setErrorMessage(error.message);
+      setErrorMessage(getSecretReadErrorMessage(error));
     } finally {
       setCopyingSecret(false);
     }
@@ -479,7 +490,7 @@ export function ProjectsPage() {
       setRevealedValue(value);
       setShowPlainValue(true);
     } catch (error) {
-      if (error instanceof Error) setErrorMessage(error.message);
+      setErrorMessage(getSecretReadErrorMessage(error));
     } finally {
       setIsRevealing(false);
     }
