@@ -153,6 +153,14 @@ Private key -> kullaniciya wrap edilen project key'i acar
 Project key -> secret payloadlarini client tarafinda acar
 ```
 
+Vault Password degisikligi mevcut private key'i yeni parola-turetilmis AES-256-GCM
+anahtariyla yeniden sifreler; public key ve kullaniciya wrap edilmis project key'ler
+korunur. Kullanici mevcut Vault Password'u unuttuysa private key kriptografik olarak
+kurtarilamaz. Bu durumda uygulama yalnizca acik veri kaybi uyarisi ve onayi sonrasinda
+yeni bir kimlik cifti olusturan sifirlama akisi sunar. Project key'e sahip baska bir
+uye yeniden paylasmaya yetkiliyse key yeni public key icin tekrar wrap edilerek secret erisimi kurtarilabilir;
+project key'in baska kopyasi yoksa eski secret'lar kalici olarak okunamaz.
+
 ### Kullanici Projeden Ayrilinca Key Rotation Karari
 2026-05-25 ADR-006 karariyla hedef tam otomatik project key rotation olarak guncellendi. Kullanici projeden cikarildiginda uygulama admin'e uygun bir uyari gostermeye devam eder, fakat nihai hedef eski project key'in emekli edilmesi ve kalan aktif uyeler icin yeni project key'in otomatik wrap edilmesidir:
 

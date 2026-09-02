@@ -8,6 +8,10 @@ Mevcut belge kategorileri:
 - [`module-map.md`](module-map.md) — Modul sahipligi, dis bagimliliklar, degisiklik yayilim matrisi
 - [`change-impact-checklist.md`](change-impact-checklist.md) — Degisiklik oncesi/sonrasi kontrol listesi
 
+## Runbook'lar (ek)
+
+- [`runbooks/self-host-vps.md`](runbooks/self-host-vps.md) — Tek VPS'e tasima: kurulum, veri gocu, cutover, isletme (plan Faz 3)
+
 ## Mimari Karar Kayitlari (ADR)
 
 - [`adr/000-sablon.md`](adr/000-sablon.md) — Yeni ADR icin sablon
