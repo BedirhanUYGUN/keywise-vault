@@ -1,6 +1,0 @@
-# Cloudflare Pages redirects.
-# NOT: /api/* reverse proxy functions/api/[[path]].ts ile yapiliyor
-# (CF Pages cross-origin 200 rewrite'i _redirects'te guvenilir desteklemiyor).
-
-# SPA fallback - dogrudan derin URL acilirsa index.html serve et.
-/*  /index.html  200
