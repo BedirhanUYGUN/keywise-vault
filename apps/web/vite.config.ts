@@ -11,6 +11,8 @@ export default defineConfig({
       '@app': path.resolve(__dirname, './src/app'),
       '@core': path.resolve(__dirname, './src/core'),
       '@features': path.resolve(__dirname, './src/features'),
+      // Paylasilan kripto paketi kaynaktan tuketilir (build adimi gerekmez).
+      '@keywise/crypto': path.resolve(__dirname, '../../packages/crypto/src'),
     },
   },
   test: {

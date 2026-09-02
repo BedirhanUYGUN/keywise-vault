@@ -19,7 +19,9 @@
     "paths": {
       "@app/*": ["src/app/*"],
       "@core/*": ["src/core/*"],
-      "@features/*": ["src/features/*"]
+      "@features/*": ["src/features/*"],
+      "@keywise/crypto": ["../../packages/crypto/src/index.ts"],
+      "@keywise/crypto/*": ["../../packages/crypto/src/*"]
     },
 
     /* Linting */

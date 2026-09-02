@@ -16,6 +16,8 @@
     "db:migrate:api:py": "python apps/api_py/scripts/migrate.py",
     "db:seed:api:py": "python apps/api_py/scripts/seed_dev.py",
     "db:migrate:api": "python apps/api_py/scripts/migrate.py",
-    "db:seed:api": "python apps/api_py/scripts/seed_dev.py"
+    "db:seed:api": "python apps/api_py/scripts/seed_dev.py",
+    "build:crypto": "npm run build -w packages/crypto",
+    "typecheck:crypto": "npm run typecheck -w packages/crypto"
   }
 }
