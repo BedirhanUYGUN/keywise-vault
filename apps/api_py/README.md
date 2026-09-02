@@ -44,7 +44,7 @@ pip install -e ".[dev]"
 cp .env.example .env            # veya: copy .env.example .env (Windows)
 ```
 
-Onemli env degiskenleri: `DATABASE_URL`, `JWT_SECRET_KEY` (>= 32 karakter), `SECRET_ENCRYPTION_KEY` (base64 32 byte), `CORS_ORIGINS`. Opsiyonel Supabase auth icin `SUPABASE_AUTH_ENABLED`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`. Email icin `RESEND_API_KEY` veya `SMTP_HOST` ailesi.
+Onemli env degiskenleri: `DATABASE_URL`, `JWT_SECRET_KEY` (>= 32 karakter), `SECRET_ENCRYPTION_KEY` (base64 32 byte), `CORS_ORIGINS`. Email icin `RESEND_API_KEY` veya `SMTP_HOST` ailesi.
 
 4. Migration ve opsiyonel seed
 

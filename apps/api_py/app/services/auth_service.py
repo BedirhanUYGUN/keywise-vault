@@ -36,11 +36,6 @@ from app.db.repositories.vault_repo import (
     get_user_vault_profile,
     upsert_user_vault_profile,
 )
-from app.services.supabase_auth import (
-    create_supabase_user,
-    login_with_supabase_password,
-    resolve_user_from_supabase_token,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -97,91 +92,6 @@ def login_with_password(
 ):
     settings = get_settings()
     normalized_email = email.strip().lower()
-
-    if settings.SUPABASE_AUTH_ENABLED:
-        try:
-            supabase_session = login_with_supabase_password(
-                email=normalized_email, password=password
-            )
-        except HTTPException as exc:
-            user = get_user_by_email(db, normalized_email)
-            # Bridge YALNIZCA gercek ilk migrasyon icindir: Supabase oncesi var
-            # olan, hic Supabase'e baglanmamis (supabase_user_id IS NULL) legacy
-            # bir kullanici. `not user.supabase_user_id` kosulu kritiktir: zaten
-            # Supabase kimligi olan bir kullanici icin Supabase 401'i (ornegin
-            # IdP'de devre disi birakilmis/banlanmis) SERT bir hatadir; local
-            # password ile yeniden provision edip IdP kilidini delmemeliyiz.
-            can_bridge_local_user = (
-                exc.status_code == status.HTTP_401_UNAUTHORIZED
-                and user is not None
-                and user.is_active
-                and not user.supabase_user_id
-                and verify_password(password, user.password_hash)
-            )
-            if not can_bridge_local_user:
-                raise
-
-            if user is None:
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Invalid credentials",
-                )
-
-            try:
-                supabase_user = create_supabase_user(
-                    email=normalized_email,
-                    password=password,
-                    display_name=user.display_name,
-                )
-                user.supabase_user_id = str(supabase_user["id"])
-                db.add(user)
-                db.commit()
-                db.refresh(user)
-            except HTTPException as bridge_exc:
-                if bridge_exc.status_code != status.HTTP_409_CONFLICT:
-                    raise
-
-            supabase_session = login_with_supabase_password(
-                email=normalized_email, password=password
-            )
-
-        user = resolve_user_from_supabase_token(db, supabase_session["accessToken"])
-
-        if not user.email_verified:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={
-                    "code": "email_not_verified",
-                    "message": "E-posta adresinizi dogrulayin.",
-                    "email": user.email,
-                },
-            )
-
-        access_token = create_access_token(str(user.id), user.role.value, user.email)
-        refresh_token = create_refresh_token(str(user.id), user.role.value, user.email)
-
-        expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-        refresh_payload = decode_token(refresh_token) or {}
-        delete_expired_or_revoked_refresh_tokens(db)
-        create_refresh_token_record(
-            db,
-            str(user.id),
-            hash_token(refresh_token),
-            expires_at + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
-            family_id=refresh_payload.get("jti"),
-            session_label=_build_session_label(user_agent),
-            user_agent=user_agent,
-            ip_address=ip_address,
-            last_used_at=datetime.now(timezone.utc),
-        )
-        db.commit()
-
-        return {
-            "accessToken": access_token,
-            "refreshToken": refresh_token,
-            "tokenType": "bearer",
-            "expiresAt": expires_at,
-        }
 
     user = get_user_by_email(db, normalized_email)
     if not user:

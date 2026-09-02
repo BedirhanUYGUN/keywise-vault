@@ -93,10 +93,7 @@ export function LoginPage() {
     }
 
     try {
-      await requestPasswordReset({
-        email: targetEmail,
-        redirectTo: `${window.location.origin}/reset-password`,
-      });
+      await requestPasswordReset({ email: targetEmail });
       setResetMessage("Şifre sıfırlama bağlantısı e-posta adresinize gönderildi.");
     } catch (error) {
       if (error instanceof Error) {

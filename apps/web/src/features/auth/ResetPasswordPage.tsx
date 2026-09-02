@@ -20,14 +20,7 @@ import { Label } from "@core/ui/Label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@core/ui/Card";
 import { FolderKey, Loader2 } from "lucide-react";
 
-const SUPABASE_AUTH_ENABLED = String(import.meta.env.VITE_SUPABASE_AUTH_ENABLED ?? "false").toLowerCase() === "true";
-
 function readRecoveryToken() {
-  if (SUPABASE_AUTH_ENABLED) {
-    const hash = window.location.hash.replace(/^#/, "");
-    const params = new URLSearchParams(hash);
-    return params.get("access_token") ?? "";
-  }
   const query = new URLSearchParams(window.location.search);
   return query.get("token") ?? "";
 }
@@ -60,7 +53,7 @@ export function ResetPasswordPage() {
   const [recoveryKey, setRecoveryKey] = useState("");
   const [discardVault, setDiscardVault] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [preparing, setPreparing] = useState(!SUPABASE_AUTH_ENABLED && Boolean(accessToken));
+  const [preparing, setPreparing] = useState(Boolean(accessToken));
   const [email, setEmail] = useState("");
   const [vaultProfile, setVaultProfile] = useState<VaultProfilePayload | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
@@ -73,7 +66,7 @@ export function ResetPasswordPage() {
       : "recovery";
 
   useEffect(() => {
-    if (SUPABASE_AUTH_ENABLED || !accessToken) return;
+    if (!accessToken) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -128,37 +121,33 @@ export function ResetPasswordPage() {
 
     try {
       setLoading(true);
-      if (SUPABASE_AUTH_ENABLED) {
-        await updatePasswordFromRecovery({ accessToken, password });
-      } else {
-        const credentials = await deriveCredentialKeys(password, email);
-        if (vaultMode === "recovery" && !discardVault && vaultProfile) {
-          let privateKey: CryptoKey;
-          try {
-            ({ privateKey } = await unlockVaultIdentityWithRecoveryKey(vaultProfile, recoveryKey));
-          } catch {
-            setErrorMessage("Kurtarma anahtarı hatalı.");
-            return;
-          }
-          const rewrapped = await rewrapVaultIdentity(
-            privateKey,
-            vaultProfile.publicKey,
-            credentials.vaultKey,
-            credentials.kdf,
-            { recoveryEnvelope: vaultProfile.recoveryEnvelope },
-          );
-          await updatePasswordFromRecovery({
-            accessToken,
-            password: credentials.authKey,
-            vaultProfile: rewrapped.profile,
-          });
-        } else {
-          await updatePasswordFromRecovery({
-            accessToken,
-            password: credentials.authKey,
-            discardVault: vaultMode !== "none",
-          });
+      const credentials = await deriveCredentialKeys(password, email);
+      if (vaultMode === "recovery" && !discardVault && vaultProfile) {
+        let privateKey: CryptoKey;
+        try {
+          ({ privateKey } = await unlockVaultIdentityWithRecoveryKey(vaultProfile, recoveryKey));
+        } catch {
+          setErrorMessage("Kurtarma anahtarı hatalı.");
+          return;
         }
+        const rewrapped = await rewrapVaultIdentity(
+          privateKey,
+          vaultProfile.publicKey,
+          credentials.vaultKey,
+          credentials.kdf,
+          { recoveryEnvelope: vaultProfile.recoveryEnvelope },
+        );
+        await updatePasswordFromRecovery({
+          accessToken,
+          password: credentials.authKey,
+          vaultProfile: rewrapped.profile,
+        });
+      } else {
+        await updatePasswordFromRecovery({
+          accessToken,
+          password: credentials.authKey,
+          discardVault: vaultMode !== "none",
+        });
       }
       setSuccessMessage("Şifreniz güncellendi. Giriş sayfasına yönlendiriliyorsunuz.");
       window.setTimeout(() => navigate("/login", { replace: true }), 1200);

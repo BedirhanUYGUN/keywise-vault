@@ -98,9 +98,6 @@ Backend icin temel degiskenler:
 Web icin temel degiskenler:
 
 - `VITE_API_BASE_URL`
-- `VITE_SUPABASE_AUTH_ENABLED`
-- `VITE_SUPABASE_URL`
-- `VITE_SUPABASE_ANON_KEY`
 
 Production ortaminda default veya ornek secret kullanmayin.
 

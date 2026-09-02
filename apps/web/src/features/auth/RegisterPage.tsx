@@ -24,9 +24,6 @@ function mapRegisterErrorMessage(rawMessage: string): string {
   const message = rawMessage.trim();
   const normalized = message.toLowerCase();
 
-  if (normalized.includes("sync the account with supabase") || normalized.includes("application database")) {
-    return "Bu e-posta uygulamada zaten kayıtlı. Giriş yapmayı deneyin.";
-  }
   if (normalized.includes("already") || normalized.includes("email already registered") || normalized.includes("409") || normalized.includes("zaten kayitli")) {
     return "Bu e-posta adresi zaten kayıtlı. Şifrenizi hatırlamıyorsanız, giriş sayfasındaki 'Şifremi unuttum' seçeneğini kullanın.";
   }

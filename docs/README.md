@@ -28,7 +28,6 @@ Mevcut belge kategorileri:
 ## Kilavuzlar
 
 - [`guides/api-quickstart.md`](guides/api-quickstart.md) — Temel API kullanim kilavuzu (login, secret CRUD, vault flow)
-- [`guides/deploy-render-cloudflare-supabase.md`](guides/deploy-render-cloudflare-supabase.md) — Render (API) + Cloudflare Pages (web) + Supabase (DB) production rehberi
 
 ## Operasyon ve Runbook'lar
 

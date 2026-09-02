@@ -11,7 +11,7 @@ apps/web/src/
     api/
       http.ts             Alt katman: request, ApiError, buildUrl, refresh retry,
                           AUTH_UNAUTHORIZED_EVENT, refreshSession
-      auth.ts             Login, register, verify, reset, supabase auth pass-through
+      auth.ts             Login, register, verify, reset
       meApi.ts            /me ve /me/activity endpoint'leri
       vaultApi.ts         User vault profile + project vault key/member statuses
       projectsApi.ts      Proje + member + env access + service token CRUD

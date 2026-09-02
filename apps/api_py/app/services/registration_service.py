@@ -25,13 +25,12 @@ from app.db.models import (
     RoleEnum,
     User,
 )
-from app.db.repositories.users_repo import get_user_by_email, get_user_by_supabase_user_id
+from app.db.repositories.users_repo import get_user_by_email
 from app.schemas.auth import (
     RegisterOut,
     RegisterPurposeEnum,
     RegisterRequest,
 )
-from app.services.supabase_auth import create_supabase_user
 
 
 INVITE_CHARSET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()-_=+"
@@ -266,67 +265,34 @@ def register_with_profile(
             ),
         )
 
-    supabase_user_id = None
-
-    if settings.SUPABASE_AUTH_ENABLED:
-        # Supabase = auth kaynagi: once Supabase'de kullanici olustur
-        supabase_user = create_supabase_user(
-            email=email,
-            password=payload.password,
-            display_name=display_name,
-        )
-        supabase_user_id = str(supabase_user["id"])
-
-        # Lokal DB'de eski kayit kontrolu
-        existing = get_user_by_email(db, email)
-        if existing:
-            if existing.supabase_user_id == supabase_user_id:
-                # Idempotent: ayni Supabase kullanicisi, mevcut kaydi kullan
-                user = existing
-            else:
-                # Eski lokal kayit: Supabase'den silinmis, tekrar kayit oluyor
-                # FK iliskileri korunur, sadece auth bilgileri guncellenir
-                existing.supabase_user_id = supabase_user_id
-                existing.password_hash = get_password_hash(payload.password)
-                existing.display_name = display_name
-                existing.is_active = True
-                existing.account_type = account_type
-                db.add(existing)
-                db.flush()
-                user = existing
+    existing = get_user_by_email(db, email)
+    if existing:
+        if not existing.is_active:
+            existing.password_hash = get_password_hash(payload.password)
+            existing.display_name = display_name
+            existing.is_active = True
+            existing.account_type = account_type
+            # Inaktif bir hesabin yeniden kaydi e-posta sahipligini yeniden
+            # kanitlamali (e-posta el degistirmis olabilir): dogrulama
+            # bayragini sifirla ki asagidaki akis dogrulama mailini yeniden
+            # tetiklesin ve login dogrulanana kadar bloke kalsin.
+            existing.email_verified = False
+            existing.email_verified_at = None
+            db.add(existing)
+            db.flush()
+            user = existing
         else:
-            user = None  # asagida olusturulacak
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Bu e-posta adresi zaten kayitli. Sifrenizi hatirlamiyorsaniz, giris sayfasindaki 'Sifremi unuttum' secenegini kullanin.",
+            )
     else:
-        # Supabase kapali
-        existing = get_user_by_email(db, email)
-        if existing:
-            if not existing.is_active:
-                existing.password_hash = get_password_hash(payload.password)
-                existing.display_name = display_name
-                existing.is_active = True
-                existing.account_type = account_type
-                # Inaktif bir hesabin yeniden kaydi e-posta sahipligini yeniden
-                # kanitlamali (e-posta el degistirmis olabilir): dogrulama
-                # bayragini sifirla ki asagidaki akis dogrulama mailini yeniden
-                # tetiklesin ve login dogrulanana kadar bloke kalsin.
-                existing.email_verified = False
-                existing.email_verified_at = None
-                db.add(existing)
-                db.flush()
-                user = existing
-            else:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="Bu e-posta adresi zaten kayitli. Sifrenizi hatirlamiyorsaniz, giris sayfasindaki 'Sifremi unuttum' secenegini kullanin.",
-                )
-        else:
-            user = None
+        user = None
 
     user_role = RoleEnum.viewer if is_join_flow else RoleEnum.member
 
     if user is None:
         user = User(
-            supabase_user_id=supabase_user_id,
             email=email,
             display_name=display_name,
             role=user_role,

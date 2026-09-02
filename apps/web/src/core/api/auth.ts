@@ -2,10 +2,6 @@ import type { AccountType, Assignment, Role, UserPreferences } from "../types";
 import { request } from "./http";
 import type { VaultProfileResponse, VaultProfileUpsertPayload } from "./vaultApi";
 
-const SUPABASE_AUTH_ENABLED = String(import.meta.env.VITE_SUPABASE_AUTH_ENABLED ?? "false").toLowerCase() === "true";
-const SUPABASE_URL = String(import.meta.env.VITE_SUPABASE_URL ?? "").trim();
-const SUPABASE_ANON_KEY = String(import.meta.env.VITE_SUPABASE_ANON_KEY ?? "").trim();
-
 export type RegisterPurpose = "personal" | "organization";
 export type RegisterOrganizationMode = "create" | "join";
 
@@ -56,40 +52,6 @@ type BootstrapSessionResponse = {
 
 let bootstrapSessionPromise: Promise<BootstrapSessionResponse> | null = null;
 
-function ensureSupabaseAuthConfig() {
-  if (!SUPABASE_AUTH_ENABLED || !SUPABASE_URL || !SUPABASE_ANON_KEY) {
-    throw new Error("Şifre sıfırlama için Supabase auth yapılandırması eksik.");
-  }
-}
-
-async function supabaseAuthRequest<T>(
-  path: string,
-  options: { method: "POST" | "PUT"; body?: unknown; accessToken?: string },
-) {
-  ensureSupabaseAuthConfig();
-
-  const response = await fetch(`${SUPABASE_URL.replace(/\/$/, "")}/auth/v1${path}`, {
-    method: options.method,
-    headers: {
-      apikey: SUPABASE_ANON_KEY,
-      "Content-Type": "application/json",
-      ...(options.accessToken ? { Authorization: `Bearer ${options.accessToken}` } : {}),
-    },
-    body: options.body ? JSON.stringify(options.body) : undefined,
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(errorText || `Supabase auth request failed with status ${response.status}`);
-  }
-
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  return (await response.json()) as T;
-}
-
 export function clearTokens() {
   return Promise.resolve();
 }
@@ -133,16 +95,7 @@ export async function logoutSession() {
   });
 }
 
-export function requestPasswordReset(params: { email: string; redirectTo: string }) {
-  if (SUPABASE_AUTH_ENABLED) {
-    return supabaseAuthRequest<{ message?: string }>("/recover", {
-      method: "POST",
-      body: {
-        email: params.email,
-        redirect_to: params.redirectTo,
-      },
-    });
-  }
+export function requestPasswordReset(params: { email: string }) {
   return request<{ message: string }>("/auth/forgot-password", {
     method: "POST",
     body: { email: params.email },
@@ -189,13 +142,6 @@ export function updatePasswordFromRecovery(params: {
   vaultProfile?: VaultProfileUpsertPayload;
   discardVault?: boolean;
 }) {
-  if (SUPABASE_AUTH_ENABLED) {
-    return supabaseAuthRequest<{ id: string }>("/user", {
-      method: "PUT",
-      accessToken: params.accessToken,
-      body: { password: params.password },
-    });
-  }
   return request<{ message: string }>("/auth/reset-password", {
     method: "POST",
     body: {

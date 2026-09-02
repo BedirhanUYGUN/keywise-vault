@@ -13,7 +13,7 @@ politikasi.
 
 ## Kararlar
 
-1. Web production hedefi Cloudflare Pages'tir. API proxy `functions/api/[[path]].ts`
+1. (Tarihce) Web production hedefi Cloudflare Pages idi. API proxy `functions/api/[[path]].ts`
    ile `/api/* -> Render` seklinde calisir. Netlify production hedefi degildir.
 2. Ilk fazda harici Sentry, Prometheus veya log drain kullanilmayacak. Buna
    ragmen structured log, request id, health endpoint ve client error endpoint

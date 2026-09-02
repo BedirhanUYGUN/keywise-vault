@@ -113,8 +113,6 @@ Email dogrulanmadan login basarisiz olur (`email_not_verified` kodu doner). Kull
 { "token": "<reset-token>", "newPassword": "NewStrongPass1!" }
 ```
 
-Supabase auth aktifse (`SUPABASE_AUTH_ENABLED=true`) bu akislar Supabase'in `/auth/v1/recover` ve `/auth/v1/user` endpoint'lerine yonlendirilir.
-
 ### Me ve Profil
 
 - `GET /me` — kullanici profili + assignment'lar + preference'lar.

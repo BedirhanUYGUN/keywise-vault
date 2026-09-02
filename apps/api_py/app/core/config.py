@@ -45,12 +45,6 @@ class Settings(BaseSettings):
     COOKIE_PATH: str = "/"
     COOKIE_DOMAIN: str = ""
 
-    SUPABASE_AUTH_ENABLED: bool = False
-    SUPABASE_URL: str = ""
-    SUPABASE_ANON_KEY: str = ""
-    SUPABASE_SERVICE_ROLE_KEY: str = ""
-    SUPABASE_AUTO_PROVISION_USERS: bool = False
-    SUPABASE_DEFAULT_ROLE: str = "viewer"
     ALLOW_OPEN_REGISTRATION: bool = True
 
     RESEND_API_KEY: str = ""
@@ -154,14 +148,6 @@ class Settings(BaseSettings):
                 "SECRET_ENCRYPTION_KEY must decode to exactly 32 bytes (AES-256)"
             )
 
-        return normalized
-
-    @field_validator("SUPABASE_DEFAULT_ROLE")
-    @classmethod
-    def validate_supabase_default_role(cls, value: str) -> str:
-        normalized = value.strip().lower()
-        if normalized not in {"admin", "member", "viewer"}:
-            raise ValueError("SUPABASE_DEFAULT_ROLE must be admin, member or viewer")
         return normalized
 
 
