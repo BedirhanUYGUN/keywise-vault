@@ -63,6 +63,8 @@ const mockShowToast = vi.fn();
 const mockCopyWithTimer = vi.fn();
 const mockRefreshProjects = vi.fn();
 const mockGetProjectVaultKey = vi.fn();
+const mockDecryptSecretValue = vi.fn();
+const mockEncryptSecretValue = vi.fn();
 let mockProjectData = {
   projects: mockProjectList,
   loading: false,
@@ -96,6 +98,11 @@ vi.mock("@core/projects/ProjectDataContext", () => ({
 
 vi.mock("@core/crypto/vaultSession", () => ({
   getProjectVaultKey: (...args: unknown[]) => mockGetProjectVaultKey(...args),
+}));
+
+vi.mock("@core/crypto/vaultCrypto", () => ({
+  decryptSecretValue: (...args: unknown[]) => mockDecryptSecretValue(...args),
+  encryptSecretValue: (...args: unknown[]) => mockEncryptSecretValue(...args),
 }));
 
 vi.mock("@core/ui/AppUiContext", () => ({
@@ -146,6 +153,28 @@ beforeEach(() => {
   });
   mockFetchSecretVersions.mockResolvedValue([]);
   mockGetProjectVaultKey.mockResolvedValue(null);
+  mockDecryptSecretValue.mockResolvedValue("sk_live_plain");
+  mockEncryptSecretValue.mockResolvedValue({
+    scheme: "zkn-v1",
+    algorithm: "AES-256-GCM",
+    nonce: "nonce",
+    ciphertext: "ciphertext",
+  });
+  mockRevealSecretValue.mockResolvedValue({
+    secretId: "s1",
+    projectId: "p1",
+    keyName: "STRIPE_SECRET_KEY",
+    encryptionMode: "client",
+    encryptedValue: {
+      scheme: "zkn-v1",
+      algorithm: "AES-256-GCM",
+      nonce: "nonce",
+      ciphertext: "ciphertext",
+    },
+  });
+  mockCopyWithTimer.mockResolvedValue(undefined);
+  mockTrackCopyEvent.mockResolvedValue({ ok: true });
+  localStorage.clear();
 });
 
 describe("ProjectsPage", () => {
@@ -215,9 +244,43 @@ describe("ProjectsPage", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Anahtar Detayları")).toBeInTheDocument();
+    });
+
+    // Varsayilan gorunum sade: etiket/not "Detaylar" altinda katli baslar.
+    expect(screen.queryByText("Test key")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Detaylar$/ }));
+
+    await waitFor(() => {
       expect(screen.getAllByText("payment").length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText("Test key")).toBeInTheDocument();
+      expect(screen.getByText("Kopyalama Formatı")).toBeInTheDocument();
+      expect(screen.getByText("Sürüm Geçmişi")).toBeInTheDocument();
     });
+  });
+
+  it("detay modalında değer kartından son seçilen formatla kopyalanır", async () => {
+    localStorage.setItem("keywise:copy-format", "json");
+    const user = userEvent.setup();
+    renderPage();
+
+    await waitFor(() => expect(screen.getAllByText("Stripe Key").length).toBeGreaterThanOrEqual(1));
+    const stripeRow = screen
+      .getAllByRole("button")
+      .find((el) => el.getAttribute("tabindex") === "0" && el.textContent?.includes("Stripe Key"));
+    (stripeRow as HTMLElement).focus();
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(screen.getByText("Anahtar Detayları")).toBeInTheDocument());
+    // "Detaylar" acilmadan kopyalanabilir.
+    await user.click(screen.getByRole("button", { name: /^Kopyala$/ }));
+
+    await waitFor(() =>
+      expect(mockCopyWithTimer).toHaveBeenCalledWith(
+        expect.objectContaining({
+          value: JSON.stringify({ STRIPE_KEY: "sk_live_plain" }, null, 2),
+        }),
+      ),
+    );
   });
 
   it("yeni anahtar olusturma formu acilir", async () => {

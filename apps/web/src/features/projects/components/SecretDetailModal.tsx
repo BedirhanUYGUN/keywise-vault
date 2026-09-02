@@ -1,4 +1,7 @@
+import { useEffect, useState } from "react";
 import {
+  ChevronDown,
+  ChevronRight,
   Copy,
   Edit2,
   Eye,
@@ -82,6 +85,15 @@ export function SecretDetailModal({
   onDelete: () => void;
   onRestoreVersion: (version: number) => void;
 }) {
+  // "Detaylar" kapali baslar (Temizlik plani Adim 5): varsayilan gorunum ad,
+  // rozetler, deger ve Duzenle'den ibarettir.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+
+  // Modal her kapandiginda katlanir bolum sifirlanir; bir sonraki acilis sade baslar.
+  useEffect(() => {
+    if (!open) setDetailsOpen(false);
+  }, [open]);
+
   const snippetText = secret ? formatSecretPreview(secret.keyName, secret.valueMasked, snippetFormat) : "";
 
   return (
@@ -153,6 +165,11 @@ export function SecretDetailModal({
                         </>
                       )}
                     </Button>
+                    {/* Son secilen format hatirlanir; "Detaylar" acilmadan kopyalanir. */}
+                    <Button size="sm" onClick={onCopy} disabled={copyingSecret}>
+                      <Copy className="h-3.5 w-3.5" />
+                      {copyingSecret ? "Kopyalanıyor..." : "Kopyala"}
+                    </Button>
                   </div>
                 </CardContent>
               </Card>
@@ -171,7 +188,23 @@ export function SecretDetailModal({
                 </div>
               )}
 
-              {/* Copy formats */}
+              {/* Detaylar (kapali baslar): kopyalama formati, etiketler, notlar, surumler */}
+              <button
+                type="button"
+                onClick={() => setDetailsOpen((prev) => !prev)}
+                aria-expanded={detailsOpen}
+                className="flex w-fit items-center gap-1.5 text-sm font-medium text-[var(--primary)] hover:underline"
+              >
+                {detailsOpen ? (
+                  <ChevronDown className="h-4 w-4" />
+                ) : (
+                  <ChevronRight className="h-4 w-4" />
+                )}
+                Detaylar
+              </button>
+
+              {detailsOpen && (
+                <>
               <Card>
                 <CardHeader className="py-4 pb-3">
                   <CardTitle className="text-sm flex items-center gap-2">
@@ -220,7 +253,7 @@ export function SecretDetailModal({
               {/* Metadata */}
               <Card>
                 <CardHeader className="py-4 pb-3">
-                  <CardTitle className="text-sm">Detaylar</CardTitle>
+                  <CardTitle className="text-sm">Etiketler ve notlar</CardTitle>
                 </CardHeader>
                 <CardContent className="pt-0 flex flex-col gap-4">
                   <div className="grid grid-cols-2 gap-4">
@@ -326,6 +359,8 @@ export function SecretDetailModal({
                   </div>
                 </CardContent>
               </Card>
+                </>
+              )}
             </>
           ) : (
             /* Edit mode */

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useAuth } from "@core/auth/AuthContext";
 import { useProjectData } from "@core/projects/ProjectDataContext";
+import { readCopyFormat, writeCopyFormat } from "@core/secrets/copyFormatPreference";
 import type { Environment, Secret } from "@core/types";
 import { ExportModal } from "@core/ui/ExportModal";
 import { ImportModal } from "@core/ui/ImportModal";
@@ -45,7 +46,8 @@ export function ProjectsPage() {
   const { queryProject, querySecret, queryEnv, updateQuery } = useProjectQuery();
 
   const [activeEnv, setActiveEnv] = useState<Environment>(queryEnv ?? "dev");
-  const [snippetFormat, setSnippetFormat] = useState<CopyMode>("env");
+  // Son secilen kopyalama formati hatirlanir (Temizlik plani Adim 5).
+  const [snippetFormat, setSnippetFormat] = useState<CopyMode>(readCopyFormat);
   const [selectedSecretId, setSelectedSecretId] = useState<string>(querySecret ?? "");
   const [errorMessage, setErrorMessage] = useState("");
 
@@ -338,7 +340,10 @@ export function ProjectsPage() {
         onEditFormChange={detail.changeEditForm}
         secretTypes={secretTypes}
         snippetFormat={snippetFormat}
-        onSnippetFormatChange={setSnippetFormat}
+        onSnippetFormatChange={(format) => {
+          setSnippetFormat(format);
+          writeCopyFormat(format);
+        }}
         revealedValue={reveal.revealedValue}
         showPlainValue={reveal.showPlainValue}
         isRevealing={reveal.isRevealing}
