@@ -313,6 +313,31 @@ def get_secret_value(db: Session, user_id: str, secret_id: str) -> Optional[Dict
     )
 
 
+def get_legacy_secret_value_for_upgrade(
+    db: Session, user_id: str, secret_id: str
+) -> Optional[Dict]:
+    """Yalnizca `encryption_mode='backend'` kayitlar icin sunucu anahtariyla
+    cozulmus degeri dondurur; client bunu proje anahtariyla yeniden sifreleyip
+    PATCH eder (zero-knowledge'a tek seferlik yukseltme, BACKLOG maddesi).
+
+    None: yok / erisim yok. ValueError: kayit zaten client modunda.
+    """
+    from app.core.crypto import decrypt_secret_value
+
+    secret = get_secret_for_user(db, user_id, secret_id)
+    if not secret:
+        return None
+    if _is_client_encrypted(secret):
+        raise ValueError("Secret is already client-encrypted")
+    return {
+        "secretId": str(secret.id),
+        "projectId": resolve_project_slug(db, secret.project_id),
+        "keyName": secret.key_name,
+        "value": decrypt_secret_value(bytes(secret.value_encrypted)),
+        "encryptionMode": "backend",
+    }
+
+
 def list_secret_versions(db: Session, user_id: str, secret_id: str) -> Optional[List[Dict]]:
     secret = get_secret_for_user(db, user_id, secret_id)
     if not secret:

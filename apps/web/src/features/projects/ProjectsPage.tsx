@@ -40,6 +40,7 @@ import { useSecretsList } from "./hooks/useSecretsList";
 import { useAuth } from "@core/auth/AuthContext";
 import { decryptSecretValue, encryptSecretValue } from "@core/crypto/vaultCrypto";
 import { getProjectVaultKey } from "@core/crypto/vaultSession";
+import { upgradeLegacySecret } from "@core/secrets/upgradeLegacySecret";
 import { formatSecretExport, type ImportSecretPair, type SecretExportRow } from "@core/crypto/secretTransfer";
 import { formatDateTimeTr } from "@core/format";
 import { useProjectData } from "@core/projects/ProjectDataContext";
@@ -204,6 +205,7 @@ export function ProjectsPage() {
   const [isRevealing, setIsRevealing] = useState(false);
   const [showPlainValue, setShowPlainValue] = useState(false);
   const [copyingSecret, setCopyingSecret] = useState(false);
+  const [upgradingSecret, setUpgradingSecret] = useState(false);
   // Mutasyon (olustur/duzenle/sil) sirasinda double-submit'i engeller.
   const [submitting, setSubmitting] = useState(false);
   const [vaultPrompt, setVaultPrompt] = useState<VaultPromptState | null>(null);
@@ -471,6 +473,23 @@ export function ProjectsPage() {
 
   const requestCopySecret = (secret: Secret, mode: CopyMode) => {
     void copySecret(secret, mode);
+  };
+
+  // Eski (backend) formattaki kaydi tek tikla zero-knowledge formata tasir:
+  // deger sunucudan tarayiciya gelir, burada proje anahtariyla sifrelenir.
+  const upgradeSelectedSecret = async () => {
+    if (!selectedSecret || !user || upgradingSecret) return;
+    setUpgradingSecret(true);
+    setErrorMessage("");
+    try {
+      await upgradeLegacySecret(selectedSecret, user.id, requestVaultPassword);
+      showToast(`${selectedSecret.keyName} yeni şifrelemeye taşındı`, "success");
+      await reloadSecrets(pageOffset);
+    } catch (error) {
+      setErrorMessage(getSecretReadErrorMessage(error));
+    } finally {
+      setUpgradingSecret(false);
+    }
   };
 
   const copySelectedSecret = () => {
@@ -1382,6 +1401,20 @@ export function ProjectsPage() {
                     </div>
                   </CardContent>
                 </Card>
+
+                {selectedSecret.encryptionMode === "backend" && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning-500/40 bg-warning-500/10 px-3 py-2 text-sm">
+                    <span className="text-[var(--foreground)]">
+                      Bu kayıt eski şifreleme formatında; görüntülenemez ve CLI/MCP ile kullanılamaz.
+                      Yükseltince değer bu cihazda yeniden şifrelenir.
+                    </span>
+                    {!isViewer && (
+                      <Button size="sm" onClick={() => void upgradeSelectedSecret()} disabled={upgradingSecret}>
+                        {upgradingSecret ? "Yükseltiliyor…" : "Şimdi yükselt"}
+                      </Button>
+                    )}
+                  </div>
+                )}
 
                 {/* Copy formats */}
                 <Card>

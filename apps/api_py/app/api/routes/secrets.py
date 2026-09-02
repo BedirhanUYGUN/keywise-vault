@@ -114,6 +114,33 @@ def reveal_secret(
         ) from exc
 
 
+@router.post(
+    "/secrets/{secret_id}/legacy-upgrade-value",
+    response_model=SecretRevealOut,
+    response_model_exclude_none=True,
+)
+def legacy_upgrade_value(
+    secret_id: str,
+    request: Request,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    """Eski (backend) formattaki kaydin degerini, client tarafinda yeniden
+    sifrelenip PATCH edilmesi icin bir kez dondurur. Reveal ile ayni rate limit;
+    client modundaki kayitlar icin 409."""
+    client_ip = request.client.host if request.client else "unknown"
+    if not check_rate_limit(
+        key=f"secret_reveal:{user.id}:{client_ip}",
+        limit=30,
+        window_seconds=60,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many reveal attempts. Please try again later.",
+        )
+    return SecretService(db).reveal_legacy_for_upgrade(user_id=str(user.id), secret_id=secret_id)
+
+
 @router.get("/secrets/{secret_id}/versions", response_model=List[SecretVersionOut])
 def get_versions(
     secret_id: str,

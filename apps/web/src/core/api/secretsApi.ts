@@ -77,6 +77,17 @@ export function revealSecretValue(params: { secretId: string }) {
   }>(`/secrets/${params.secretId}/reveal`);
 }
 
+/**
+ * Eski (backend) formattaki kaydin degerini yukseltme icin bir kez alir; caller
+ * proje anahtariyla sifreleyip `updateProjectSecret({ encryptedValue })` yapar.
+ */
+export function fetchLegacyUpgradeValue(secretId: string) {
+  return request<{ secretId: string; projectId: string; keyName: string; value: string }>(
+    `/secrets/${secretId}/legacy-upgrade-value`,
+    { method: "POST" },
+  );
+}
+
 export function fetchSecretVersions(secretId: string) {
   return request<SecretVersion[]>(`/secrets/${secretId}/versions`);
 }

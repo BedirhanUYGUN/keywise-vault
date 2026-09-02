@@ -94,6 +94,7 @@ export {
   updateProjectSecret,
   deleteProjectSecret,
   revealSecretValue,
+  fetchLegacyUpgradeValue,
   fetchSecretVersions,
   restoreSecretVersion,
   searchSecrets,

@@ -11,7 +11,7 @@ from tests.conftest import (
 from sqlalchemy import select
 
 from app.core.crypto import encrypt_secret_value
-from app.db.models import Environment, Secret
+from app.db.models import AuditEvent, Environment, Secret
 from app.db.models.enums import RoleEnum
 
 
@@ -182,6 +182,44 @@ class TestSecretCRUD:
         assert reveal_resp.status_code == 410
         assert "migration" in reveal_resp.json()["detail"]
         assert "legacy-plaintext" not in reveal_resp.text
+
+    def test_legacy_kayit_yukseltme_ile_client_moduna_tasinir(self, client, db):
+        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
+        _assign_member(db, project_id=project.id, user_id=admin.id)
+        token = _login(client, "admin@test.com")
+        env = db.scalar(
+            select(Environment).where(Environment.project_id == project.id, Environment.name == "dev")
+        )
+        legacy = Secret(
+            project_id=project.id, environment_id=env.id, name="Legacy", provider="Internal",
+            type="key", key_name="LEGACY_KEY", value_encrypted=encrypt_secret_value("legacy-plaintext"),
+            encryption_mode="backend", encrypted_payload=None, created_by=admin.id, updated_by=admin.id,
+        )
+        db.add(legacy)
+        db.commit()
+
+        # Yukseltme icin deger bir kez verilir (audit'e duser).
+        up = client.post(f"/secrets/{legacy.id}/legacy-upgrade-value", headers=_auth_header(token))
+        assert up.status_code == 200, up.text
+        assert up.json()["value"] == "legacy-plaintext"
+        assert up.json()["encryptionMode"] == "backend"
+        assert db.query(AuditEvent).filter(AuditEvent.action == "secret_legacy_upgrade_revealed").count() == 1
+
+        # Client yeniden sifreleyip PATCH eder -> mod client olur, reveal artik calisir.
+        patch = client.patch(
+            f"/secrets/{legacy.id}",
+            json={"encryptedValue": {"scheme": "zkn-v1", "algorithm": "AES-256-GCM", "nonce": "n", "ciphertext": "c"}},
+            headers=_auth_header(token),
+        )
+        assert patch.status_code == 200, patch.text
+        assert patch.json()["encryptionMode"] == "client"
+        assert client.get(f"/secrets/{legacy.id}/reveal", headers=_auth_header(token)).status_code == 200
+
+        # Zaten client modunda: 409, deger yok.
+        again = client.post(f"/secrets/{legacy.id}/legacy-upgrade-value", headers=_auth_header(token))
+        assert again.status_code == 409
+        assert "legacy-plaintext" not in again.text
 
     def test_secret_listelenir(self, client, db):
         admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)

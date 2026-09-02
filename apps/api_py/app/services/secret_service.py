@@ -13,12 +13,13 @@ from typing import Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from app.core.errors import ForbiddenAppError, NotFoundAppError, ValidationAppError
+from app.core.errors import ConflictAppError, ForbiddenAppError, NotFoundAppError, ValidationAppError
 from app.db.repositories.audit_repo import add_audit_event
 from app.db.repositories.domain_repo import LegacySecretMigrationRequired
 from app.db.repositories.secret_repo import (
     create_secret,
     delete_secret,
+    get_legacy_secret_value_for_upgrade,
     get_secret_value,
     list_secret_versions,
     list_secrets,
@@ -151,6 +152,31 @@ class SecretService:
             actor_user_id=user_id,
             project_slug=value["projectId"],
             action="secret_revealed",
+            target_type="secret",
+            target_id=secret_id,
+            metadata={"secretName": value["keyName"]},
+        )
+        self.db.commit()
+        return value
+
+    def reveal_legacy_for_upgrade(
+        self,
+        *,
+        user_id: str,
+        secret_id: str,
+    ) -> Dict:
+        """Eski (backend) kaydin degerini yukseltme icin bir kez verir; denetime yazar."""
+        try:
+            value = get_legacy_secret_value_for_upgrade(self.db, user_id, secret_id)
+        except ValueError as exc:
+            raise ConflictAppError(public_message=str(exc)) from exc
+        if value is None:
+            raise NotFoundAppError(public_message="Secret not found")
+        add_audit_event(
+            self.db,
+            actor_user_id=user_id,
+            project_slug=value["projectId"],
+            action="secret_legacy_upgrade_revealed",
             target_type="secret",
             target_id=secret_id,
             metadata={"secretName": value["keyName"]},

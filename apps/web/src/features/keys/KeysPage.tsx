@@ -5,7 +5,9 @@ import { searchSecrets } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
 import { useSecretClipboard } from "@core/palette/useSecretClipboard";
 import { useProjectData } from "@core/projects/ProjectDataContext";
+import { upgradeLegacySecrets } from "@core/secrets/upgradeLegacySecret";
 import { formatDateTimeTr } from "@core/format";
+import { useAppUi } from "@core/ui/AppUiContext";
 import type { Environment, Secret } from "@core/types";
 import { Badge } from "@core/ui/Badge";
 import { Button } from "@core/ui/Button";
@@ -40,6 +42,9 @@ export function KeysPage() {
   const [error, setError] = useState("");
   const [copyingId, setCopyingId] = useState<string | null>(null);
   const [unlockPrompt, setUnlockPrompt] = useState<UnlockPromptState | null>(null);
+  const [upgradeProgress, setUpgradeProgress] = useState<{ done: number; total: number } | null>(null);
+  const { showToast } = useAppUi();
+  const legacyItems = useMemo(() => items.filter((s) => s.encryptionMode === "backend"), [items]);
 
   const promptUnlockPassword = useCallback(
     () => new Promise<string | null>((resolve) => setUnlockPrompt({ value: "", resolve })),
@@ -105,6 +110,31 @@ export function KeysPage() {
     }
   };
 
+  // Eski (backend) formattaki kayitlari toplu olarak zero-knowledge formata tasir;
+  // degerler yalnizca bu cihazda, upgradeLegacySecret icinde gorunur.
+  const handleUpgradeAll = async () => {
+    if (!user || legacyItems.length === 0 || upgradeProgress) return;
+    setError("");
+    setUpgradeProgress({ done: 0, total: legacyItems.length });
+    try {
+      const result = await upgradeLegacySecrets(legacyItems, user.id, promptUnlockPassword, (done, total) =>
+        setUpgradeProgress({ done, total }),
+      );
+      if (result.failed.length === 0) {
+        showToast(`${result.upgraded.length} kayıt yeni şifrelemeye taşındı`, "success");
+      } else {
+        setError(
+          `${result.upgraded.length} kayıt taşındı, ${result.failed.length} başarısız: ` +
+            result.failed.map((f) => `${f.keyName} (${f.error})`).join("; "),
+        );
+      }
+      setOffset((current) => current); // ayni sayfayi yeniden yukle
+      setItems((current) => current.map((s) => (result.upgraded.includes(s.keyName) && s.encryptionMode === "backend" ? { ...s, encryptionMode: "client" as const } : s)));
+    } finally {
+      setUpgradeProgress(null);
+    }
+  };
+
   if (!user) return null;
 
   const hasFilters = query.trim() || projectFilter !== "all" || envFilter !== "all" || providerFilter !== "all";
@@ -117,9 +147,18 @@ export function KeysPage() {
           <h1 className="text-2xl font-semibold text-[var(--foreground)]">Anahtarlar</h1>
           {!loading && <span className="text-sm text-[var(--muted-foreground)]">{total} kayıt</span>}
         </div>
-        <p className="text-xs text-[var(--muted-foreground)]">
-          Eklemek için <kbd className="rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 text-[10px]">Ctrl K</kbd> ile yapıştır.
-        </p>
+        <div className="flex items-center gap-3">
+          {legacyItems.length > 0 && (
+            <Button size="sm" variant="outline" onClick={() => void handleUpgradeAll()} disabled={upgradeProgress !== null}>
+              {upgradeProgress
+                ? `Yükseltiliyor ${upgradeProgress.done}/${upgradeProgress.total}…`
+                : `Eski formattaki ${legacyItems.length} kaydı yükselt`}
+            </Button>
+          )}
+          <p className="text-xs text-[var(--muted-foreground)]">
+            Eklemek için <kbd className="rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 text-[10px]">Ctrl K</kbd> ile yapıştır.
+          </p>
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-3">
@@ -199,6 +238,9 @@ export function KeysPage() {
                     <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
                       <code>{secret.keyName}</code>
                       {secret.provider && <span>· {secret.provider}</span>}
+                      {secret.encryptionMode === "backend" && (
+                        <Badge variant="warning" className="text-[10px]">eski format</Badge>
+                      )}
                     </div>
                   </td>
                   <td className="px-4 py-2.5 text-[var(--muted-foreground)]">{projectName(secret.projectId)}</td>
