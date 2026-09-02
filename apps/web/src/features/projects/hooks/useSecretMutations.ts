@@ -1,0 +1,222 @@
+import { useCallback, useState } from "react";
+
+import {
+  createProjectSecret,
+  deleteProjectSecret,
+  restoreSecretVersion,
+  updateProjectSecret,
+} from "@core/api/client";
+import { encryptSecretValue } from "@core/crypto/vaultCrypto";
+import { getProjectVaultKey } from "@core/crypto/vaultSession";
+import { normalizeSecretMetadata } from "@core/secrets/normalize";
+import type { ProjectSummary } from "@core/api/client";
+import type { Environment, Secret } from "@core/types";
+
+import { parseTags } from "../projectHelpers";
+import type { SecretFormState } from "../components/SecretFormFields";
+
+type ConfirmFn = (params: {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  variant?: "danger" | "default";
+}) => Promise<boolean>;
+
+type UseSecretMutationsParams = {
+  userId: string | undefined;
+  activeProject: ProjectSummary | null;
+  activeEnv: Environment;
+  /** Projede hic anahtar yoksa ilk kayitta proje anahtari olusturulabilir. */
+  existingSecretCount: number;
+  requestVaultPassword: () => Promise<string | null>;
+  showToast: (message: string, variant?: "success" | "error" | "info" | "warning") => void;
+  confirm: ConfirmFn;
+  onError: (message: string) => void;
+};
+
+/**
+ * Secret olustur/duzenle/sil/geri yukle akislari + proje anahtariyla sifreleme.
+ *
+ * Form state'i cagirana aittir; hook yalnizca dogrulama, normalizasyon,
+ * sifreleme ve API cagrilarini yapar ve basari/basarisizlik doner.
+ */
+export function useSecretMutations({
+  userId,
+  activeProject,
+  activeEnv,
+  existingSecretCount,
+  requestVaultPassword,
+  showToast,
+  confirm,
+  onError,
+}: UseSecretMutationsParams) {
+  // Mutasyon sirasinda double-submit'i engeller.
+  const [submitting, setSubmitting] = useState(false);
+
+  const encryptForActiveProject = useCallback(
+    async (value: string, allowCreate: boolean) => {
+      if (!activeProject || !userId) throw new Error("Aktif proje bulunamadı.");
+      const projectKey = await getProjectVaultKey(
+        { projectId: activeProject.id, userId, allowCreate },
+        requestVaultPassword,
+      );
+      return encryptSecretValue(value, projectKey);
+    },
+    [activeProject, userId, requestVaultPassword],
+  );
+
+  const createSecret = useCallback(
+    async (form: SecretFormState) => {
+      if (!userId || !activeProject || submitting) return false;
+      onError("");
+
+      // Client-side dogrulama: bos/eksik form'u sunucuya gondermeden once yakala
+      // (sifreleme round-trip'i + 422 yerine net inline mesaj).
+      // Ad/saglayici normalizasyonu (Temizlik plani Adim 2).
+      const normalized = normalizeSecretMetadata({
+        keyName: form.keyName,
+        name: form.name,
+        provider: form.provider,
+      });
+      const type = form.type.trim();
+      if (!normalized.name || !normalized.keyName || !type || form.value.length === 0) {
+        onError("Ad, ortam değişken adı, tip ve gizli değer zorunludur.");
+        return false;
+      }
+
+      setSubmitting(true);
+      try {
+        const encryptedValue = await encryptForActiveProject(
+          form.value,
+          (activeProject.keyCount ?? existingSecretCount) === 0,
+        );
+        await createProjectSecret({
+          projectId: activeProject.id,
+          payload: {
+            name: normalized.name,
+            provider: normalized.provider,
+            type,
+            environment: activeEnv,
+            keyName: normalized.keyName,
+            encryptedValue,
+            tags: parseTags(form.tags),
+            notes: form.notes,
+          },
+        });
+        showToast("Anahtar oluşturuldu", "success");
+        return true;
+      } catch (error) {
+        if (error instanceof Error) onError(error.message);
+        return false;
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [
+      userId,
+      activeProject,
+      submitting,
+      activeEnv,
+      existingSecretCount,
+      encryptForActiveProject,
+      showToast,
+      onError,
+    ],
+  );
+
+  const editSecret = useCallback(
+    async (secret: Secret, form: SecretFormState) => {
+      if (!userId || submitting) return false;
+      onError("");
+
+      const normalized = normalizeSecretMetadata({
+        keyName: form.keyName,
+        name: form.name,
+        provider: form.provider,
+      });
+      const type = form.type.trim();
+      if (!normalized.name || !normalized.keyName || !type) {
+        onError("Ad, ortam değişken adı ve tip zorunludur.");
+        return false;
+      }
+
+      setSubmitting(true);
+      try {
+        const encryptedValue = form.value
+          ? await encryptForActiveProject(form.value, false)
+          : undefined;
+        await updateProjectSecret({
+          secretId: secret.id,
+          payload: {
+            name: normalized.name,
+            provider: normalized.provider,
+            type,
+            keyName: normalized.keyName,
+            encryptedValue,
+            tags: parseTags(form.tags),
+            notes: form.notes,
+          },
+        });
+        showToast("Anahtar güncellendi", "success");
+        return true;
+      } catch (error) {
+        if (error instanceof Error) onError(error.message);
+        return false;
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [userId, submitting, encryptForActiveProject, showToast, onError],
+  );
+
+  const deleteSecret = useCallback(
+    async (secret: Secret) => {
+      if (!userId || submitting) return false;
+      const approved = await confirm({
+        title: "Anahtarı Sil",
+        message: "Bu anahtar silinsin mi? Bu işlem geri alınamaz.",
+        confirmLabel: "Sil",
+        cancelLabel: "Vazgeç",
+        variant: "danger",
+      });
+      if (!approved) return false;
+      setSubmitting(true);
+      try {
+        await deleteProjectSecret({ secretId: secret.id });
+        showToast("Anahtar silindi", "success");
+        return true;
+      } catch (error) {
+        if (error instanceof Error) onError(error.message);
+        return false;
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [userId, submitting, confirm, showToast, onError],
+  );
+
+  const restoreVersion = useCallback(
+    async (secret: Secret, version: number) => {
+      const approved = await confirm({
+        title: "Sürümü Geri Yükle",
+        message: `v${version} sürümüne geri dönülsün mü? Mevcut değer yeni bir sürüm olarak saklanacaktır.`,
+        confirmLabel: "Geri Yükle",
+        cancelLabel: "Vazgeç",
+        variant: "danger",
+      });
+      if (!approved) return null;
+      try {
+        const restored = await restoreSecretVersion({ secretId: secret.id, version });
+        showToast(`v${version} geri yüklendi`, "success");
+        return restored;
+      } catch (error) {
+        if (error instanceof Error) onError(error.message);
+        return null;
+      }
+    },
+    [confirm, showToast, onError],
+  );
+
+  return { submitting, encryptForActiveProject, createSecret, editSecret, deleteSecret, restoreVersion };
+}
