@@ -76,6 +76,18 @@ const RULES: Rule[] = [
   },
 ];
 
+/**
+ * Kurallarda gecen sabit saglayici adlari (host tabanli dinamik kural haric).
+ * Ad/saglayici normalizasyonunun katalog cekirdegini olusturur (normalize.ts).
+ */
+export const DETECTED_PROVIDERS: readonly string[] = Array.from(
+  new Set(
+    RULES.map((rule) => (typeof rule.guess === "function" ? null : rule.guess.provider)).filter(
+      (provider): provider is string => Boolean(provider),
+    ),
+  ),
+);
+
 export function detectProvider(rawValue: string): ProviderGuess | null {
   const value = rawValue.trim();
   if (!value) return null;

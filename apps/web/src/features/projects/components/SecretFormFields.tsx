@@ -1,5 +1,6 @@
 import { FileText, Tag } from "lucide-react";
 import type { SecretType } from "@core/types";
+import { normalizeKeyName, normalizeProvider } from "@core/secrets/normalize";
 import { Input } from "@core/ui/Input";
 import { Label } from "@core/ui/Label";
 import { Select } from "@core/ui/Select";
@@ -59,6 +60,7 @@ export function SecretFormFields({
             value={form.provider}
             onChange={(event) => onChange({ provider: event.target.value })}
           />
+          <NormalizePreview raw={form.provider} normalized={normalizeProvider(form.provider)} />
         </div>
       </div>
 
@@ -85,6 +87,7 @@ export function SecretFormFields({
             value={form.keyName}
             onChange={(event) => onChange({ keyName: event.target.value })}
           />
+          <NormalizePreview raw={form.keyName} normalized={normalizeKeyName(form.keyName)} />
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="field-value">
@@ -132,5 +135,15 @@ export function SecretFormFields({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Alanin altinda "-> X olarak kaydedilecek" on izlemesi (Temizlik plani Adim 2). */
+function NormalizePreview({ raw, normalized }: { raw: string; normalized: string }) {
+  if (!normalized || normalized === raw.trim()) return null;
+  return (
+    <p className="text-xs text-[var(--muted-foreground)]">
+      → <code className="font-mono">{normalized}</code> olarak kaydedilecek
+    </p>
   );
 }

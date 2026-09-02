@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Copy, KeyRound, Loader2, Search } from "lucide-react";
-import { searchSecrets } from "@core/api/client";
+import { ArrowRight, Copy, KeyRound, Loader2, Search, Wand2 } from "lucide-react";
+import { ApiError, searchSecrets, updateProjectSecret } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
 import { useSecretClipboard } from "@core/palette/useSecretClipboard";
 import { useProjectData } from "@core/projects/ProjectDataContext";
 import { upgradeLegacySecrets } from "@core/secrets/upgradeLegacySecret";
+import { needsMetadataFix, normalizeSecretMetadata } from "@core/secrets/normalize";
 import { formatDateTimeTr } from "@core/format";
 import { useAppUi } from "@core/ui/AppUiContext";
 import type { Environment, Secret } from "@core/types";
@@ -43,8 +44,15 @@ export function KeysPage() {
   const [copyingId, setCopyingId] = useState<string | null>(null);
   const [unlockPrompt, setUnlockPrompt] = useState<UnlockPromptState | null>(null);
   const [upgradeProgress, setUpgradeProgress] = useState<{ done: number; total: number } | null>(null);
+  const [fixingId, setFixingId] = useState<string | null>(null);
+  const [fixingAll, setFixingAll] = useState(false);
   const { showToast } = useAppUi();
   const legacyItems = useMemo(() => items.filter((s) => s.encryptionMode === "backend"), [items]);
+  // Adi standarda uymayan veya saglayicisi katalog disi yazilmis kayitlar (Adim 2).
+  const fixableItems = useMemo(
+    () => items.filter((s) => needsMetadataFix({ keyName: s.keyName, name: s.name, provider: s.provider })),
+    [items],
+  );
 
   const promptUnlockPassword = useCallback(
     () => new Promise<string | null>((resolve) => setUnlockPrompt({ value: "", resolve })),
@@ -135,6 +143,72 @@ export function KeysPage() {
     }
   };
 
+  // Metadata duzeltme: yalnizca ad/saglayici/keyName PATCH'lenir, degere dokunulmaz.
+  const applyMetadataFix = async (secret: Secret) => {
+    const normalized = normalizeSecretMetadata({
+      keyName: secret.keyName,
+      name: secret.name,
+      provider: secret.provider,
+    });
+    await updateProjectSecret({
+      secretId: secret.id,
+      payload: { name: normalized.name, provider: normalized.provider, keyName: normalized.keyName },
+    });
+    setItems((current) =>
+      current.map((item) => (item.id === secret.id ? { ...item, ...normalized } : item)),
+    );
+    return normalized;
+  };
+
+  const handleFix = async (secret: Secret) => {
+    if (fixingId || fixingAll) return;
+    setFixingId(secret.id);
+    setError("");
+    try {
+      const normalized = await applyMetadataFix(secret);
+      showToast(`${normalized.keyName} olarak düzeltildi`, "success");
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.status === 409
+          ? `${secret.keyName} düzeltilemedi: bu ortamda aynı adla bir anahtar zaten var.`
+          : err instanceof Error
+            ? err.message
+            : "Düzeltilemedi.",
+      );
+    } finally {
+      setFixingId(null);
+    }
+  };
+
+  const handleFixAll = async () => {
+    if (fixingAll || fixableItems.length === 0) return;
+    setFixingAll(true);
+    setError("");
+    const failed: string[] = [];
+    let fixed = 0;
+    try {
+      for (const secret of fixableItems) {
+        try {
+          await applyMetadataFix(secret);
+          fixed += 1;
+        } catch (err) {
+          failed.push(
+            err instanceof ApiError && err.status === 409
+              ? `${secret.keyName} (aynı ad zaten var)`
+              : secret.keyName,
+          );
+        }
+      }
+      if (failed.length === 0) {
+        showToast(`${fixed} kayıt standarda çekildi`, "success");
+      } else {
+        setError(`${fixed} kayıt düzeltildi, ${failed.length} başarısız: ${failed.join("; ")}`);
+      }
+    } finally {
+      setFixingAll(false);
+    }
+  };
+
   if (!user) return null;
 
   const hasFilters = query.trim() || projectFilter !== "all" || envFilter !== "all" || providerFilter !== "all";
@@ -148,6 +222,11 @@ export function KeysPage() {
           {!loading && <span className="text-sm text-[var(--muted-foreground)]">{total} kayıt</span>}
         </div>
         <div className="flex items-center gap-3">
+          {fixableItems.length > 0 && (
+            <Button size="sm" variant="outline" onClick={() => void handleFixAll()} disabled={fixingAll || fixingId !== null}>
+              {fixingAll ? "Düzeltiliyor…" : `${fixableItems.length} kaydın adını düzelt`}
+            </Button>
+          )}
           {legacyItems.length > 0 && (
             <Button size="sm" variant="outline" onClick={() => void handleUpgradeAll()} disabled={upgradeProgress !== null}>
               {upgradeProgress
@@ -241,6 +320,9 @@ export function KeysPage() {
                       {secret.encryptionMode === "backend" && (
                         <Badge variant="warning" className="text-[10px]">eski format</Badge>
                       )}
+                      {needsMetadataFix({ keyName: secret.keyName, name: secret.name, provider: secret.provider }) && (
+                        <Badge variant="warning" className="text-[10px]">ad standart dışı</Badge>
+                      )}
                     </div>
                   </td>
                   <td className="px-4 py-2.5 text-[var(--muted-foreground)]">{projectName(secret.projectId)}</td>
@@ -252,6 +334,21 @@ export function KeysPage() {
                   </td>
                   <td className="px-2 py-2.5">
                     <div className="flex items-center justify-end gap-1">
+                      {needsMetadataFix({ keyName: secret.keyName, name: secret.name, provider: secret.provider }) && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`${secret.keyName} adını düzelt`}
+                          title={`→ ${normalizeSecretMetadata({ keyName: secret.keyName, name: secret.name, provider: secret.provider }).keyName}`}
+                          disabled={fixingId === secret.id || fixingAll}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void handleFix(secret);
+                          }}
+                        >
+                          {fixingId === secret.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
+                        </Button>
+                      )}
                       <Button
                         variant="ghost"
                         size="sm"

@@ -11,6 +11,7 @@ ve FastAPI exception handler bu hatalari HTTP yanitlarina cevirir.
 
 from typing import Dict, List, Optional
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import ConflictAppError, ForbiddenAppError, NotFoundAppError, ValidationAppError
@@ -26,6 +27,11 @@ from app.db.repositories.secret_repo import (
     restore_secret_version,
     update_secret,
 )
+
+
+# (environment_id, key_name) benzersizligi: normalizasyon sonrasi iki kayit ayni
+# ada dusebilir. 500 yerine net bir 409 don.
+_DUPLICATE_KEY_MESSAGE = "Bu ortamda ayni ortam degisken adina sahip bir anahtar zaten var."
 
 
 class SecretService:
@@ -69,6 +75,9 @@ class SecretService:
             raise ForbiddenAppError(public_message="Forbidden") from exc
         except ValueError as exc:
             raise ValidationAppError(public_message=str(exc)) from exc
+        except IntegrityError as exc:
+            self.db.rollback()
+            raise ConflictAppError(public_message=_DUPLICATE_KEY_MESSAGE) from exc
 
         add_audit_event(
             self.db,
@@ -93,6 +102,9 @@ class SecretService:
             updated = update_secret(self.db, user_id, secret_id, payload)
         except PermissionError as exc:
             raise ForbiddenAppError(public_message="Forbidden") from exc
+        except IntegrityError as exc:
+            self.db.rollback()
+            raise ConflictAppError(public_message=_DUPLICATE_KEY_MESSAGE) from exc
         if not updated:
             raise NotFoundAppError(public_message="Secret not found")
 

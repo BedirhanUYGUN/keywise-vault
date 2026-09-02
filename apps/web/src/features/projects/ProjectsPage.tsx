@@ -61,6 +61,7 @@ import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@core/ui/
 import { cn } from "@core/ui/cn";
 import { ProjectCardsGrid } from "./components/ProjectCardsGrid";
 import { SecretFormFields, emptyForm, type SecretFormState } from "./components/SecretFormFields";
+import { normalizeSecretMetadata } from "@core/secrets/normalize";
 import { envBadgeVariant, parseTags, toEnvironment, typeBadgeVariant } from "./projectHelpers";
 
 const envTabs: Environment[] = ["local", "dev", "prod"];
@@ -531,8 +532,14 @@ export function ProjectsPage() {
 
     // Client-side dogrulama: bos/eksik form'u sunucuya gondermeden once yakala
     // (sifreleme round-trip'i + 422 yerine net inline mesaj).
-    const name = createForm.name.trim();
-    const keyName = createForm.keyName.trim();
+    // Ad/saglayici normalizasyonu (Temizlik plani Adim 2).
+    const normalized = normalizeSecretMetadata({
+      keyName: createForm.keyName,
+      name: createForm.name,
+      provider: createForm.provider,
+    });
+    const name = normalized.name;
+    const keyName = normalized.keyName;
     const type = createForm.type.trim();
     if (!name || !keyName || !type || createForm.value.length === 0) {
       setErrorMessage("Ad, ortam değişken adı, tip ve gizli değer zorunludur.");
@@ -549,7 +556,7 @@ export function ProjectsPage() {
         projectId: activeProject.id,
         payload: {
           name,
-          provider: createForm.provider.trim(),
+          provider: normalized.provider,
           type,
           environment: activeEnv,
           keyName,
@@ -574,8 +581,13 @@ export function ProjectsPage() {
     if (!user || !selectedSecret || submitting) return;
     setErrorMessage("");
 
-    const name = editForm.name.trim();
-    const keyName = editForm.keyName.trim();
+    const normalized = normalizeSecretMetadata({
+      keyName: editForm.keyName,
+      name: editForm.name,
+      provider: editForm.provider,
+    });
+    const name = normalized.name;
+    const keyName = normalized.keyName;
     const type = editForm.type.trim();
     if (!name || !keyName || !type) {
       setErrorMessage("Ad, ortam değişken adı ve tip zorunludur.");
@@ -591,7 +603,7 @@ export function ProjectsPage() {
         secretId: selectedSecret.id,
         payload: {
           name,
-          provider: editForm.provider.trim(),
+          provider: normalized.provider,
           type,
           keyName,
           encryptedValue,

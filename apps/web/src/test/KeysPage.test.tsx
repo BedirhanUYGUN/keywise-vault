@@ -10,11 +10,27 @@ const mockTrackCopyEvent = vi.fn();
 const mockGetProjectVaultKey = vi.fn();
 const mockDecryptSecretValue = vi.fn();
 const mockCopyWithTimer = vi.fn();
+const mockUpdateProjectSecret = vi.fn();
+const mockShowToast = vi.fn();
+
+// vi.mock hoist edildigi icin sinif da hoisted blokta tanimlanmali.
+const { MockApiError } = vi.hoisted(() => {
+  class MockApiError extends Error {
+    status: number;
+    constructor(message: string, status: number) {
+      super(message);
+      this.status = status;
+    }
+  }
+  return { MockApiError };
+});
 
 vi.mock("@core/api/client", () => ({
+  ApiError: MockApiError,
   searchSecrets: (...args: unknown[]) => mockSearchSecrets(...args),
   revealSecretValue: (...args: unknown[]) => mockRevealSecretValue(...args),
   trackCopyEvent: (...args: unknown[]) => mockTrackCopyEvent(...args),
+  updateProjectSecret: (...args: unknown[]) => mockUpdateProjectSecret(...args),
 }));
 vi.mock("@core/crypto/vaultSession", () => ({
   getProjectVaultKey: (...args: unknown[]) => mockGetProjectVaultKey(...args),
@@ -22,19 +38,28 @@ vi.mock("@core/crypto/vaultSession", () => ({
 vi.mock("@core/crypto/vaultCrypto", () => ({
   decryptSecretValue: (...args: unknown[]) => mockDecryptSecretValue(...args),
 }));
+// Sabit kimlik: her render'da yeni nesne donmek arama effect'ini yeniden
+// tetikler ve hata mesajini siler (gercek AuthContext degeri memoize eder).
+const authValue = {
+  user: { id: "u1", email: "u1@test.com", name: "U", role: "admin", assignments: [], preferences: {} },
+};
 vi.mock("@core/auth/AuthContext", () => ({
-  useAuth: () => ({ user: { id: "u1", email: "u1@test.com", name: "U", role: "admin", assignments: [], preferences: {} } }),
+  useAuth: () => authValue,
 }));
+const projectDataValue = {
+  projects: [
+    { id: "tbr", name: "TBR", tags: [], keyCount: 2, prodAccess: true },
+    { id: "hub", name: "Acmehub", tags: [], keyCount: 1, prodAccess: true },
+  ],
+};
 vi.mock("@core/projects/ProjectDataContext", () => ({
-  useProjectData: () => ({
-    projects: [
-      { id: "tbr", name: "TBR", tags: [], keyCount: 2, prodAccess: true },
-      { id: "hub", name: "Acmehub", tags: [], keyCount: 1, prodAccess: true },
-    ],
-  }),
+  useProjectData: () => projectDataValue,
 }));
 vi.mock("@core/ui/AppUiContext", () => ({
-  useAppUi: () => ({ copyWithTimer: (...args: unknown[]) => mockCopyWithTimer(...args), showToast: vi.fn() }),
+  useAppUi: () => ({
+    copyWithTimer: (...args: unknown[]) => mockCopyWithTimer(...args),
+    showToast: (...args: unknown[]) => mockShowToast(...args),
+  }),
 }));
 
 const secrets = [
@@ -54,6 +79,7 @@ describe("KeysPage", () => {
     mockDecryptSecretValue.mockResolvedValue("sk_live_plain");
     mockCopyWithTimer.mockResolvedValue(undefined);
     mockTrackCopyEvent.mockResolvedValue({ ok: true });
+    mockUpdateProjectSecret.mockResolvedValue({});
   });
 
   it("lists all keys across projects with project names, newest first from the API", async () => {
@@ -121,5 +147,62 @@ describe("KeysPage", () => {
     mockSearchSecrets.mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0, hasMore: false });
     render(<MemoryRouter><KeysPage /></MemoryRouter>);
     expect(await screen.findByText(/Henüz anahtar yok/i)).toBeInTheDocument();
+  });
+  describe("ad ve sağlayıcı normalizasyonu", () => {
+    const messySecrets = [
+      { id: "m1", projectId: "tbr", name: "", provider: "openai", type: "key", environment: "dev", keyName: "personel ac token", version: 1, valueMasked: "••", encryptionMode: "client", updatedAt: "2026-09-01T10:00:00Z", tags: [], notes: "" },
+      { id: "m2", projectId: "hub", name: "Resend Key", provider: "Resend", type: "key", environment: "prod", keyName: "RESEND_API_KEY", version: 1, valueMasked: "••", encryptionMode: "client", updatedAt: "2026-08-30T10:00:00Z", tags: [], notes: "" },
+    ];
+
+    beforeEach(() => {
+      mockSearchSecrets.mockResolvedValue({ items: messySecrets, total: 2, limit: 50, offset: 0, hasMore: false });
+    });
+
+    it("standart dışı kaydı rozetle işaretler, uyanı işaretlemez", async () => {
+      render(<MemoryRouter><KeysPage /></MemoryRouter>);
+
+      expect(await screen.findAllByText(/ad standart dışı/i)).toHaveLength(1);
+      expect(screen.getByRole("button", { name: /personel ac token adını düzelt/i })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /RESEND_API_KEY adını düzelt/i })).not.toBeInTheDocument();
+    });
+
+    it("Düzelt yalnızca metadata'yı standarda çeker", async () => {
+      const user = userEvent.setup();
+      render(<MemoryRouter><KeysPage /></MemoryRouter>);
+
+      await user.click(await screen.findByRole("button", { name: /personel ac token adını düzelt/i }));
+
+      await waitFor(() =>
+        expect(mockUpdateProjectSecret).toHaveBeenCalledWith({
+          secretId: "m1",
+          payload: { name: "Personel Ac Token", provider: "OpenAI", keyName: "PERSONEL_AC_TOKEN" },
+        }),
+      );
+      expect(mockShowToast).toHaveBeenCalledWith("PERSONEL_AC_TOKEN olarak düzeltildi", "success");
+    });
+
+    it("aynı ad zaten varsa 409'u kullanıcı diline çevirir", async () => {
+      mockUpdateProjectSecret.mockRejectedValueOnce(new MockApiError("conflict", 409));
+      const user = userEvent.setup();
+      render(<MemoryRouter><KeysPage /></MemoryRouter>);
+
+      await user.click(await screen.findByRole("button", { name: /personel ac token adını düzelt/i }));
+
+      await waitFor(() => expect(mockUpdateProjectSecret).toHaveBeenCalled());
+      // eslint-disable-next-line no-console
+      await new Promise((r) => setTimeout(r, 300));
+      const mod = await import("@core/api/client"); console.log("APIERR", typeof mod.ApiError, String(mod.ApiError));
+      expect(await screen.findByText(/aynı adla bir anahtar zaten var/i)).toBeInTheDocument();
+    });
+
+    it("Hepsini düzelt düğmesi standart dışı kayıt sayısını gösterir ve toplu düzeltir", async () => {
+      const user = userEvent.setup();
+      render(<MemoryRouter><KeysPage /></MemoryRouter>);
+
+      await user.click(await screen.findByRole("button", { name: /1 kaydın adını düzelt/i }));
+
+      await waitFor(() => expect(mockUpdateProjectSecret).toHaveBeenCalledTimes(1));
+      expect(mockShowToast).toHaveBeenCalledWith("1 kayıt standarda çekildi", "success");
+    });
   });
 });

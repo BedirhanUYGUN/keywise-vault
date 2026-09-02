@@ -7,6 +7,7 @@ import { encryptSecretValue } from "@core/crypto/vaultCrypto";
 import { getProjectVaultKey } from "@core/crypto/vaultSession";
 import { useProjectData } from "@core/projects/ProjectDataContext";
 import { humanizeKeyName, suggestFromInput } from "@core/secrets/detectProvider";
+import { normalizeSecretMetadata } from "@core/secrets/normalize";
 import { readQuickAddDefaults, writeQuickAddDefaults } from "@core/secrets/quickAddDefaults";
 import type { Environment, Secret } from "@core/types";
 import { useAppUi } from "@core/ui/AppUiContext";
@@ -71,6 +72,11 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   projectsRef.current = projects;
 
   const suggestion = useMemo(() => suggestFromInput(input), [input]);
+  // Kaydetmeden once formun standarda cekilmis hali (alan altindaki on izleme).
+  const normalizedPreview = useMemo(
+    () => normalizeSecretMetadata({ keyName: form.keyName, name: form.name, provider: form.provider }),
+    [form.keyName, form.name, form.provider],
+  );
   const looksLikeSecret = useMemo(() => {
     const value = suggestion.value;
     if (!value) return false;
@@ -182,8 +188,14 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     if (!user) return;
     const project = projects.find((p) => p.id === projectId);
     const value = suggestion.value;
-    const name = form.name.trim();
-    const keyName = form.keyName.trim();
+    // Ad/saglayici normalizasyonu (Temizlik plani Adim 2): kayit tek forma girer.
+    const normalized = normalizeSecretMetadata({
+      keyName: form.keyName,
+      name: form.name,
+      provider: form.provider,
+    });
+    const name = normalized.name;
+    const keyName = normalized.keyName;
     if (!project) {
       setError("Önce bir proje seçin (Projeler ekranından proje oluşturabilirsiniz).");
       return;
@@ -204,17 +216,17 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         projectId: project.id,
         payload: {
           name,
-          provider: form.provider.trim(),
+          provider: normalized.provider,
           type: form.type || "key",
           environment,
-          keyName: keyName.toUpperCase(),
+          keyName,
           encryptedValue,
           tags: form.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
           notes: form.notes,
         },
       });
       writeQuickAddDefaults({ projectId: project.id, environment });
-      showToast(`${keyName.toUpperCase()} kaydedildi · ${project.name} · ${environment}`, "success");
+      showToast(`${keyName} kaydedildi · ${project.name} · ${environment}`, "success");
       void refreshProjects();
       onClose();
     } catch (err) {
@@ -417,6 +429,11 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                   placeholder="STRIPE_SECRET_KEY"
                   className="font-mono text-sm uppercase"
                 />
+                {normalizedPreview.keyName && normalizedPreview.keyName !== form.keyName.trim() && (
+                  <p className="text-xs text-[var(--muted-foreground)]">
+                    → <code className="font-mono">{normalizedPreview.keyName}</code> olarak kaydedilecek
+                  </p>
+                )}
               </div>
               <div className="space-y-1">
                 <Label htmlFor="qa-name">Ad</Label>
@@ -459,6 +476,11 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                 <div className="space-y-1">
                   <Label htmlFor="qa-provider">Sağlayıcı</Label>
                   <Input id="qa-provider" value={form.provider} onChange={(event) => setForm((f) => ({ ...f, provider: event.target.value }))} placeholder="Stripe" />
+                  {normalizedPreview.provider && normalizedPreview.provider !== form.provider.trim() && (
+                    <p className="text-xs text-[var(--muted-foreground)]">
+                      → <code className="font-mono">{normalizedPreview.provider}</code> olarak kaydedilecek
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="qa-type">Tip</Label>
