@@ -34,7 +34,7 @@ export function ProjectSecretsHeader({
 }) {
   return (
     <>
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={onBack} title="Projelere dön">
             <ArrowLeft className="h-4 w-4" />
@@ -44,7 +44,7 @@ export function ProjectSecretsHeader({
             <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">{secretCount} anahtar</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={onImport} disabled={isViewer}>
             <Upload className="h-4 w-4" />
             İçeri Aktar
@@ -72,7 +72,7 @@ export function ProjectSecretsHeader({
               >
                 {env.toUpperCase()}
                 {restricted && (
-                  <span className="ml-1.5 text-[10px] text-[var(--muted-foreground)]">(kısıtlı)</span>
+                  <span className="ml-1.5 text-[11px] text-[var(--muted-foreground)]">(kısıtlı)</span>
                 )}
               </TabsTrigger>
             );

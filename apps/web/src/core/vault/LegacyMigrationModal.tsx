@@ -80,7 +80,7 @@ export function LegacyMigrationModal({ open, hasLegacyVault, onComplete, onLogou
             </p>
             <button
               type="button"
-              className="text-sm font-medium text-[var(--primary)] hover:underline"
+              className="text-sm font-medium text-[var(--primary-text)] hover:underline"
               onClick={() => {
                 setResetMode(true);
                 setLegacyVaultPassword("");
@@ -102,7 +102,7 @@ export function LegacyMigrationModal({ open, hasLegacyVault, onComplete, onLogou
             </p>
             <button
               type="button"
-              className="mt-2 text-sm font-medium text-[var(--primary)] hover:underline"
+              className="mt-2 text-sm font-medium text-[var(--primary-text)] hover:underline"
               onClick={() => {
                 setResetMode(false);
                 setError("");
@@ -122,7 +122,7 @@ export function LegacyMigrationModal({ open, hasLegacyVault, onComplete, onLogou
         )}
 
         {error && (
-          <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-3 py-2 text-sm text-[var(--destructive)]">
+          <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-3 py-2 text-sm text-[var(--destructive-text)]">
             {error}
           </div>
         )}

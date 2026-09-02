@@ -175,7 +175,7 @@ export function ExportModal({
         )}
 
         {errorMessage && (
-          <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-3 py-2 text-sm text-[var(--destructive)]">
+          <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-3 py-2 text-sm text-[var(--destructive-text)]">
             {errorMessage}
           </div>
         )}

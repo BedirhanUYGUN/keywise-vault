@@ -26,7 +26,7 @@ export function Spinner({ text = "Yükleniyor...", variant = "spinner" }: Spinne
 
   return (
     <div className="flex flex-col items-center justify-center gap-3 py-12">
-      <Loader2 className="h-6 w-6 animate-spin text-[var(--primary)]" />
+      <Loader2 className="h-6 w-6 animate-spin text-[var(--primary-text)]" />
       {text && <span className="text-sm text-[var(--muted-foreground)]">{text}</span>}
     </div>
   );

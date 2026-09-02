@@ -83,7 +83,7 @@ function DropdownMenuItem({ children, className, destructive, ...props }: {
       role="menuitem"
       className={cn(
         "relative flex w-full cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none transition-colors hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)] focus:bg-[var(--accent)] focus:text-[var(--accent-foreground)]",
-        destructive && "text-[var(--destructive)] hover:text-[var(--destructive)]",
+        destructive && "text-[var(--destructive-text)] hover:text-[var(--destructive-text)]",
         className,
       )}
       {...props}

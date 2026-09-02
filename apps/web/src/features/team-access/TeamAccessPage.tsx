@@ -543,7 +543,7 @@ export function TeamAccessPage() {
         )}
 
         {errorMessage && (
-          <div className="px-4 py-2 text-xs text-[var(--destructive)] flex items-center gap-1">
+          <div className="px-4 py-2 text-xs text-[var(--destructive-text)] flex items-center gap-1">
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
             {errorMessage}
           </div>

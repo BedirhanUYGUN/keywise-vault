@@ -145,7 +145,7 @@ export function ImportModal({
             <Badge variant="outline">{summary.total} toplam</Badge>
           </div>
           {summary.failed > 0 && (
-            <p className="text-xs text-[var(--destructive)]">
+            <p className="text-xs text-[var(--destructive-text)]">
               {summary.failed} anahtar bir hata nedeniyle eklenemedi (atlananlardan
               farkli). Lutfen tekrar deneyin; kaynak dosyanizi silmeyin.
             </p>
@@ -213,7 +213,7 @@ export function ImportModal({
         )}
 
         {errorMessage && (
-          <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-3 py-2 text-sm text-[var(--destructive)]">
+          <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-3 py-2 text-sm text-[var(--destructive-text)]">
             {errorMessage}
           </div>
         )}

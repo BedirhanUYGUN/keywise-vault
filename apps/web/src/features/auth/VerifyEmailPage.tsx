@@ -149,7 +149,7 @@ export function VerifyEmailPage() {
           )}
 
           <p className="mt-6 text-center text-sm text-[var(--muted-foreground)]">
-            <Link to="/login" className="text-[var(--primary)] hover:underline">
+            <Link to="/login" className="text-[var(--primary-text)] hover:underline">
               Giriş ekranına dön
             </Link>
           </p>

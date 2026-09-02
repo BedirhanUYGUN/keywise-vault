@@ -107,7 +107,7 @@ export function SecretDetailModal({
       {secret && (
         <div className="flex flex-col gap-5 overflow-y-auto max-h-[calc(85vh-5rem)]">
           {errorMessage && (
-            <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive)]">
+            <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive-text)]">
               {errorMessage}
             </div>
           )}
@@ -118,13 +118,13 @@ export function SecretDetailModal({
                 <div>
                   <h3 className="text-base font-semibold text-[var(--foreground)]">{secret.name}</h3>
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                    <Badge variant="outline" className="text-[10px]">
+                    <Badge variant="outline" className="text-[11px]">
                       {secret.provider}
                     </Badge>
-                    <Badge variant={typeBadgeVariant(secret.type)} className="text-[10px]">
+                    <Badge variant={typeBadgeVariant(secret.type)} className="text-[11px]">
                       {secret.type.toUpperCase()}
                     </Badge>
-                    <Badge variant={envBadgeVariant(secret.environment)} className="text-[10px]">
+                    <Badge variant={envBadgeVariant(secret.environment)} className="text-[11px]">
                       {secret.environment.toUpperCase()}
                     </Badge>
                   </div>
@@ -141,7 +141,7 @@ export function SecretDetailModal({
               <Card>
                 <CardHeader className="py-4 pb-3">
                   <CardTitle className="text-sm flex items-center gap-2">
-                    <Key className="h-4 w-4 text-[var(--primary)]" />
+                    <Key className="h-4 w-4 text-[var(--primary-text)]" />
                     Değer
                   </CardTitle>
                 </CardHeader>
@@ -193,7 +193,7 @@ export function SecretDetailModal({
                 type="button"
                 onClick={() => setDetailsOpen((prev) => !prev)}
                 aria-expanded={detailsOpen}
-                className="flex w-fit items-center gap-1.5 text-sm font-medium text-[var(--primary)] hover:underline"
+                className="flex w-fit items-center gap-1.5 text-sm font-medium text-[var(--primary-text)] hover:underline"
               >
                 {detailsOpen ? (
                   <ChevronDown className="h-4 w-4" />
@@ -208,7 +208,7 @@ export function SecretDetailModal({
               <Card>
                 <CardHeader className="py-4 pb-3">
                   <CardTitle className="text-sm flex items-center gap-2">
-                    <Copy className="h-4 w-4 text-[var(--primary)]" />
+                    <Copy className="h-4 w-4 text-[var(--primary-text)]" />
                     Kopyalama Formatı
                   </CardTitle>
                   <CardDescription>Anahtarı farklı formatlarda panoya kopyalayın.</CardDescription>
@@ -241,7 +241,7 @@ export function SecretDetailModal({
                       <span className="text-xs font-medium text-[var(--muted-foreground)]">
                         {copyFormatOptions.find((option) => option.value === snippetFormat)?.label}
                       </span>
-                      <span className="text-[10px] text-[var(--muted-foreground)]">önizleme</span>
+                      <span className="text-[11px] text-[var(--muted-foreground)]">önizleme</span>
                     </div>
                     <pre className="overflow-x-auto px-3 py-3 font-mono text-xs text-[var(--foreground)] bg-[var(--background)]">
                       {snippetText}
@@ -278,7 +278,7 @@ export function SecretDetailModal({
                     <div className="flex flex-wrap gap-1.5">
                       {secret.tags.length > 0 ? (
                         secret.tags.map((tag) => (
-                          <Badge key={tag} variant="secondary" className="text-[10px]">
+                          <Badge key={tag} variant="secondary" className="text-[11px]">
                             {tag}
                           </Badge>
                         ))
@@ -304,10 +304,10 @@ export function SecretDetailModal({
                 <CardHeader className="py-4 pb-3">
                   <div className="flex items-center justify-between">
                     <CardTitle className="text-sm flex items-center gap-2">
-                      <History className="h-4 w-4 text-[var(--primary)]" />
+                      <History className="h-4 w-4 text-[var(--primary-text)]" />
                       Sürüm Geçmişi
                     </CardTitle>
-                    <Badge variant="outline" className="text-[10px]">
+                    <Badge variant="outline" className="text-[11px]">
                       Mevcut: v{secret.version}
                     </Badge>
                   </div>
@@ -332,7 +332,7 @@ export function SecretDetailModal({
                               v{ver.version}
                             </span>
                             {ver.isCurrent && (
-                              <Badge variant="success" className="text-[10px]">aktif</Badge>
+                              <Badge variant="success" className="text-[11px]">aktif</Badge>
                             )}
                           </div>
                           <code className="font-mono text-xs text-[var(--muted-foreground)]">

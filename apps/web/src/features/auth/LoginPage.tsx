@@ -180,7 +180,7 @@ export function LoginPage() {
           <div className="mt-4 space-y-4">
             <button
               type="button"
-              className="w-full text-center text-sm text-[var(--primary)] hover:underline cursor-pointer"
+              className="w-full text-center text-sm text-[var(--primary-text)] hover:underline cursor-pointer"
               onClick={() => setShowResetForm((prev) => !prev)}
             >
               {showResetForm ? "Şifre sıfırlama formunu kapat" : "Şifremi unuttum"}
@@ -214,7 +214,7 @@ export function LoginPage() {
 
           <p className="mt-4 text-center text-sm text-[var(--muted-foreground)]">
             Hesabın yok mu?{" "}
-            <Link to="/register" className="text-[var(--primary)] hover:underline">
+            <Link to="/register" className="text-[var(--primary-text)] hover:underline">
               Kayıt Ol
             </Link>
           </p>

@@ -263,7 +263,7 @@ export function RegisterPage() {
 
               <p className="text-center text-sm text-[var(--muted-foreground)]">
                 Zaten hesabın var mı?{" "}
-                <Link to="/login" className="text-[var(--primary)] hover:underline">Giriş Yap</Link>
+                <Link to="/login" className="text-[var(--primary-text)] hover:underline">Giriş Yap</Link>
               </p>
             </form>
           )}

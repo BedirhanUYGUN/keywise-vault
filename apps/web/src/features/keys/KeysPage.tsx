@@ -235,7 +235,7 @@ export function KeysPage() {
             </Button>
           )}
           <p className="text-xs text-[var(--muted-foreground)]">
-            Eklemek için <kbd className="rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 text-[10px]">Ctrl K</kbd> ile yapıştır.
+            Eklemek için <kbd className="rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 text-[11px]">Ctrl K</kbd> ile yapıştır.
           </p>
         </div>
       </div>
@@ -271,12 +271,13 @@ export function KeysPage() {
       </div>
 
       {error && (
-        <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive)]">
+        <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive-text)]">
           {error}
         </div>
       )}
 
-      <div className="overflow-hidden rounded-lg border border-[var(--border)]">
+      {/* Dar ekranda tablo ezilmek yerine yatay kayar. */}
+      <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
         {loading && items.length === 0 && (
           <div className="flex items-center justify-center gap-2 py-12 text-sm text-[var(--muted-foreground)]">
             <Loader2 className="h-4 w-4 animate-spin" /> Yükleniyor…
@@ -287,14 +288,14 @@ export function KeysPage() {
             <p>{hasFilters ? "Eşleşen anahtar yok." : "Henüz anahtar yok."}</p>
             {!hasFilters && (
               <p>
-                <kbd className="rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 text-[10px]">Ctrl K</kbd> ile bir API key yapıştır ya da{" "}
-                <Link to="/projects" className="text-[var(--primary)] hover:underline">Projeler</Link>'den ekle.
+                <kbd className="rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 text-[11px]">Ctrl K</kbd> ile bir API key yapıştır ya da{" "}
+                <Link to="/projects" className="text-[var(--primary-text)] hover:underline">Projeler</Link>'den ekle.
               </p>
             )}
           </div>
         )}
         {items.length > 0 && (
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[640px] text-sm">
             <thead className="bg-[var(--muted)] text-left text-xs uppercase tracking-wide text-[var(--muted-foreground)]">
               <tr>
                 <th className="px-4 py-2 font-medium">Anahtar</th>
@@ -318,10 +319,10 @@ export function KeysPage() {
                       <code>{secret.keyName}</code>
                       {secret.provider && <span>· {secret.provider}</span>}
                       {secret.encryptionMode === "backend" && (
-                        <Badge variant="warning" className="text-[10px]">eski format</Badge>
+                        <Badge variant="warning" className="text-[11px]">eski format</Badge>
                       )}
                       {needsMetadataFix({ keyName: secret.keyName, name: secret.name, provider: secret.provider }) && (
-                        <Badge variant="warning" className="text-[10px]">ad standart dışı</Badge>
+                        <Badge variant="warning" className="text-[11px]">ad standart dışı</Badge>
                       )}
                     </div>
                   </td>

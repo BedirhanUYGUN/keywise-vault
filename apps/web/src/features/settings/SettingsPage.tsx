@@ -437,7 +437,7 @@ export function SettingsPage() {
                     />
                   </div>
                   {recoveryRotateError && (
-                    <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive)]">
+                    <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive-text)]">
                       {recoveryRotateError}
                     </div>
                   )}
@@ -537,7 +537,7 @@ export function SettingsPage() {
               </div>
 
               {passwordError && (
-                <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive)]">
+                <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive-text)]">
                   {passwordError}
                 </div>
               )}
@@ -625,7 +625,7 @@ export function SettingsPage() {
               {loadingSessions && <Spinner text="Oturumlar yükleniyor..." />}
               <p className="mb-4 text-sm text-[var(--muted-foreground)]">
                 Hesabınızdaki son işlemler için{" "}
-                <Link to="/activity" className="text-[var(--primary)] hover:underline">Geçmişim</Link> sayfasına bakın.
+                <Link to="/activity" className="text-[var(--primary-text)] hover:underline">Geçmişim</Link> sayfasına bakın.
               </p>
               {!loadingSessions && sessions.length === 0 && (
                 <p className="text-sm text-[var(--muted-foreground)] py-4 text-center">

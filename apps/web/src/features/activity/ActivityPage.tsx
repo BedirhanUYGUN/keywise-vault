@@ -115,7 +115,7 @@ export function ActivityPage() {
       </div>
 
       {errorMessage && (
-        <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive)]">
+        <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive-text)]">
           {errorMessage}
         </div>
       )}
@@ -150,7 +150,7 @@ export function ActivityPage() {
                         <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
                           <span>{formatDateTimeTr(event.occurredAt)}</span>
                           {!isSelf && actor && (
-                            <Badge variant="outline" className="text-[10px]">{actor}</Badge>
+                            <Badge variant="outline" className="text-[11px]">{actor}</Badge>
                           )}
                         </div>
                       </div>

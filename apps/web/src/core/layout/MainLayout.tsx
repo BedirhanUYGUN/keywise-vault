@@ -212,7 +212,7 @@ export function MainLayout() {
               <button
                 type="button"
                 onClick={logout}
-                className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--destructive)] cursor-pointer"
+                className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--destructive-text)] cursor-pointer"
                 title="Oturumu kapat"
               >
                 <LogOut className="h-4 w-4" />
@@ -224,7 +224,8 @@ export function MainLayout() {
 
       {/* Main content */}
       <main className="flex flex-1 flex-col overflow-hidden" id="main-content">
-        <header className="flex h-14 items-center justify-between border-b border-[var(--border)] px-6">
+        {/* lg altinda sol ustteki menu butonu icin yer birak (aksi halde ekmek kirintisinin uzerine biner). */}
+        <header className="flex h-14 items-center justify-between border-b border-[var(--border)] pl-16 pr-6 lg:px-6">
           <div className="flex items-center gap-1 text-sm">
             {breadcrumb.map((part, index) => {
               const isLast = index === breadcrumb.length - 1;
@@ -255,7 +256,7 @@ export function MainLayout() {
             >
               <Search className="h-4 w-4" />
               <span>Ara / ekle</span>
-              <kbd className="rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 text-[10px]">Ctrl K</kbd>
+              <kbd className="rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 text-[11px]">Ctrl K</kbd>
             </button>
             <button
               type="button"

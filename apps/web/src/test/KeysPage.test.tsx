@@ -188,10 +188,6 @@ describe("KeysPage", () => {
 
       await user.click(await screen.findByRole("button", { name: /personel ac token adını düzelt/i }));
 
-      await waitFor(() => expect(mockUpdateProjectSecret).toHaveBeenCalled());
-      // eslint-disable-next-line no-console
-      await new Promise((r) => setTimeout(r, 300));
-      const mod = await import("@core/api/client"); console.log("APIERR", typeof mod.ApiError, String(mod.ApiError));
       expect(await screen.findByText(/aynı adla bir anahtar zaten var/i)).toBeInTheDocument();
     });
 

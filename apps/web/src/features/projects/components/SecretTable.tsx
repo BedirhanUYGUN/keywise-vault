@@ -22,16 +22,17 @@ import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@core/ui/
 import { envBadgeVariant, typeBadgeVariant } from "../projectHelpers";
 import type { CopyMode, SortDir, SortKey } from "../secretShared";
 
-const GRID_COLS = "grid-cols-[2fr_1.2fr_0.8fr_0.8fr_1.4fr_1.2fr_auto_auto]";
+// Sutun oranlari korunur; dar ekranda tablo ezilmek yerine yatay kayar.
+const GRID_COLS = "grid-cols-[2fr_1.2fr_0.8fr_0.8fr_1.4fr_1.2fr_auto_auto] min-w-[900px]";
 
 function SortIcon({ active, dir }: { active: boolean; dir: SortDir }) {
   if (!active) {
     return <ChevronDown className="ml-1 h-3 w-3 opacity-30" />;
   }
   return dir === "asc" ? (
-    <ChevronUp className="ml-1 h-3 w-3 text-[var(--primary)]" />
+    <ChevronUp className="ml-1 h-3 w-3 text-[var(--primary-text)]" />
   ) : (
-    <ChevronDown className="ml-1 h-3 w-3 text-[var(--primary)]" />
+    <ChevronDown className="ml-1 h-3 w-3 text-[var(--primary-text)]" />
   );
 }
 
@@ -56,7 +57,7 @@ function SortableHeader({
       className={cn(
         "flex items-center text-xs font-semibold uppercase tracking-wider cursor-pointer select-none transition-colors",
         isActive
-          ? "text-[var(--primary)]"
+          ? "text-[var(--primary-text)]"
           : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
       )}
     >
@@ -100,7 +101,7 @@ export function SecretTable({
   onDelete: (secret: Secret) => void;
 }) {
   return (
-    <div className="rounded-lg border border-[var(--border)] overflow-hidden">
+    <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
       {showSortNotice && (
         <div className="border-b border-[var(--border)] bg-[var(--muted)]/40 px-4 py-1.5 text-[11px] text-[var(--muted-foreground)]">
           Sıralama yalnızca bu sayfadaki kayıtlara uygulanır.
@@ -127,7 +128,7 @@ export function SecretTable({
           // (kullanici bos sanip mukerrer ekleyebilir). Hatayi + tekrar
           // dene'yi goster.
           <div className="flex flex-col items-center gap-3 py-16 text-center">
-            <p className="text-sm font-medium text-[var(--destructive)]">
+            <p className="text-sm font-medium text-[var(--destructive-text)]">
               Anahtarlar yüklenemedi
             </p>
             <Button variant="outline" size="sm" onClick={onRetry}>
@@ -190,12 +191,12 @@ export function SecretTable({
               <span className="truncate text-[var(--muted-foreground)]">{secret.provider}</span>
 
               {/* Type */}
-              <Badge variant={typeBadgeVariant(secret.type)} className="w-fit text-[10px]">
+              <Badge variant={typeBadgeVariant(secret.type)} className="w-fit text-[11px]">
                 {secret.type.toUpperCase()}
               </Badge>
 
               {/* Environment */}
-              <Badge variant={envBadgeVariant(secret.environment)} className="w-fit text-[10px]">
+              <Badge variant={envBadgeVariant(secret.environment)} className="w-fit text-[11px]">
                 {secret.environment.toUpperCase()}
               </Badge>
 
@@ -219,7 +220,7 @@ export function SecretTable({
                     e.stopPropagation();
                     onOpenEdit(secret);
                   }}
-                  className="h-8 w-8"
+                  className="h-9 w-9"
                 >
                   <Edit2 className="h-3.5 w-3.5" />
                 </Button>
@@ -232,7 +233,7 @@ export function SecretTable({
                     variant="ghost"
                     size="icon"
                     aria-label="Daha fazla işlem"
-                    className="h-8 w-8"
+                    className="h-9 w-9"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <MoreVertical className="h-3.5 w-3.5" />
