@@ -4,6 +4,8 @@ WORKDIR /app
 
 COPY package.json package-lock.json ./
 COPY apps/web/package.json apps/web/package.json
+# Paylasilan kripto paketi (web vite/tsconfig alias ile kaynaktan tuketir).
+COPY packages/crypto/package.json packages/crypto/package.json
 
 # npm can miss platform-specific optional native packages when the lockfile was
 # generated on Windows. Install the Linux/musl native packages used by Vite,
@@ -18,6 +20,7 @@ RUN npm ci -w apps/web \
     "@tailwindcss/oxide-linux-x64-musl@${OXIDE_VERSION}"
 
 COPY apps/web apps/web
+COPY packages/crypto packages/crypto
 
 ARG VITE_API_BASE_URL=/api
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
