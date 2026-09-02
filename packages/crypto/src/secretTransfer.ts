@@ -1,4 +1,4 @@
-import type { Environment, SecretExportSource } from "./types";
+import type { Environment, SecretExportSource } from "./types.js";
 
 export type ImportSecretPair = {
   key: string;

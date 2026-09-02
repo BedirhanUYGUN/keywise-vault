@@ -1,0 +1,78 @@
+# @keywise/mcp — `kw` CLI + Keywise MCP sunucusu
+
+Keywise'taki anahtarlari **degerlerini gostermeden** kullanir. Iki yuz:
+
+- **CLI (`kw`)**: terminalden `.env` yaz, komut calistir, anahtar kopyala.
+- **MCP (`kw mcp`)**: Claude Code'a baglanir; Claude "TBR dev anahtarlarini .env'e yaz" gibi
+  isleri yapar ama **secret degerini asla gormez**.
+
+## Sifir-gorunurluk kurali
+
+MCP araclarinin hicbiri deger dondurmez. Degerler Keywise -> bu surec -> hedef (dosya / process
+env / pano) akar. Modele donen tek sey: adlar, sayilar, yollar, durum. `get_value` benzeri bir arac
+**yoktur ve eklenmemelidir**; `src/mcp.ts` basindaki not ve `test/mcp-tools.test.ts` bunu korur.
+
+| Arac | Ne yapar | Modele ne doner |
+|---|---|---|
+| `keywise_status` | Hesap + projeler | e-posta, proje adlari |
+| `keywise_list_keys` | Anahtar adlarini listeler/filtreler | ad, proje/ortam, saglayici |
+| `keywise_write_env` | Ortamin tum anahtarlarini `.env`'e yazar | yazilan adlar, dosya yolu, .gitignore uyarisi |
+| `keywise_run` | Komutu anahtarlar env'e enjekte edilmis calistirir | komut ciktisi (secret degil) |
+| `keywise_copy_to_clipboard` | Tek anahtari kullanicinin panosuna kopyalar (30 sn) | ad |
+| `keywise_add_key_from_clipboard` | Panodaki degeri yeni anahtar olarak kaydeder | ad, saglayici |
+
+Not: `keywise_run` komutun **kendi** ciktisini dondurur; komut secret yazdiriyorsa o cikti modele
+gider. Bu, komutun sorumlulugudur.
+
+## Kurulum
+
+```bash
+npm install                          # repo kokunde (workspace)
+npm run build -w packages/crypto
+npm run build -w packages/keywise-mcp
+npm link -w packages/keywise-mcp     # istege bagli: global `kw`
+```
+
+## Giris (bir kez)
+
+```bash
+kw login                 # e-posta + sifre terminalde sorulur; sifre SOHBETE YAZILMAZ
+kw whoami
+```
+
+Sifreden web'dekiyle ayni turetme yapilir (ADR-009): sunucuya authKey gider, vault anahtari
+private key'i acar; private key rastgele cihaz anahtariyla sarilip `%APPDATA%\keywise\session.json`'a
+(macOS/Linux: `~/.config/keywise/`) yazilir, cihaz anahtari OS keychain'de durur. `kw logout` siler.
+Hesabin vault'u zkn-v2'ye gecmis olmali (web'de bir kez giris yap).
+
+## CLI
+
+```bash
+kw projects
+kw ls -p tbr -e dev
+kw get stripe                       # panoya kopyalar (30 sn sonra temizler)
+kw get STRIPE_SECRET_KEY --stdout   # yalnizca pipe icin; terminal gecmisine dusebilir
+kw add STRIPE_SECRET_KEY=sk_live_… -p tbr -e dev
+kw add OPENAI_API_KEY=@clipboard    # degeri panodan al
+kw env pull -p tbr -e dev -o .env
+kw run -p tbr -e dev -- npm run dev
+```
+
+`-p/-e` verilmezse son kullanilan proje/ortam (config.json) kullanilir.
+
+## Claude Code'a baglama
+
+Repo kokundeki `.mcp.json` hazir:
+
+```json
+{ "mcpServers": { "keywise": { "command": "node", "args": ["packages/keywise-mcp/dist/cli.js", "mcp"] } } }
+```
+
+Baska projelerden de kullanmak icin `~/.claude.json` (user scope) altina ayni girdiyi mutlak yolla ekle.
+Sonra Claude'a: *"TBR projesinin dev anahtarlarini bu klasordeki .env'e yaz"*.
+
+## Guvenlik notlari
+
+- Her reveal Keywise audit'ine duser (`/audit/copy`).
+- `.env` yazilirken hedefin `.gitignore`'da olup olmadigi kontrol edilir; degilse uyarir.
+- Eski (backend) formattaki kayitlar CLI'dan acilamaz; web'de Duzenle ile yeniden kaydedince gecer.

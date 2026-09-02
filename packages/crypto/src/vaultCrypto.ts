@@ -1,4 +1,4 @@
-import type { EncryptedSecretValue } from "./types";
+import type { EncryptedSecretValue } from "./types.js";
 
 const NONCE_BYTES = 12;
 

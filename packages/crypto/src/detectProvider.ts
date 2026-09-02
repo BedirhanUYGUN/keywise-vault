@@ -1,4 +1,4 @@
-import type { SecretType } from "./types";
+import type { SecretType } from "./types.js";
 
 /**
  * Yapistirilan bir degerden saglayici / tip / ad onerisi uretir (Faz 2c).

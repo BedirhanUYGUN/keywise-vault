@@ -1,0 +1,32 @@
+{
+  "name": "@keywise/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Keywise CLI + MCP server: uses secrets on your behalf without ever returning their values",
+  "type": "module",
+  "bin": {
+    "kw": "./dist/cli.js"
+  },
+  "files": ["dist"],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@keywise/crypto": "0.1.0",
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@napi-rs/keyring": "^2.0.0",
+    "clipboardy": "^5.3.2",
+    "commander": "^15.0.0",
+    "zod": "^4.5.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "typescript": "~5.9.3",
+    "vitest": "^4.0.18"
+  }
+}

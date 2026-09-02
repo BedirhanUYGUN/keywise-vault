@@ -1,0 +1,54 @@
+/**
+ * Sifir-gorunurluk regresyonu: MCP katmani plaintext'e ulasan hicbir fonksiyonu
+ * import etmemeli ve arac adlari "deger dondurme" ima etmemeli.
+ * (bkz. memory keywise-mcp-zero-visibility, README "Sifir-gorunurluk kurali")
+ */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const src = (f: string) => readFileSync(path.resolve(__dirname, "..", "src", f), "utf8");
+
+describe("MCP zero-visibility", () => {
+  it("mcp.ts never imports a plaintext-returning function", () => {
+    const mcp = src("mcp.ts");
+    expect(mcp).not.toMatch(/readValueForTerminal/);
+    expect(mcp).not.toMatch(/\breadValue\b/);
+    expect(mcp).not.toMatch(/decryptSecretValue/);
+    expect(mcp).not.toMatch(/api\.reveal/);
+  });
+
+  it("secrets.ts keeps readValue module-private and only exposes it for the terminal path", () => {
+    const secrets = src("secrets.ts");
+    expect(secrets).toMatch(/^async function readValue\(/m); // export edilmemis
+    expect(secrets).not.toMatch(/export async function readValue\(/);
+    expect(secrets).toMatch(/export async function readValueForTerminal\(/);
+  });
+
+  it("registered tool names do not suggest returning secret values", () => {
+    const mcp = src("mcp.ts");
+    const names = [...mcp.matchAll(/registerTool\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    expect(names.length).toBeGreaterThanOrEqual(5);
+    for (const name of names) {
+      expect(name).not.toMatch(/get_value|reveal|read_secret|show_secret|print/);
+    }
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "keywise_status",
+        "keywise_list_keys",
+        "keywise_write_env",
+        "keywise_run",
+        "keywise_copy_to_clipboard",
+        "keywise_add_key_from_clipboard",
+      ]),
+    );
+  });
+
+  it("add_key takes the value from the clipboard, never from the model's arguments", () => {
+    const mcp = src("mcp.ts");
+    const block = mcp.slice(mcp.indexOf('"keywise_add_key_from_clipboard"'));
+    const schema = block.slice(0, block.indexOf("async ("));
+    expect(schema).not.toMatch(/value:\s*z\./);
+    expect(block).toMatch(/readClipboard\(\)/);
+  });
+});
