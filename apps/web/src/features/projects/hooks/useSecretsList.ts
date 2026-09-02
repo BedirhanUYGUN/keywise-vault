@@ -99,7 +99,6 @@ export function useSecretsList(params: UseSecretsListParams) {
 
   return {
     visibleSecrets,
-    setVisibleSecrets,
     secretPage,
     pageOffset,
     setPageOffset,

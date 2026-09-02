@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  isNormalizedKeyName,
-  isNormalizedProvider,
   needsMetadataFix,
   normalizeKeyName,
   normalizeProvider,
@@ -31,12 +29,6 @@ describe("normalizeKeyName", () => {
     expect(normalizeKeyName("   ")).toBe("");
     expect(normalizeKeyName("___")).toBe("");
   });
-
-  it("isNormalizedKeyName standarda uymayanlari isaretler", () => {
-    expect(isNormalizedKeyName("STRIPE_SECRET_KEY")).toBe(true);
-    expect(isNormalizedKeyName("stripe secret key")).toBe(false);
-    expect(isNormalizedKeyName("")).toBe(false);
-  });
 });
 
 describe("normalizeProvider", () => {
@@ -62,12 +54,6 @@ describe("normalizeProvider", () => {
     expect(normalizeProvider("AcmeHub")).toBe("AcmeHub");
     expect(normalizeProvider("  Ic Sistem  ")).toBe("Ic Sistem");
     expect(normalizeProvider("")).toBe("");
-  });
-
-  it("isNormalizedProvider bos degeri uyumlu sayar", () => {
-    expect(isNormalizedProvider("")).toBe(true);
-    expect(isNormalizedProvider("OpenAI")).toBe(true);
-    expect(isNormalizedProvider("openai")).toBe(false);
   });
 });
 

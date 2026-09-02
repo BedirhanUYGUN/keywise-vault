@@ -180,11 +180,3 @@ export type AuditEvent = {
   occurredAt: string;
 };
 
-export type DashboardStats = {
-  totalSecrets: number;
-  totalProjects: number;
-  totalMembers: number;
-  recentActivity: AuditEvent[];
-  secretsByEnvironment: Record<string, number>;
-  secretsByProvider: Record<string, number>;
-};

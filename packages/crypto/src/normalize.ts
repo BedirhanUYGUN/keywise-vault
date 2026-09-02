@@ -24,7 +24,7 @@ const TURKISH_ASCII: Record<string, string> = {
 };
 
 /** Turkce ve aksanli harfleri ASCII karsiligina indirger. */
-export function foldToAscii(raw: string): string {
+function foldToAscii(raw: string): string {
   return String(raw ?? "")
     .replace(/[çÇğĞıİöÖşŞüÜ]/g, (char) => TURKISH_ASCII[char] ?? char)
     .normalize("NFD")
@@ -42,13 +42,6 @@ export function normalizeKeyName(raw: string): string {
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
-}
-
-/** Ad zaten standarda uyuyor mu (bos ad uymaz sayilir). */
-export function isNormalizedKeyName(raw: string): boolean {
-  const trimmed = String(raw ?? "").trim();
-  if (!trimmed) return false;
-  return normalizeKeyName(trimmed) === trimmed;
 }
 
 /**
@@ -110,7 +103,7 @@ const EXTRA_PROVIDERS = [
 ] as const;
 
 /** Kanonik saglayici adlari (alias cozumlemesinin hedefi). */
-export const PROVIDER_CATALOG: readonly string[] = Array.from(
+const PROVIDER_CATALOG: readonly string[] = Array.from(
   new Set<string>([...DETECTED_PROVIDERS, ...EXTRA_PROVIDERS]),
 ).sort((a, b) => a.localeCompare(b, "en"));
 
@@ -183,13 +176,6 @@ export function normalizeProvider(raw: string): string {
     .replace(/\s+/g, " ");
   if (!trimmed) return "";
   return PROVIDER_LOOKUP.get(providerLookupKey(trimmed)) ?? trimmed;
-}
-
-/** Saglayici zaten kanonik yazimda mi (bos deger "uyumlu" sayilir). */
-export function isNormalizedProvider(raw: string): boolean {
-  const trimmed = String(raw ?? "").trim();
-  if (!trimmed) return true;
-  return normalizeProvider(trimmed) === trimmed;
 }
 
 export type SecretMetadataInput = {

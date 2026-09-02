@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.core.normalize import normalize_key_name, normalize_provider
+from app.core.normalize import normalize_key_name, normalize_provider, normalize_secret_name
 from app.db.models.enums import EnvironmentEnum
 from app.schemas.vault import AesGcmEncryptedPayload
 
@@ -62,6 +62,12 @@ class SecretCreateRequest(BaseModel):
     def normalize_provider_field(cls, value: str) -> str:
         return normalize_provider(value)
 
+    # Ad bos gelirse keyName'den turetilir; aksi halde adsiz kayitlar olusuyordu.
+    @model_validator(mode="after")
+    def derive_name_from_key_name(self):
+        self.name = normalize_secret_name(self.name, self.keyName)
+        return self
+
     @model_validator(mode="after")
     def require_value_or_encrypted_value(self):
         if self.value is not None:
@@ -99,6 +105,14 @@ class SecretUpdateRequest(BaseModel):
         if value is None:
             return None
         return normalize_provider(value)
+
+    @model_validator(mode="after")
+    def derive_name_from_key_name(self):
+        # Duzenlemede ad bos birakilirsa (ve yeni keyName verildiyse) ad turetilir;
+        # ad hic gonderilmediyse (None) mevcut ad korunur.
+        if self.name is not None and not self.name.strip() and self.keyName:
+            self.name = normalize_secret_name(None, self.keyName)
+        return self
 
     @model_validator(mode="after")
     def reject_value_and_encrypted_value_together(self):

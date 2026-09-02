@@ -15,7 +15,6 @@
  *   - `@core/api/auditApi`         — audit log
  *   - `@core/api/usersApi`         — admin user mgmt
  *   - `@core/api/organizationsApi` — invites + managed orgs
- *   - `@core/api/dashboardApi`     — dashboard stats
  *   - `@core/api/errorReporting`   — client-side error reporting
  */
 
@@ -114,7 +113,6 @@ export {
   revokeOrganizationInvite,
 } from "./organizationsApi";
 
-export { fetchDashboardStats } from "./dashboardApi";
 
 export { reportClientError } from "./errorReporting";
 export type { ClientErrorReport } from "./errorReporting";

@@ -19,7 +19,6 @@ apps/web/src/
       auditApi.ts         Audit feed
       usersApi.ts         Admin kullanici CRUD
       organizationsApi.ts Davet CRUD + managed orgs
-      dashboardApi.ts     Dashboard stats
       errorReporting.ts   Client-side hata raporu (best-effort)
       client.ts           Geriye uyumlu re-export aggregator
     auth/             AuthContext + RouteGuards (RequireAuth, RequireRole,
@@ -29,11 +28,9 @@ apps/web/src/
     hooks/            usePolling (visibility-aware periyodik polling)
     layout/           MainLayout (sidebar, breadcrumb, tema) + navItems
                       (hesap tipine gore nav gorunurlugu)
-    platform/         tokenStorage (web-only no-op; legacy temizlik)
     projects/         ProjectDataContext (proje listesi cache + state)
     ui/               Reusable bilesenler (Modal, ExportModal, ImportModal,
                       LiveDashboard, ActivityFeed, OrbitalScene, Spinner, Card, ...)
-    typeGuards.ts     isRole, isEnvironment, isAuditAction, parseEnvironment, parseRole
     types.ts          Domain tipleri (User, Secret, Project, Role, Environment, ...)
     format.ts         Tarih ve string formatlama
   features/           Ozellik bazli moduller
@@ -43,7 +40,6 @@ apps/web/src/
     settings/         SettingsPage
     audit/            AuditPage (company)
     activity/         ActivityPage (Gecmisim — kendi islem gecmisi, her hesap)
-    dashboard/        DashboardPage
     users/            UsersPage (admin)
     search/           SearchPage
     not-found/        NotFoundPage

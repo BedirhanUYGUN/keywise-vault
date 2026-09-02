@@ -6,7 +6,13 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { decryptSecretValue, detectProvider, encryptSecretValue, type Environment } from "@keywise/crypto";
+import {
+  decryptSecretValue,
+  detectProvider,
+  encryptSecretValue,
+  normalizeSecretMetadata,
+  type Environment,
+} from "@keywise/crypto";
 import { api, type Project, type SecretMeta } from "./api.js";
 import { readConfig, writeConfig } from "./config.js";
 import { getProjectKey } from "./vault.js";
@@ -206,10 +212,13 @@ export async function addSecret(params: {
   notes?: string;
 }): Promise<{ keyName: string; provider: string; type: string }> {
   const guess = detectProvider(params.value);
-  const keyName = params.keyName.trim().toUpperCase();
-  const provider = params.provider ?? guess?.provider ?? "";
+  // Ad/saglayici normalizasyonu web ve backend ile ayni kurallari kullanir.
+  const { keyName, name, provider } = normalizeSecretMetadata({
+    keyName: params.keyName,
+    name: params.name ?? guess?.name ?? "",
+    provider: params.provider ?? guess?.provider ?? "",
+  });
   const type = params.type ?? guess?.type ?? "key";
-  const name = params.name ?? guess?.name ?? humanize(keyName);
   const projectKey = await getProjectKey(params.project.id);
   const encryptedValue = await encryptSecretValue(params.value, projectKey);
   await api.createSecret(params.project.id, {
@@ -226,11 +235,3 @@ export async function addSecret(params: {
   return { keyName, provider, type };
 }
 
-function humanize(keyName: string): string {
-  return keyName
-    .toLowerCase()
-    .split("_")
-    .filter(Boolean)
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-    .join(" ");
-}

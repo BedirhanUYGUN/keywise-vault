@@ -127,6 +127,27 @@ class TestSecretMetadataNormalization:
         assert data["keyName"] == "PERSONEL_AC_TOKEN"
         assert data["provider"] == "OpenAI"
 
+    def test_create_bos_ad_key_name_den_turetilir(self, client, db):
+        token = self._setup(client, db)
+
+        resp = self._create(client, token, name="   ", keyName="openai api key")
+
+        assert resp.status_code == 200
+        assert resp.json()["name"] == "Openai Api Key"
+
+    def test_update_bos_ad_key_name_den_turetilir(self, client, db):
+        token = self._setup(client, db)
+        secret_id = self._create(client, token).json()["id"]
+
+        resp = client.patch(
+            f"/secrets/{secret_id}",
+            json={"name": "", "keyName": "yeni anahtar"},
+            headers=_auth_header(token),
+        )
+
+        assert resp.status_code == 200
+        assert resp.json()["name"] == "Yeni Anahtar"
+
     def test_create_gecersiz_key_name_422_doner(self, client, db):
         token = self._setup(client, db)
 

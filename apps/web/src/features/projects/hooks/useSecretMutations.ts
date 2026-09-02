@@ -218,5 +218,5 @@ export function useSecretMutations({
     [confirm, showToast, onError],
   );
 
-  return { submitting, encryptForActiveProject, createSecret, editSecret, deleteSecret, restoreVersion };
+  return { submitting, createSecret, editSecret, deleteSecret, restoreVersion };
 }

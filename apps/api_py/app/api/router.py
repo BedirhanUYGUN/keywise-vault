@@ -4,7 +4,6 @@ from app.api.routes import (
     audit,
     auth,
     client_errors,
-    dashboard,
     exports,
     imports,
     me,
@@ -32,4 +31,3 @@ api_router.include_router(imports.router)
 api_router.include_router(exports.router)
 api_router.include_router(audit.router)
 api_router.include_router(client_errors.router)
-api_router.include_router(dashboard.router)
