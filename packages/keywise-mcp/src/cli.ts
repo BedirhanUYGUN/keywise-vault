@@ -99,9 +99,18 @@ program
   .option("-p, --project <project>")
   .option("-e, --env <env>")
   .action(async (opts: { project?: string; env?: string }) => {
-    const items = await listSecrets(await resolveProject(opts.project), opts.env ? resolveEnv(opts.env) : undefined);
-    for (const s of items) console.log(`${s.keyName}\t${s.projectId}/${s.environment}\t${s.provider || "-"}${s.encryptionMode === "backend" ? "\t(eski format)" : ""}`);
-    if (!items.length) console.log("Anahtar yok.");
+    const env = opts.env ? resolveEnv(opts.env) : undefined;
+    // -p yoksa tum projeler: "hangisi nerede" sorusu tek komutla cevaplanir.
+    const projects = opts.project ? [await resolveProject(opts.project)] : await api.projects();
+    let total = 0;
+    for (const p of projects) {
+      const items = await listSecrets(p, env);
+      for (const s of items) {
+        total += 1;
+        console.log(`${s.keyName}\t${s.projectId}/${s.environment}\t${s.provider || "-"}${s.encryptionMode === "backend" ? "\t(eski format)" : ""}`);
+      }
+    }
+    if (!total) console.log("Anahtar yok.");
   });
 
 program
@@ -172,5 +181,7 @@ program.command("mcp").description("MCP sunucusunu (stdio) baslat — Claude Cod
 
 program.parseAsync(process.argv).catch((err: unknown) => {
   console.error(err instanceof Error ? err.message : String(err));
-  process.exit(1);
+  // process.exit() native handle'lar (keyring) kapanmadan cikip libuv assert'i
+  // tetikliyor; exitCode ile dogal kapanis.
+  process.exitCode = 1;
 });
