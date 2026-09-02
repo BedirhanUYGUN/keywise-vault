@@ -55,7 +55,7 @@ export function RecoveryKitModal({ open, recoveryKey, email, onDone }: RecoveryK
 
   const handleDownload = () => {
     const content = [
-      "Keywise Kurtarma Anahtari",
+      "Keywise Kurtarma Anahtarı",
       "==========================",
       "",
       `Hesap: ${email}`,
@@ -63,8 +63,8 @@ export function RecoveryKitModal({ open, recoveryKey, email, onDone }: RecoveryK
       "",
       recoveryKey,
       "",
-      "Bu anahtar sifrenizi unuttugunuzda vault'unuzu geri almanin TEK yoludur.",
-      "Guvenli bir yerde saklayin (sifre yoneticisi, kasa). Kimseyle paylasmayin.",
+      "Bu anahtar şifrenizi unuttuğunuzda vault'unuzu geri almanın TEK yoludur.",
+      "Güvenli bir yerde saklayın (şifre yöneticisi, kasa). Kimseyle paylaşmayın.",
     ].join("\n");
     const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);

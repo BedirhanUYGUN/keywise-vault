@@ -170,7 +170,7 @@ describe("SettingsPage", () => {
   });
 
   it("yanlis mevcut sifreyi vault dogrulamasindan anlar", async () => {
-    mockPrepareCredentialChange.mockRejectedValueOnce(new Error("Vault anahtari gecersiz."));
+    mockPrepareCredentialChange.mockRejectedValueOnce(new Error("Vault anahtarı geçersiz."));
     const user = userEvent.setup();
     render(<SettingsPage />);
 

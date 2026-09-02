@@ -98,7 +98,7 @@ export function SettingsPage() {
       setVaultUpdatedAt(profile.updatedAt ?? null);
     } catch (error) {
       if (error instanceof Error) {
-        showToast(error.message || "Vault durumu yuklenemedi", "error");
+        showToast(error.message || "Vault durumu yüklenemedi", "error");
       }
     }
   }, [showToast, user]);
@@ -176,7 +176,7 @@ export function SettingsPage() {
       try {
         prepared = await prepareCredentialChange({ currentPassword, newPassword });
       } catch (error) {
-        if (error instanceof Error && error.message === "Vault anahtari gecersiz.") {
+        if (error instanceof Error && error.message === "Vault anahtarı geçersiz.") {
           setPasswordError("Mevcut şifre hatalı.");
           return;
         }
@@ -220,7 +220,7 @@ export function SettingsPage() {
       setRecoveryKit(key);
       await loadVaultProfile();
     } catch (error) {
-      if (error instanceof Error && error.message === "Vault anahtari gecersiz.") {
+      if (error instanceof Error && error.message === "Vault anahtarı geçersiz.") {
         setRecoveryRotateError("Şifre hatalı.");
       } else if (error instanceof Error) {
         setRecoveryRotateError(error.message || "Kurtarma anahtarı yenilenemedi.");

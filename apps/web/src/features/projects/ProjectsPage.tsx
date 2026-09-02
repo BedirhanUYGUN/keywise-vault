@@ -438,7 +438,7 @@ export function ProjectsPage() {
   };
 
   const encryptForActiveProject = async (value: string, allowCreate: boolean) => {
-    if (!activeProject || !user) throw new Error("Aktif proje bulunamadi.");
+    if (!activeProject || !user) throw new Error("Aktif proje bulunamadı.");
     const projectKey = await getProjectVaultKey({
       projectId: activeProject.id,
       userId: user.id,
@@ -700,7 +700,7 @@ export function ProjectsPage() {
     conflictStrategy: "skip" | "overwrite";
     tags: string[];
   }): Promise<ImportCommitResponse> => {
-    if (!activeProject || !user) throw new Error("Aktif proje bulunamadi.");
+    if (!activeProject || !user) throw new Error("Aktif proje bulunamadı.");
     const projectKey = await getProjectVaultKey({
       projectId: activeProject.id,
       userId: user.id,
@@ -758,7 +758,7 @@ export function ProjectsPage() {
     format: "env" | "json";
     tag?: string;
   }) => {
-    if (!activeProject || !user) throw new Error("Aktif proje bulunamadi.");
+    if (!activeProject || !user) throw new Error("Aktif proje bulunamadı.");
     const environments = params.scope === "all" ? envTabs : [params.env];
     const rows: SecretExportRow[] = [];
     const skippedKeys: string[] = [];

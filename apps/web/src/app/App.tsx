@@ -36,7 +36,7 @@ function ProtectedLayout() {
 function RouteFallback() {
   return (
     <div className="flex min-h-[16rem] items-center justify-center">
-      <Spinner text="Sayfa yukleniyor..." />
+      <Spinner text="Sayfa yükleniyor…" />
     </div>
   );
 }

@@ -177,7 +177,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       let identity: { profile: VaultProfilePayload; privateKey: CryptoKey; recoveryKey: string };
       if (legacyProfile && !params.resetIdentity) {
         if (!params.legacyVaultPassword) {
-          throw new Error("Eski vault sifresi gerekli.");
+          throw new Error("Eski vault şifresi gerekli.");
         }
         identity = await migrateLegacyVaultProfile({
           legacyProfile,

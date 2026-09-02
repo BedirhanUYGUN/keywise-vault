@@ -42,7 +42,7 @@ function formatRelative(now: number, ts: number): string {
   return `${day} gun once`;
 }
 
-export function ActivityFeed({ events, emptyLabel = "Henuz aktivite yok." }: Props) {
+export function ActivityFeed({ events, emptyLabel = "Henüz aktivite yok." }: Props) {
   const [now, setNow] = useState<number>(() => Date.now());
 
   useEffect(() => {

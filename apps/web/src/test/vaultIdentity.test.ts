@@ -32,7 +32,7 @@ describe("vaultIdentity (zkn-v1, legacy)", () => {
     ).resolves.toBeDefined();
     await expect(
       unlockVaultIdentity(identity.profile, "yanlis vault sifresi"),
-    ).rejects.toThrow("Vault sifresi gecersiz");
+    ).rejects.toThrow("Vault şifresi geçersiz");
   });
 
   it("wraps a project vault key for a user public key and unwraps it with the private key", async () => {
@@ -66,7 +66,7 @@ describe("vaultIdentity (zkn-v1, legacy)", () => {
 
     expect(changedProfile.publicKey).toEqual(identity.profile.publicKey);
     await expect(unlockVaultIdentity(changedProfile, currentPassword)).rejects.toThrow(
-      "Vault sifresi gecersiz",
+      "Vault şifresi geçersiz",
     );
     const unlocked = await unlockVaultIdentity(changedProfile, newPassword);
     await expect(unwrapProjectVaultKey(wrapped, unlocked.privateKey)).resolves.toBeDefined();
@@ -118,7 +118,7 @@ describe("vaultIdentity (zkn-v2, tek sifre modeli)", () => {
 
     const wrong = await deriveCredentialKeys("baska-sifre-Aa1!", email);
     await expect(unlockVaultIdentityWithKey(identity.profile, wrong.vaultKey)).rejects.toThrow(
-      "Vault anahtari gecersiz",
+      "Vault anahtarı geçersiz",
     );
     await expect(
       unlockVaultIdentityWithRecoveryKey(identity.profile, generateRecoveryKey()),

@@ -187,7 +187,7 @@ export function ExportModal({
             size="sm"
           >
             <Copy className="h-4 w-4" />
-            {loading ? "Yukleniyor..." : "Panoya Kopyala"}
+            {loading ? "Yükleniyor…" : "Panoya Kopyala"}
           </Button>
           <Button
             variant="outline"
@@ -196,10 +196,10 @@ export function ExportModal({
             size="sm"
           >
             <Download className="h-4 w-4" />
-            {loading ? "Yukleniyor..." : "Dosya Indir"}
+            {loading ? "Yükleniyor…" : "Dosya İndir"}
           </Button>
           <Button variant="ghost" onClick={handleClose} size="sm">
-            Iptal
+            İptal
           </Button>
         </div>
       </div>

@@ -124,7 +124,7 @@ export function LiveDashboard() {
               CANLI
             </div>
             <h2 className="mt-2 text-lg font-semibold text-[var(--foreground)]">
-              Erisim aginiz
+              Erişim ağınız
             </h2>
             <p className="mt-0.5 max-w-md text-sm text-[var(--muted-foreground)]">
               Secret olaylari yorungede ilerler; her etkilesim merkezden bir nabiz cikarir.
@@ -145,8 +145,8 @@ export function LiveDashboard() {
               events={events}
               emptyLabel={
                 errored
-                  ? "Aktivite yuklenemedi. Otomatik yeniden denenecek."
-                  : "Henuz aktivite yok."
+                  ? "Aktivite yüklenemedi. Otomatik yeniden denenecek."
+                  : "Henüz aktivite yok."
               }
             />
           </div>

@@ -49,7 +49,7 @@ export type EstablishVaultResult =
   | { kind: "legacy"; profile: VaultProfilePayload };
 
 export class VaultLockedError extends Error {
-  constructor(message = "Vault kilitli. Devam etmek icin sifrenizi girin.") {
+  constructor(message = "Vault kilitli. Devam etmek için şifrenizi girin.") {
     super(message);
     this.name = "VaultLockedError";
   }
@@ -271,10 +271,10 @@ export async function unlockVaultWithPassword(password: string): Promise<void> {
   const credentials = await deriveCredentialKeys(password, sessionIdentity.email);
   const result = await establishVaultSession(credentials);
   if (result.kind === "legacy") {
-    throw new Error("Vault profili eski surumde. Cikis yapip yeniden giris yapin.");
+    throw new Error("Vault profili eski sürümde. Çıkış yapıp yeniden giriş yapın.");
   }
   if (result.kind === "unconfigured") {
-    throw new Error("Vault profili bulunamadi. Cikis yapip yeniden giris yapin.");
+    throw new Error("Vault profili bulunamadı. Çıkış yapıp yeniden giriş yapın.");
   }
 }
 
@@ -369,7 +369,7 @@ async function loadProjectVaultKey(
       throw new Error(`Project vault key alinamadi${reason}`);
     }
     if (!params.allowCreate && !(await canBootstrapProjectKey(params.projectId))) {
-      throw new Error("Project vault key bulunamadi. Proje yoneticisi bu kullanici icin key paylasmali.");
+      throw new Error("Project vault key bulunamadı. Proje yöneticisi bu kullanıcı için key paylaşmalı.");
     }
   }
 
@@ -399,7 +399,7 @@ async function ensureUnlocked(
   }
   const password = await promptUnlockPassword();
   if (!password) {
-    throw new VaultLockedError("Vault kilidi acilmadi.");
+    throw new VaultLockedError("Vault kilidi açılmadı.");
   }
   await unlockVaultWithPassword(password);
   if (!cachedProfile || !cachedPrivateKey) {

@@ -43,7 +43,7 @@ export function LegacyMigrationModal({ open, hasLegacyVault, onComplete, onLogou
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
       setError(
-        message === "Vault sifresi gecersiz."
+        message === "Vault şifresi geçersiz."
           ? "Eski vault şifresi hatalı."
           : message || "Geçiş tamamlanamadı. Tekrar deneyin.",
       );

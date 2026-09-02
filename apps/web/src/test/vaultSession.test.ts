@@ -87,7 +87,7 @@ describe("vaultSession (zkn-v2)", () => {
     mockFetchVaultProfile.mockResolvedValue({ configured: true, ...identity.profile });
     const wrong = await deriveCredentialKeys("Yanlis-Sifre-1!", EMAIL);
 
-    await expect(establishVaultSession(wrong)).rejects.toThrow("Vault anahtari gecersiz");
+    await expect(establishVaultSession(wrong)).rejects.toThrow("Vault anahtarı geçersiz");
     expect(mockSaveVaultProfile).not.toHaveBeenCalled();
     expect(getVaultStatus()).toBe("locked");
   });
@@ -118,7 +118,7 @@ describe("vaultSession (zkn-v2)", () => {
 
     await expect(
       getProjectVaultKey({ projectId: "p1", userId: "u1", allowCreate: false }),
-    ).rejects.toThrow("Project vault key bulunamadi");
+    ).rejects.toThrow("Project vault key bulunamadı");
     expect(mockSaveProjectVaultKey).not.toHaveBeenCalled();
   });
 
@@ -129,7 +129,7 @@ describe("vaultSession (zkn-v2)", () => {
 
     await expect(
       getProjectVaultKey({ projectId: "p1", userId: "u1", allowCreate: false }),
-    ).rejects.toThrow("Project vault key bulunamadi");
+    ).rejects.toThrow("Project vault key bulunamadı");
     expect(mockSaveProjectVaultKey).not.toHaveBeenCalled();
   });
 
@@ -228,7 +228,7 @@ describe("vaultSession (zkn-v2)", () => {
         legacyVaultPassword: "yanlis",
         credentials,
       }),
-    ).rejects.toThrow("Vault sifresi gecersiz");
+    ).rejects.toThrow("Vault şifresi geçersiz");
   });
 
   it("prepares a credential change: verifies current password, rewraps for the new one", async () => {
@@ -236,7 +236,7 @@ describe("vaultSession (zkn-v2)", () => {
 
     await expect(
       prepareCredentialChange({ currentPassword: "Yanlis-Sifre-1!", newPassword: "Yeni-Sifre-2027!" }),
-    ).rejects.toThrow("Vault anahtari gecersiz");
+    ).rejects.toThrow("Vault anahtarı geçersiz");
 
     const prepared = await prepareCredentialChange({ currentPassword: PASSWORD, newPassword: "Yeni-Sifre-2027!" });
     expect(prepared.currentAuthKey).toBe(credentials.authKey);

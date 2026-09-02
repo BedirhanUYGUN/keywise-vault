@@ -95,7 +95,7 @@ export function ImportModal({
 
   const handleCommit = async () => {
     if (!preview || preview.pairs.length === 0) {
-      setErrorMessage("Iceri aktarilacak key bulunamadi.");
+      setErrorMessage("İçeri aktarılacak key bulunamadı.");
       return;
     }
 
@@ -116,11 +116,11 @@ export function ImportModal({
       // Gercek hata (failed) varsa basariyi maskeleme: warning goster.
       if (result.failed > 0) {
         showToast(
-          `Iceri aktarim tamamlandi: ${result.inserted} eklendi, ${result.failed} eklenemedi`,
+          `İçeri aktarım tamamlandı: ${result.inserted} eklendi, ${result.failed} eklenemedi`,
           "warning",
         );
       } else {
-        showToast("Iceri aktarim islemi tamamlandi", "success");
+        showToast("İçeri aktarım işlemi tamamlandı", "success");
       }
     } catch (err) {
       if (err instanceof Error) setErrorMessage(err.message);
@@ -159,7 +159,7 @@ export function ImportModal({
   }
 
   return (
-    <Modal open={open} onClose={handleClose} title="Iceri Aktar" busy={loading}>
+    <Modal open={open} onClose={handleClose} title="İçeri Aktar" busy={loading}>
       <div className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="import-environment">Ortam</Label>
@@ -225,10 +225,10 @@ export function ImportModal({
             disabled={loading || !preview || preview.pairs.length === 0}
           >
             <Upload className="h-4 w-4" />
-            {loading ? "Yukleniyor..." : "Iceri Aktar"}
+            {loading ? "Yükleniyor…" : "İçeri Aktar"}
           </Button>
           <Button variant="ghost" size="sm" onClick={handleClose}>
-            Iptal
+            İptal
           </Button>
         </div>
       </div>

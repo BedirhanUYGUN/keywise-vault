@@ -212,7 +212,7 @@ describe("CommandPalette", () => {
   it("asks for the login password inline when the vault is locked", async () => {
     mockGetProjectVaultKey.mockImplementationOnce(async (_params, prompt) => {
       const password = await (prompt as () => Promise<string | null>)();
-      if (password !== "Sifre-1!") throw new Error("Vault kilidi acilmadi.");
+      if (password !== "Sifre-1!") throw new Error("Vault kilidi açılmadı.");
       return { type: "secret" };
     });
     const user = userEvent.setup();

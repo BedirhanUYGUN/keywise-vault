@@ -167,7 +167,7 @@ export async function unlockVaultIdentityWithKey(
   try {
     return { privateKey: await decryptPrivateKey(profile.encryptedPrivateKey, vaultKey) };
   } catch {
-    throw new Error("Vault anahtari gecersiz.");
+    throw new Error("Vault anahtarı geçersiz.");
   }
 }
 
@@ -311,7 +311,7 @@ export async function unlockVaultIdentity(
     );
     return { privateKey: await decryptPrivateKey(profile.encryptedPrivateKey, wrappingKey) };
   } catch {
-    throw new Error("Vault sifresi gecersiz.");
+    throw new Error("Vault şifresi geçersiz.");
   }
 }
 

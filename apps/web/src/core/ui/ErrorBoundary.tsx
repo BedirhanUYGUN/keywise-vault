@@ -36,7 +36,7 @@ export class ErrorBoundary extends Component<Props, State> {
             Beklenmeyen bir hata olustu.
           </h1>
           <p className="max-w-md text-sm text-[var(--muted-foreground)]">
-            Sayfa yuklenirken bir sorun olustu. Islem tekrarlanabilir; sorun devam ederse hata kodu loglarda izlenebilir.
+            Sayfa yüklenirken bir sorun oluştu. İşlem tekrarlanabilir; sorun devam ederse hata kodu loglarda izlenebilir.
           </p>
         </div>
       );

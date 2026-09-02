@@ -44,7 +44,7 @@ function openDb(): Promise<IDBDatabase> {
       }
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("IndexedDB acilamadi."));
+    request.onerror = () => reject(request.error ?? new Error("IndexedDB açılamadı."));
     request.onblocked = () => reject(new Error("IndexedDB bloklandi."));
   });
 }
@@ -59,7 +59,7 @@ function runTx<T>(
         const tx = db.transaction(STORE_NAME, mode);
         const request = op(tx.objectStore(STORE_NAME));
         request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error ?? new Error("IndexedDB islemi basarisiz."));
+        request.onerror = () => reject(request.error ?? new Error("IndexedDB işlemi başarısız."));
         tx.oncomplete = () => db.close();
         tx.onabort = () => db.close();
       }),

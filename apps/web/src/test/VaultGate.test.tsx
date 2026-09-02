@@ -77,7 +77,7 @@ describe("VaultGate", () => {
       password: "raw",
       credentials: {},
     };
-    mockCompleteMigration.mockRejectedValueOnce(new Error("Vault sifresi gecersiz."));
+    mockCompleteMigration.mockRejectedValueOnce(new Error("Vault şifresi geçersiz."));
     mockCompleteMigration.mockResolvedValueOnce(undefined);
     const user = userEvent.setup();
     render(<VaultGate />);

@@ -130,7 +130,7 @@ describe("KeysPage", () => {
   it("shows the unlock prompt when the vault is locked and retries after the password", async () => {
     mockGetProjectVaultKey.mockImplementationOnce(async (_params, prompt) => {
       const password = await (prompt as () => Promise<string | null>)();
-      if (!password) throw new Error("Vault kilidi acilmadi.");
+      if (!password) throw new Error("Vault kilidi açılmadı.");
       return { type: "secret" };
     });
     const user = userEvent.setup();

@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@core
 import { FolderKey, Loader2 } from "lucide-react";
 
 const purposeOptions: Array<{ label: string; value: RegisterPurpose }> = [
-  { label: "Personel", value: "personal" },
+  { label: "Bireysel", value: "personal" },
   { label: "Organizasyon", value: "organization" },
 ];
 
@@ -224,6 +224,11 @@ export function RegisterPage() {
                 <Select value={purpose} onChange={(e) => setPurpose(e.target.value as RegisterPurpose)} disabled={loading}>
                   {purposeOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </Select>
+                <p className="text-xs text-[var(--muted-foreground)]">
+                  {purpose === "personal"
+                    ? "Bireysel kullanım: anahtarlar yalnızca size ait olur, ekip yönetimi ekranları gizlenir."
+                    : "Organizasyon: anahtarları ekiple paylaşır, kullanıcı ve erişim yönetimi açılır."}
+                </p>
               </div>
 
               {purpose === "organization" && (

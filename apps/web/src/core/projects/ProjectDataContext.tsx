@@ -36,7 +36,7 @@ export function ProjectDataProvider({
       setProjects(rows);
     } catch (err) {
       setProjects([]);
-      setError(err instanceof Error ? err.message : "Projeler yuklenemedi.");
+      setError(err instanceof Error ? err.message : "Projeler yüklenemedi.");
     } finally {
       setLoading(false);
     }

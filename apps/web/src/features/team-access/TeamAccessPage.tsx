@@ -334,7 +334,7 @@ export function TeamAccessPage() {
   const handleWrapProjectVaultKey = async (member: ProjectVaultMemberStatus) => {
     if (!selected || !user) return;
     if (!member.publicKey) {
-      showToast("Uye once kendi vault kurulumunu tamamlamali", "error");
+      showToast("Üye önce kendi vault kurulumunu tamamlamalı", "error");
       return;
     }
 
@@ -351,7 +351,7 @@ export function TeamAccessPage() {
         userId: member.userId,
         encryptedProjectKey,
       });
-      showToast("Project vault key uye icin paylasildi", "success");
+      showToast("Project vault key üye için paylaşıldı", "success");
       await loadVaultMembers(selected.id);
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
@@ -844,10 +844,10 @@ export function TeamAccessPage() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3">
-                    {loadingVaultMembers && <Spinner text="Vault durumlari yukleniyor..." />}
+                    {loadingVaultMembers && <Spinner text="Vault durumları yükleniyor…" />}
                     {!loadingVaultMembers && vaultMembers.length === 0 && (
                       <p className="text-sm text-[var(--muted-foreground)]">
-                        Vault durumu bulunamadi.
+                        Vault durumu bulunamadı.
                       </p>
                     )}
                     {vaultMembers.map((member) => {
@@ -873,7 +873,7 @@ export function TeamAccessPage() {
                             {member.hasProjectKey ? "Key paylasildi" : "Key eksik"}
                           </Badge>
                           <div className="text-xs text-[var(--muted-foreground)] min-w-[130px]">
-                            {formatDateTimeTr(member.projectKeyUpdatedAt ?? null, "Guncelleme yok")}
+                            {formatDateTimeTr(member.projectKeyUpdatedAt ?? null, "Güncelleme yok")}
                           </div>
                           <Button
                             size="sm"
@@ -1041,7 +1041,7 @@ export function TeamAccessPage() {
                     </code>
                     <p className="text-xs text-[var(--muted-foreground)]">
                       Bu deger sadece bir kez gosterilir. Plaintext export gecici olarak kapali; tokeni ileride
-                      sifreli otomasyon akisi icin saklayin.
+                      şifreli otomasyon akışı için saklayın.
                     </p>
                   </div>
                 )}
@@ -1095,7 +1095,7 @@ export function TeamAccessPage() {
       <Modal
         open={vaultPrompt !== null}
         onClose={closeVaultPrompt}
-        title="Vault Sifresi"
+        title="Vault Şifresi"
       >
         <form
           className="space-y-4"
@@ -1105,7 +1105,7 @@ export function TeamAccessPage() {
           }}
         >
           <p className="text-sm text-[var(--muted-foreground)]">
-            Project key'i uye icin wrap etmek uzere vault sifrenizi girin.
+            Project key'i üye için wrap etmek üzere vault şifrenizi girin.
           </p>
           <div className="space-y-1.5">
             <Label htmlFor="team-vault-password">Vault sifresi</Label>

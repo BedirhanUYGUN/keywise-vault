@@ -66,7 +66,7 @@ describe("ImportModal", () => {
 
     await waitFor(() => expect(screen.getByText("2 cift")).toBeInTheDocument());
 
-    const importButtons = screen.getAllByRole("button", { name: /Iceri Aktar/i });
+    const importButtons = screen.getAllByRole("button", { name: /İçeri Aktar/i });
     const commitButton = importButtons.find((btn) => !btn.hasAttribute("disabled"));
     expect(commitButton).toBeDefined();
     await user.click(commitButton!);
@@ -93,7 +93,7 @@ describe("ImportModal", () => {
     });
 
     expect(defaultProps.onImported).toHaveBeenCalled();
-    expect(mockShowToast).toHaveBeenCalledWith("Iceri aktarim islemi tamamlandi", "success");
+    expect(mockShowToast).toHaveBeenCalledWith("İçeri aktarım işlemi tamamlandı", "success");
   });
 
   it("gercek hata (failed) varsa basariyi maskelemez, uyari gosterir", async () => {
@@ -116,7 +116,7 @@ describe("ImportModal", () => {
 
     await waitFor(() => expect(screen.getByText("2 cift")).toBeInTheDocument());
 
-    const importButtons = screen.getAllByRole("button", { name: /Iceri Aktar/i });
+    const importButtons = screen.getAllByRole("button", { name: /İçeri Aktar/i });
     const commitButton = importButtons.find((btn) => !btn.hasAttribute("disabled"));
     await user.click(commitButton!);
 
@@ -125,7 +125,7 @@ describe("ImportModal", () => {
     });
     // Basari toast'i DEGIL, warning gosterilmeli (sessiz veri kaybi maskelenmez).
     expect(mockShowToast).toHaveBeenCalledWith(
-      "Iceri aktarim tamamlandi: 1 eklendi, 1 eklenemedi",
+      "İçeri aktarım tamamlandı: 1 eklendi, 1 eklenemedi",
       "warning",
     );
   });
