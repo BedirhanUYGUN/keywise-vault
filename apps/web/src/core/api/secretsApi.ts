@@ -89,6 +89,7 @@ export function restoreSecretVersion(params: { secretId: string; version: number
 
 export function searchSecrets(params: {
   query: string;
+  project?: string;
   provider?: string;
   tag?: string;
   environment?: Environment;
@@ -100,6 +101,7 @@ export function searchSecrets(params: {
   return request<PaginatedResponse<Secret>>("/search", {
     query: {
       q: params.query,
+      project: params.project,
       provider: params.provider,
       tag: params.tag,
       environment: params.environment,

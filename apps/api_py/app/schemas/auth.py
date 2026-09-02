@@ -1,11 +1,12 @@
 from datetime import datetime
 from enum import Enum
-import re
 from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, EmailStr, model_validator
 
+from app.core.passwords import password_strength_error
 from app.db.models.enums import RoleEnum
+from app.schemas.vault import VaultProfileUpsertRequest
 
 
 class AssignmentOut(BaseModel):
@@ -53,23 +54,40 @@ class PasswordResetRequestSchema(BaseModel):
     email: EmailStr
 
 
+class PasswordResetPrepareSchema(BaseModel):
+    token: str
+
+
 class PasswordResetConfirmSchema(BaseModel):
     token: str
     newPassword: str
+    # ADR-009: kurtarma anahtariyla yeniden sarilmis vault profili (ayni
+    # publicKey). Verilmez ve discardVault=True ise vault kimligi silinir.
+    vaultProfile: Optional[VaultProfileUpsertRequest] = None
+    discardVault: bool = False
 
     @model_validator(mode="after")
     def validate_password(self):
-        pw = self.newPassword or ""
-        if len(pw) < 8:
-            raise ValueError("password must be at least 8 characters")
-        if not re.search(r"[a-z]", pw):
-            raise ValueError("password must include at least one lowercase character")
-        if not re.search(r"[A-Z]", pw):
-            raise ValueError("password must include at least one uppercase character")
-        if not re.search(r"\d", pw):
-            raise ValueError("password must include at least one digit")
-        if not re.search(r"[^A-Za-z0-9]", pw):
-            raise ValueError("password must include at least one special character")
+        problem = password_strength_error(self.newPassword or "")
+        if problem:
+            raise ValueError(problem)
+        if self.vaultProfile is not None and self.discardVault:
+            raise ValueError("vaultProfile and discardVault are mutually exclusive")
+        return self
+
+
+class CredentialsChangeRequest(BaseModel):
+    """Sifre hash'i + vault profili tek transaction'da degisir (ADR-009)."""
+
+    currentPassword: str
+    newPassword: str
+    vaultProfile: VaultProfileUpsertRequest
+
+    @model_validator(mode="after")
+    def validate_password(self):
+        problem = password_strength_error(self.newPassword or "")
+        if problem:
+            raise ValueError(problem)
         return self
 
 
@@ -117,16 +135,9 @@ class RegisterRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_flow(self):
-        if len(self.password or "") < 8:
-            raise ValueError("password must be at least 8 characters")
-        if not re.search(r"[a-z]", self.password):
-            raise ValueError("password must include at least one lowercase character")
-        if not re.search(r"[A-Z]", self.password):
-            raise ValueError("password must include at least one uppercase character")
-        if not re.search(r"\d", self.password):
-            raise ValueError("password must include at least one digit")
-        if not re.search(r"[^A-Za-z0-9]", self.password):
-            raise ValueError("password must include at least one special character")
+        problem = password_strength_error(self.password or "")
+        if problem:
+            raise ValueError(problem)
         if self.purpose == RegisterPurposeEnum.organization:
             if self.organizationMode == "create":
                 if not (self.organizationName and self.organizationName.strip()):

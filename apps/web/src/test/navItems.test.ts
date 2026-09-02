@@ -15,9 +15,9 @@ function makeUser(overrides: Partial<User> = {}): User {
 }
 
 describe("visibleNavItemsFor", () => {
-  it("bireysel hesapta company sayfalarini gizler, Gecmisim'i gosterir", () => {
+  it("bireysel hesapta sidebar Anahtarlar · Projeler · Ayarlar olur", () => {
     const items = visibleNavItemsFor(makeUser({ accountType: "personal" })).map((i) => i.to);
-    expect(items).toEqual(["/", "/search", "/activity", "/settings"]);
+    expect(items).toEqual(["/", "/projects", "/settings"]);
   });
 
   it("accountType eksikse (eski oturum payload'i) bireysel sayilir", () => {
@@ -33,8 +33,8 @@ describe("visibleNavItemsFor", () => {
     ).map((i) => i.to);
     expect(items).toEqual([
       "/",
+      "/projects",
       "/team-access",
-      "/search",
       "/activity",
       "/settings",
       "/users",

@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { registerWithProfile, resendEmailVerification, type RegisterOrganizationMode, type RegisterPurpose } from "@core/api/client";
+import { validatePasswordStrength } from "@core/auth/passwordRules";
+import { deriveCredentialKeys } from "@core/crypto/vaultIdentity";
 import { Button } from "@core/ui/Button";
 import { Input } from "@core/ui/Input";
 import { Label } from "@core/ui/Label";
@@ -82,8 +84,9 @@ export function RegisterPage() {
       setErrorMessage("Tüm alanlar zorunludur.");
       return;
     }
-    if (password.trim().length < 8) {
-      setErrorMessage("Şifre en az 8 karakter olmalıdır.");
+    const passwordProblem = validatePasswordStrength(password);
+    if (passwordProblem) {
+      setErrorMessage(passwordProblem);
       return;
     }
     if (purpose === "organization" && organizationMode === "create" && !organizationName.trim()) {
@@ -97,11 +100,14 @@ export function RegisterPage() {
 
     setLoading(true);
     try {
+      // ADR-009: sunucuya ham sifre degil turetilmis authKey gider; vault
+      // anahtari ilk giriste ayni sifreden turetilir.
+      const credentials = await deriveCredentialKeys(password, email.trim());
       const result = await registerWithProfile({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         email: email.trim(),
-        password,
+        password: credentials.authKey,
         purpose,
         organizationMode: purpose === "organization" ? organizationMode : "create",
         organizationName: purpose === "organization" && organizationMode === "create" ? organizationName.trim() : undefined,

@@ -73,6 +73,7 @@ class TestLogin:
             lambda: SimpleNamespace(
                 SUPABASE_AUTH_ENABLED=True,
                 ACCESS_TOKEN_EXPIRE_MINUTES=30,
+                REFRESH_TOKEN_EXPIRE_DAYS=30,
             ),
         )
 

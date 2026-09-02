@@ -34,6 +34,7 @@ export {
   requestPasswordReset,
   verifyEmail,
   resendEmailVerification,
+  prepareResetPassword,
   updatePasswordFromRecovery,
 } from "./auth";
 export type {
@@ -41,6 +42,7 @@ export type {
   RegisterOrganizationMode,
   RegisterRequestPayload,
   RegisterResponse,
+  PasswordResetPrepareResponse,
 } from "./auth";
 
 export {
@@ -51,6 +53,7 @@ export {
   revokeSession,
   revokeAllSessions,
   changePassword,
+  changeCredentials,
   fetchRecentActivity,
 } from "./meApi";
 export type { RecentActivityEvent } from "./meApi";

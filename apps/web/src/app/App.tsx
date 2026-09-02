@@ -8,12 +8,14 @@ import { AppUiProvider } from "@core/ui/AppUiContext";
 import { ErrorBoundary } from "@core/ui/ErrorBoundary";
 import { Spinner } from "@core/ui/Spinner";
 import { ToastViewport } from "@core/ui/ToastViewport";
+import { VaultGate } from "@core/vault/VaultGate";
 import { LoginPage } from "@features/auth/LoginPage";
 import { ResetPasswordPage } from "@features/auth/ResetPasswordPage";
 import { RegisterPage } from "@features/auth/RegisterPage";
 import { VerifyEmailPage } from "@features/auth/VerifyEmailPage";
 
 const ActivityPage = lazy(() => import("@features/activity/ActivityPage").then((module) => ({ default: module.ActivityPage })));
+const KeysPage = lazy(() => import("@features/keys/KeysPage").then((module) => ({ default: module.KeysPage })));
 const AuditPage = lazy(() => import("@features/audit/AuditPage").then((module) => ({ default: module.AuditPage })));
 const NotFoundPage = lazy(() => import("@features/not-found/NotFoundPage").then((module) => ({ default: module.NotFoundPage })));
 const ProjectsPage = lazy(() => import("@features/projects/ProjectsPage").then((module) => ({ default: module.ProjectsPage })));
@@ -26,6 +28,7 @@ function ProtectedLayout() {
   return (
     <ProjectDataProvider enabled>
       <MainLayout />
+      <VaultGate />
     </ProjectDataProvider>
   );
 }
@@ -52,7 +55,7 @@ function App() {
 
               <Route element={<RequireAuth />}>
                 <Route element={<ProtectedLayout />}>
-                  <Route path="/" element={<Suspense fallback={<RouteFallback />}><ProjectsPage /></Suspense>} />
+                  <Route path="/" element={<Suspense fallback={<RouteFallback />}><KeysPage /></Suspense>} />
                   <Route path="/projects" element={<Suspense fallback={<RouteFallback />}><ProjectsPage /></Suspense>} />
                   <Route path="/search" element={<Suspense fallback={<RouteFallback />}><SearchPage /></Suspense>} />
                   <Route path="/activity" element={<Suspense fallback={<RouteFallback />}><ActivityPage /></Suspense>} />

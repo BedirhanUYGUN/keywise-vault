@@ -1,5 +1,6 @@
 import type { AccountType, Assignment, Role, SessionInfo, User, UserPreferences } from "../types";
 import { request } from "./http";
+import type { VaultProfileUpsertPayload } from "./vaultApi";
 
 export type MeResponse = {
   id: string;
@@ -66,6 +67,23 @@ export function revokeAllSessions() {
 export function changePassword(params: { currentPassword: string; newPassword: string }) {
   return request<{ ok: boolean }>("/me/password", {
     method: "PATCH",
+    body: params,
+  });
+}
+
+/**
+ * ADR-009: sifre hash'i ve vault profili TEK istekte degisir. Ikisi ayri
+ * giderse yarim guncelleme (yeni sifre + eski sargi) vault'u kilitler.
+ * `currentPassword`/`newPassword` turetilmis authKey'lerdir (legacy hesapta
+ * currentPassword ham sifre olabilir).
+ */
+export function changeCredentials(params: {
+  currentPassword: string;
+  newPassword: string;
+  vaultProfile: VaultProfileUpsertPayload;
+}) {
+  return request<{ ok: boolean }>("/me/credentials", {
+    method: "POST",
     body: params,
   });
 }

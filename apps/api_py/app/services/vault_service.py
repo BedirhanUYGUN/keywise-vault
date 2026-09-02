@@ -48,10 +48,12 @@ class VaultService:
         kdf: Dict[str, Any],
         kdf_name: str,
         public_key_curve: str,
+        recovery_envelope: Optional[Dict[str, Any]] = None,
+        commit: bool = True,
     ) -> Dict:
         # Capture the previous publicKey before upsert so the audit event can
         # signal whether this call actually rotated the user's vault identity
-        # key pair (a vault-password change produces a brand-new key pair).
+        # key pair (for example, an explicit forgotten-password reset).
         existing = get_user_vault_profile(self.db, user_id)
         previous_public_key = existing.get("publicKey") if existing else None
         rotated = (
@@ -64,6 +66,7 @@ class VaultService:
             public_key=public_key,
             encrypted_private_key=encrypted_private_key,
             kdf=kdf,
+            recovery_envelope=recovery_envelope,
         )
         add_audit_event(
             self.db,
@@ -75,10 +78,15 @@ class VaultService:
             metadata={
                 "publicKeyCurve": public_key_curve,
                 "kdf": kdf_name,
+                "scheme": encrypted_private_key.get("scheme"),
+                "hasRecoveryEnvelope": recovery_envelope is not None,
                 "rotated": rotated,
             },
         )
-        self.db.commit()
+        # commit=False: cagiran taraf (ornegin /me/credentials) sifre hash'i ile
+        # ayni transaction'da commit eder (UnitOfWork siniri).
+        if commit:
+            self.db.commit()
         return profile
 
     # ---- Project vault key (per-member) -------------------------------

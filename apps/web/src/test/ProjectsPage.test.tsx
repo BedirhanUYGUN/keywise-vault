@@ -371,7 +371,7 @@ describe("ProjectsPage", () => {
     });
   });
 
-  it("vault sifresi modalinda neden istendigini ve gecici tutuldugunu aciklar", async () => {
+  it("vault kilitliyken giris sifresini ister ve nedenini aciklar", async () => {
     const user = userEvent.setup();
     mockRevealSecretValue.mockResolvedValue({
       projectId: "p1",
@@ -398,8 +398,9 @@ describe("ProjectsPage", () => {
     await user.keyboard("{Enter}");
     await user.click(await screen.findByRole("button", { name: "Göster" }));
 
-    expect(await screen.findByText(/vault şifreniz sunucuya gönderilmez/i)).toBeInTheDocument();
-    expect(screen.getByText(/bu sekmede 1 saat açık tutulur/i)).toBeInTheDocument();
+    expect(await screen.findByText(/giriş şifreniz sunucuya gönderilmez/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Giriş şifreniz/i)).toBeInTheDocument();
+    expect(screen.queryByText(/vault şifresi/i)).not.toBeInTheDocument();
   });
 
   it("legacy secret reveal hatasini kullanicinin yapabilecegi aksiyona cevirir", async () => {

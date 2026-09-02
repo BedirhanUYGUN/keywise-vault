@@ -3,9 +3,14 @@ import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-route
 import { useAuth } from "../auth/AuthContext";
 import { useProjectData } from "../projects/ProjectDataContext";
 import { Modal } from "../ui/Modal";
+import { CommandPalette } from "../palette/CommandPalette";
 import { cn } from "../ui/cn";
 import {
   FolderKey,
+  Lock,
+  Plus,
+  Search,
+  LockOpen,
   LogOut,
   Menu,
   X,
@@ -17,7 +22,7 @@ import {
 import { isCompanyAccount, visibleNavItemsFor } from "./navItems";
 
 const pageTitles: Record<string, string> = {
-  "/": "Projeler",
+  "/": "Anahtarlar",
   "/projects": "Projeler",
   "/team-access": "Ekip & Erişim",
   "/organizations": "Ekip & Erişim",
@@ -49,10 +54,11 @@ function useTheme() {
 export function MainLayout() {
   const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
-  const { user, logout } = useAuth();
+  const { user, logout, vaultStatus, lockVaultNow } = useAuth();
   const { projects } = useProjectData();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const { theme, toggle: toggleTheme } = useTheme();
 
   useEffect(() => {
@@ -66,6 +72,12 @@ export function MainLayout() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // Ctrl/Cmd+K: her yerden ara / hizli ekle paleti.
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((prev) => !prev);
+        return;
+      }
       if (event.shiftKey && event.key === "?") {
         const target = event.target as HTMLElement | null;
         const tagName = target?.tagName ?? "";
@@ -189,6 +201,16 @@ export function MainLayout() {
               </button>
               <button
                 type="button"
+                onClick={lockVaultNow}
+                disabled={vaultStatus !== "unlocked"}
+                className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)] cursor-pointer disabled:cursor-default disabled:opacity-60"
+                title={vaultStatus === "unlocked" ? "Vault'u kilitle" : "Vault kilitli"}
+                aria-label={vaultStatus === "unlocked" ? "Vault'u kilitle" : "Vault kilitli"}
+              >
+                {vaultStatus === "unlocked" ? <LockOpen className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
                 onClick={logout}
                 className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--destructive)] cursor-pointer"
                 title="Oturumu kapat"
@@ -227,6 +249,25 @@ export function MainLayout() {
           <div className="flex items-center gap-2">
             <button
               type="button"
+              className="hidden items-center gap-2 rounded-md border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)] cursor-pointer sm:flex"
+              onClick={() => setPaletteOpen(true)}
+              title="Ara veya hızlı ekle (Ctrl+K)"
+            >
+              <Search className="h-4 w-4" />
+              <span>Ara / ekle</span>
+              <kbd className="rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 text-[10px]">Ctrl K</kbd>
+            </button>
+            <button
+              type="button"
+              className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)] cursor-pointer sm:hidden"
+              onClick={() => setPaletteOpen(true)}
+              title="Ara veya hızlı ekle"
+              aria-label="Ara veya hızlı ekle"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
               className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)] cursor-pointer"
               onClick={() => setShowShortcuts(true)}
               title="Klavye kısayolları"
@@ -251,10 +292,15 @@ export function MainLayout() {
         </div>
       </main>
 
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+
       {/* Shortcuts modal */}
       <Modal open={showShortcuts} onClose={() => setShowShortcuts(false)} title="Klavye Kısayolları">
         <div className="space-y-2">
           {[
+            { keys: ["Ctrl", "K"], desc: "Ara veya hızlı ekle paleti" },
+            { keys: ["Enter"], desc: "Palette: değeri panoya kopyala / kaydet" },
+            { keys: ["Shift", "Enter"], desc: "Palette: kaydı Projeler'de aç" },
             { keys: ["Shift", "?"], desc: "Bu pencereyi aç/kapat" },
           ].map((shortcut, i) => (
             <div key={i} className="flex items-center justify-between py-1">

@@ -438,3 +438,41 @@ class TestSecretCRUD:
         assert data2["total"] == 22
         assert len(data2["items"]) == 2
         assert data2["hasMore"] is False
+
+
+def test_search_proje_filtresi_ile_daraltilir(client, db):
+    admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+    p1 = _make_project(db, slug="proj-a", name="Proje A", created_by=str(admin.id))
+    p2 = _make_project(db, slug="proj-b", name="Proje B", created_by=str(admin.id))
+    _assign_member(db, project_id=p1.id, user_id=admin.id)
+    _assign_member(db, project_id=p2.id, user_id=admin.id)
+    token = _login(client, "admin@test.com")
+    for project in (p1, p2):
+        resp = client.post(
+            f"/projects/{project.slug}/secrets",
+            json={
+                "name": f"Key {project.slug}",
+                "provider": "Stripe",
+                "type": "key",
+                "environment": "dev",
+                "keyName": f"KEY_{project.slug.upper().replace('-', '_')}",
+                "encryptedValue": {
+                    "scheme": "zkn-v1",
+                    "algorithm": "AES-256-GCM",
+                    "nonce": "nonce",
+                    "ciphertext": "ciphertext",
+                },
+                "tags": [],
+                "notes": "",
+            },
+            headers=_auth_header(token),
+        )
+        assert resp.status_code == 200, resp.text
+
+    all_resp = client.get("/search", headers=_auth_header(token))
+    assert all_resp.status_code == 200
+    assert all_resp.json()["total"] == 2
+
+    one = client.get("/search?project=proj-b", headers=_auth_header(token))
+    assert one.status_code == 200
+    assert [item["projectId"] for item in one.json()["items"]] == ["proj-b"]

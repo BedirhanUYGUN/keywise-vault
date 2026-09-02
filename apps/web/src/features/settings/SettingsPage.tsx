@@ -1,18 +1,25 @@
 import { useCallback, useEffect, useState } from "react";
-import { Eye, EyeOff, KeyRound, Monitor, Save, Settings2, Shield, User } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Eye, EyeOff, KeyRound, Lock, Monitor, Save, Settings2, Shield, User } from "lucide-react";
 import {
-  changePassword,
+  changeCredentials,
   fetchSessions,
   fetchVaultProfile,
   revokeAllSessions,
   revokeSession,
-  saveVaultProfile,
   updatePreferences,
   updateProfile,
 } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
-import { createVaultIdentity, unlockVaultIdentity } from "@core/crypto/vaultIdentity";
-import { resetVaultSession } from "@core/crypto/vaultSession";
+import { validatePasswordStrength } from "@core/auth/passwordRules";
+import {
+  getVaultLockMode,
+  prepareCredentialChange,
+  rotateRecoveryKey,
+  setVaultLockMode,
+  type VaultLockMode,
+} from "@core/crypto/vaultSession";
+import { RecoveryKitModal } from "@core/vault/RecoveryKitModal";
 import { formatDateTimeTr } from "@core/format";
 import type { SessionInfo } from "@core/types";
 import { useAppUi } from "@core/ui/AppUiContext";
@@ -26,7 +33,7 @@ import { Spinner } from "@core/ui/Spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@core/ui/Tabs";
 
 export function SettingsPage() {
-  const { user, refreshUser } = useAuth();
+  const { user, refreshUser, vaultStatus, lockVaultNow } = useAuth();
   const { clipboardSeconds, setClipboardSeconds, showToast, confirm } = useAppUi();
 
   const [activeTab, setActiveTab] = useState("profil");
@@ -48,18 +55,15 @@ export function SettingsPage() {
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState("");
   const [vaultConfigured, setVaultConfigured] = useState(false);
+  const [vaultRecoveryConfigured, setVaultRecoveryConfigured] = useState(false);
   const [vaultUpdatedAt, setVaultUpdatedAt] = useState<string | null>(null);
-  const [vaultPassword, setVaultPassword] = useState("");
-  const [vaultPasswordConfirm, setVaultPasswordConfirm] = useState("");
-  const [savingVault, setSavingVault] = useState(false);
-  const [vaultError, setVaultError] = useState("");
-  // Vault password rotation (only meaningful when vault is already configured).
-  const [vaultRotateOpen, setVaultRotateOpen] = useState(false);
-  const [vaultCurrentPassword, setVaultCurrentPassword] = useState("");
-  const [vaultNewPassword, setVaultNewPassword] = useState("");
-  const [vaultNewPasswordConfirm, setVaultNewPasswordConfirm] = useState("");
-  const [savingVaultRotation, setSavingVaultRotation] = useState(false);
-  const [vaultRotateError, setVaultRotateError] = useState("");
+  const [lockMode, setLockMode] = useState<VaultLockMode>(() => getVaultLockMode());
+  // Kurtarma anahtari yenileme: mevcut sifre dogrulanir, yeni anahtar bir kez gosterilir.
+  const [recoveryRotateOpen, setRecoveryRotateOpen] = useState(false);
+  const [recoveryRotatePassword, setRecoveryRotatePassword] = useState("");
+  const [rotatingRecovery, setRotatingRecovery] = useState(false);
+  const [recoveryRotateError, setRecoveryRotateError] = useState("");
+  const [recoveryKit, setRecoveryKit] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -90,6 +94,7 @@ export function SettingsPage() {
     try {
       const profile = await fetchVaultProfile();
       setVaultConfigured(profile.configured);
+      setVaultRecoveryConfigured(Boolean(profile.recoveryEnvelope));
       setVaultUpdatedAt(profile.updatedAt ?? null);
     } catch (error) {
       if (error instanceof Error) {
@@ -153,17 +158,40 @@ export function SettingsPage() {
       setPasswordError("Yeni şifreler eşleşmiyor.");
       return;
     }
-    if (newPassword.length < 8) {
-      setPasswordError("Yeni şifre en az 8 karakter olmalıdır.");
+    const problem = validatePasswordStrength(newPassword);
+    if (problem) {
+      setPasswordError(problem);
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPasswordError("Yeni şifre mevcut şifre ile aynı olamaz.");
       return;
     }
     try {
       setSavingPassword(true);
-      await changePassword({ currentPassword, newPassword });
+      // ADR-009: sifre = vault anahtari. Mevcut sifreyle vault dogrulanir,
+      // private key yeni sifreyle yeniden sarilir ve sifre hash'i ile birlikte
+      // TEK istekte gider; proje erisimleri degismez.
+      let prepared;
+      try {
+        prepared = await prepareCredentialChange({ currentPassword, newPassword });
+      } catch (error) {
+        if (error instanceof Error && error.message === "Vault anahtari gecersiz.") {
+          setPasswordError("Mevcut şifre hatalı.");
+          return;
+        }
+        throw error;
+      }
+      await changeCredentials({
+        currentPassword: prepared.currentAuthKey,
+        newPassword: prepared.newAuthKey,
+        vaultProfile: prepared.profile,
+      });
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      showToast("Şifre başarıyla değiştirildi", "success");
+      await loadVaultProfile();
+      showToast("Şifre değiştirildi. Vault erişiminiz korundu.", "success");
     } catch (error) {
       if (error instanceof Error) {
         setPasswordError(error.message || "Şifre değiştirilemedi.");
@@ -173,132 +201,44 @@ export function SettingsPage() {
     }
   };
 
-  const handleVaultSetup = async () => {
-    setVaultError("");
-    if (vaultConfigured) return;
-    if (!vaultPassword || !vaultPasswordConfirm) {
-      setVaultError("Vault sifresi ve tekrari zorunludur.");
-      return;
-    }
-    if (vaultPassword !== vaultPasswordConfirm) {
-      setVaultError("Vault sifreleri eslesmiyor.");
-      return;
-    }
-    if (vaultPassword.length < 12) {
-      setVaultError("Vault sifresi en az 12 karakter olmalidir.");
-      return;
-    }
+  const closeRecoveryRotate = () => {
+    setRecoveryRotateOpen(false);
+    setRecoveryRotatePassword("");
+    setRecoveryRotateError("");
+  };
 
+  const handleRotateRecoveryKey = async () => {
+    setRecoveryRotateError("");
+    if (!recoveryRotatePassword) {
+      setRecoveryRotateError("Şifrenizi girin.");
+      return;
+    }
     try {
-      setSavingVault(true);
-      const identity = await createVaultIdentity(vaultPassword);
-      await saveVaultProfile(identity.profile);
-      resetVaultSession();
-      setVaultPassword("");
-      setVaultPasswordConfirm("");
+      setRotatingRecovery(true);
+      const key = await rotateRecoveryKey(recoveryRotatePassword);
+      closeRecoveryRotate();
+      setRecoveryKit(key);
       await loadVaultProfile();
-      showToast("Vault kurulumu tamamlandi", "success");
     } catch (error) {
-      if (error instanceof Error) {
-        setVaultError(error.message || "Vault kurulumu tamamlanamadi.");
+      if (error instanceof Error && error.message === "Vault anahtari gecersiz.") {
+        setRecoveryRotateError("Şifre hatalı.");
+      } else if (error instanceof Error) {
+        setRecoveryRotateError(error.message || "Kurtarma anahtarı yenilenemedi.");
       }
     } finally {
-      setSavingVault(false);
+      setRotatingRecovery(false);
     }
   };
 
-  const closeVaultRotate = () => {
-    setVaultRotateOpen(false);
-    setVaultCurrentPassword("");
-    setVaultNewPassword("");
-    setVaultNewPasswordConfirm("");
-    setVaultRotateError("");
-  };
-
-  const handleVaultRotate = async () => {
-    setVaultRotateError("");
-    if (!vaultConfigured) return;
-    if (!vaultCurrentPassword || !vaultNewPassword || !vaultNewPasswordConfirm) {
-      setVaultRotateError("Mevcut sifre ve yeni sifre alanlari zorunludur.");
-      return;
-    }
-    if (vaultNewPassword !== vaultNewPasswordConfirm) {
-      setVaultRotateError("Yeni vault sifreleri eslesmiyor.");
-      return;
-    }
-    if (vaultNewPassword.length < 12) {
-      setVaultRotateError("Yeni vault sifresi en az 12 karakter olmalidir.");
-      return;
-    }
-    if (vaultNewPassword === vaultCurrentPassword) {
-      setVaultRotateError("Yeni sifre mevcut sifre ile ayni olamaz.");
-      return;
-    }
-
-    try {
-      setSavingVaultRotation(true);
-      // Fetch the current vault profile and try to unlock with the current
-      // password first. If this fails we want to surface "wrong password",
-      // not a generic save-error, so the user knows to retry their entry
-      // rather than re-running the entire rotation.
-      const existing = await fetchVaultProfile();
-      if (
-        !existing.configured ||
-        !existing.publicKey ||
-        !existing.encryptedPrivateKey ||
-        !existing.kdf
-      ) {
-        setVaultRotateError("Vault profili bulunamadi.");
-        return;
-      }
-      try {
-        await unlockVaultIdentity(
-          {
-            publicKey: existing.publicKey as never,
-            encryptedPrivateKey: existing.encryptedPrivateKey,
-            kdf: existing.kdf,
-          },
-          vaultCurrentPassword,
-        );
-      } catch {
-        setVaultRotateError("Mevcut vault sifresi hatali.");
-        return;
-      }
-
-      // Generate a brand-new EC key pair wrapped with the new password and
-      // upload it. The backend (vault_repo.upsert_user_vault_profile) detects
-      // the public key change and drops all of this user's ProjectVaultKey
-      // rows — they were wrapped against the OLD public key and can no longer
-      // be opened, so leaving them in place would silently lock the user out
-      // and also keep blobs encryptable by a leaked old private key. Project
-      // admins will be prompted (in the TeamAccessPage vault tab) to re-wrap.
-      const newIdentity = await createVaultIdentity(vaultNewPassword);
-      await saveVaultProfile(newIdentity.profile);
-      resetVaultSession();
-      closeVaultRotate();
-      // Rotation basarili: durumu optimistic guncelle ve SESSIZCE yenile.
-      // loadVaultProfile() kendi hata toast'ini gosterdiginden asagidaki basari
-      // (info) toast'ini maskeleyebilirdi; burada sessiz refresh ile basari
-      // mesajini son/gorunur tutuyoruz ve state gercegi yansitiyor.
-      setVaultConfigured(true);
-      try {
-        const refreshed = await fetchVaultProfile();
-        setVaultConfigured(refreshed.configured);
-        setVaultUpdatedAt(refreshed.updatedAt ?? null);
-      } catch {
-        // Yenileme hatasi kritik degil: rotation zaten kalici olarak yapildi.
-      }
-      showToast(
-        "Vault sifresi degisti. Projelere yeniden erisim icin proje yoneticileri size key paylasmali.",
-        "info",
-      );
-    } catch (error) {
-      if (error instanceof Error) {
-        setVaultRotateError(error.message || "Vault sifresi degistirilemedi.");
-      }
-    } finally {
-      setSavingVaultRotation(false);
-    }
+  const handleLockModeChange = (mode: VaultLockMode) => {
+    setLockMode(mode);
+    setVaultLockMode(mode);
+    showToast(
+      mode === "persist"
+        ? "Vault bu cihazda açık kalır; 8 saat kullanılmazsa kilitlenir."
+        : "Vault yalnızca bellekte tutulur; sayfa yenilenince şifre istenir.",
+      "info",
+    );
   };
 
   const handleRevokeSession = async (sessionId: string) => {
@@ -419,137 +359,98 @@ export function SettingsPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <Shield className="h-4 w-4" />
-                Vault Guvenligi
+                Vault
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
+              <p className="text-sm text-[var(--muted-foreground)]">
+                Secret'larınız bu cihazda şifrelenir; sunucu içeriği göremez. Vault anahtarı giriş
+                şifrenizden türetilir — ayrı bir vault şifresi yoktur.
+              </p>
+
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--border)] px-3 py-2">
                 <div>
                   <p className="text-sm font-medium text-[var(--foreground)]">
-                    {vaultConfigured ? "Vault kurulu" : "Vault kurulumu gerekli"}
+                    {vaultConfigured ? "Vault kurulu" : "Vault ilk girişte kurulur"}
                   </p>
                   <p className="text-xs text-[var(--muted-foreground)]">
-                    {vaultUpdatedAt ? `Son guncelleme: ${formatDateTimeTr(vaultUpdatedAt)}` : "Henuz vault profili yok"}
+                    {vaultUpdatedAt ? `Son güncelleme: ${formatDateTimeTr(vaultUpdatedAt)}` : "Henüz vault profili yok"}
                   </p>
                 </div>
-                <Badge variant={vaultConfigured ? "success" : "secondary"}>
-                  {vaultConfigured ? "Aktif" : "Kurulmamis"}
-                </Badge>
+                <div className="flex items-center gap-2">
+                  <Badge variant={vaultStatus === "unlocked" ? "success" : "secondary"}>
+                    {vaultStatus === "unlocked" ? "Açık" : "Kilitli"}
+                  </Badge>
+                  <Badge variant={vaultRecoveryConfigured ? "success" : "warning"}>
+                    {vaultRecoveryConfigured ? "Kurtarma anahtarı var" : "Kurtarma anahtarı yok"}
+                  </Badge>
+                </div>
               </div>
 
-              {!vaultConfigured && (
-                <>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="vaultPassword">Vault Sifresi</Label>
-                      <Input
-                        id="vaultPassword"
-                        type="password"
-                        value={vaultPassword}
-                        onChange={(event) => setVaultPassword(event.target.value)}
-                        placeholder="En az 12 karakter"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="vaultPasswordConfirm">Vault Sifresi (Tekrar)</Label>
-                      <Input
-                        id="vaultPasswordConfirm"
-                        type="password"
-                        value={vaultPasswordConfirm}
-                        onChange={(event) => setVaultPasswordConfirm(event.target.value)}
-                        placeholder="Tekrar girin"
-                      />
-                    </div>
-                  </div>
-                  {vaultError && (
-                    <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive)]">
-                      {vaultError}
-                    </div>
-                  )}
-                  <div className="flex justify-end">
-                    <Button
-                      onClick={() => void handleVaultSetup()}
-                      disabled={savingVault || !vaultPassword || !vaultPasswordConfirm}
-                    >
-                      <Shield className="h-4 w-4" />
-                      {savingVault ? "Kuruluyor..." : "Vault Kur"}
-                    </Button>
-                  </div>
-                </>
-              )}
-
-              {vaultConfigured && !vaultRotateOpen && (
-                <div className="flex justify-end">
-                  <Button variant="outline" onClick={() => setVaultRotateOpen(true)}>
-                    <KeyRound className="h-4 w-4" />
-                    Vault Sifresini Degistir
-                  </Button>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="vaultLockMode">Bu cihazda kilit davranışı</Label>
+                  <Select
+                    id="vaultLockMode"
+                    value={lockMode}
+                    onChange={(event) => handleLockModeChange(event.target.value as VaultLockMode)}
+                  >
+                    <option value="persist">Açık kalsın (8 saat kullanılmazsa kilitle)</option>
+                    <option value="memory">Her açılışta şifre iste</option>
+                  </Select>
+                  <p className="text-xs text-[var(--muted-foreground)]">
+                    "Açık kalsın" modunda anahtar tarayıcının deposunda, dışa aktarılamaz bir cihaz
+                    anahtarıyla sarılı tutulur.
+                  </p>
                 </div>
-              )}
+                <div className="flex items-end justify-end gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={lockVaultNow}
+                    disabled={vaultStatus !== "unlocked"}
+                  >
+                    <Lock className="h-4 w-4" />
+                    Şimdi Kilitle
+                  </Button>
+                  {vaultConfigured && !recoveryRotateOpen && (
+                    <Button variant="outline" onClick={() => setRecoveryRotateOpen(true)}>
+                      <KeyRound className="h-4 w-4" />
+                      Kurtarma Anahtarını Yenile
+                    </Button>
+                  )}
+                </div>
+              </div>
 
-              {vaultConfigured && vaultRotateOpen && (
-                <div className="space-y-4 rounded-md border border-[var(--border)] p-4">
+              {vaultConfigured && recoveryRotateOpen && (
+                <div className="space-y-3 rounded-md border border-[var(--border)] p-4">
                   <p className="text-sm text-[var(--muted-foreground)]">
-                    Vault sifresi degistirildiginde yeni bir anahtar cifti olusturulur. Onceden
-                    paylasilmis proje vault keyleri gecersiz hale gelir; proje yoneticileri her
-                    proje icin size yeni anahtari yeniden paylasana kadar mevcut secretlari
-                    decrypt edemezsiniz. Vault sifresini kaybederseniz secretlariniz kalici
-                    olarak erisilemez hale gelir.
+                    Yeni bir kurtarma anahtarı üretilir ve bir kez gösterilir; eski anahtar geçersiz olur.
                   </p>
                   <div className="space-y-1.5">
-                    <Label htmlFor="vaultCurrentPassword">Mevcut Vault Sifresi</Label>
+                    <Label htmlFor="recoveryRotatePassword">Şifreniz</Label>
                     <Input
-                      id="vaultCurrentPassword"
+                      id="recoveryRotatePassword"
                       type="password"
                       autoComplete="current-password"
-                      value={vaultCurrentPassword}
-                      onChange={(event) => setVaultCurrentPassword(event.target.value)}
+                      value={recoveryRotatePassword}
+                      onChange={(event) => setRecoveryRotatePassword(event.target.value)}
                     />
                   </div>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="vaultNewPassword">Yeni Vault Sifresi</Label>
-                      <Input
-                        id="vaultNewPassword"
-                        type="password"
-                        autoComplete="new-password"
-                        value={vaultNewPassword}
-                        onChange={(event) => setVaultNewPassword(event.target.value)}
-                        placeholder="En az 12 karakter"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="vaultNewPasswordConfirm">Yeni Vault Sifresi (Tekrar)</Label>
-                      <Input
-                        id="vaultNewPasswordConfirm"
-                        type="password"
-                        autoComplete="new-password"
-                        value={vaultNewPasswordConfirm}
-                        onChange={(event) => setVaultNewPasswordConfirm(event.target.value)}
-                        placeholder="Tekrar girin"
-                      />
-                    </div>
-                  </div>
-                  {vaultRotateError && (
+                  {recoveryRotateError && (
                     <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive)]">
-                      {vaultRotateError}
+                      {recoveryRotateError}
                     </div>
                   )}
                   <div className="flex justify-end gap-2">
-                    <Button variant="ghost" onClick={closeVaultRotate} disabled={savingVaultRotation}>
-                      Vazgec
+                    <Button variant="ghost" onClick={closeRecoveryRotate} disabled={rotatingRecovery}>
+                      Vazgeç
                     </Button>
                     <Button
-                      onClick={() => void handleVaultRotate()}
-                      disabled={
-                        savingVaultRotation ||
-                        !vaultCurrentPassword ||
-                        !vaultNewPassword ||
-                        !vaultNewPasswordConfirm
-                      }
+                      onClick={() => void handleRotateRecoveryKey()}
+                      disabled={rotatingRecovery || !recoveryRotatePassword}
                     >
                       <KeyRound className="h-4 w-4" />
-                      {savingVaultRotation ? "Degistiriliyor..." : "Sifreyi Degistir"}
+                      {rotatingRecovery ? "Yenileniyor..." : "Yeni Anahtar Üret"}
                     </Button>
                   </div>
                 </div>
@@ -561,10 +462,14 @@ export function SettingsPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <KeyRound className="h-4 w-4" />
-                Şifre Değiştir
+                Hesap Şifresini Değiştir
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
+              <p className="text-sm text-[var(--muted-foreground)]">
+                Şifreniz aynı zamanda vault anahtarınızı türetir; değiştirdiğinizde vault yeni şifreyle
+                yeniden sarılır, secret ve proje erişimleriniz korunur. Kurtarma anahtarınız geçerli kalır.
+              </p>
               <div className="space-y-1.5">
                 <Label htmlFor="currentPassword">Mevcut Şifre</Label>
                 <div className="relative">
@@ -718,6 +623,10 @@ export function SettingsPage() {
             </CardHeader>
             <CardContent>
               {loadingSessions && <Spinner text="Oturumlar yükleniyor..." />}
+              <p className="mb-4 text-sm text-[var(--muted-foreground)]">
+                Hesabınızdaki son işlemler için{" "}
+                <Link to="/activity" className="text-[var(--primary)] hover:underline">Geçmişim</Link> sayfasına bakın.
+              </p>
               {!loadingSessions && sessions.length === 0 && (
                 <p className="text-sm text-[var(--muted-foreground)] py-4 text-center">
                   Aktif oturum bulunmuyor.
@@ -760,6 +669,15 @@ export function SettingsPage() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      {recoveryKit && user && (
+        <RecoveryKitModal
+          open
+          recoveryKey={recoveryKit}
+          email={user.email}
+          onDone={() => setRecoveryKit(null)}
+        />
+      )}
     </div>
   );
 }

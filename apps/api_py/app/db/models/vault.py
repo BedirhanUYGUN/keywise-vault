@@ -17,6 +17,8 @@ class UserVaultProfile(Base):
     public_key: Mapped[str] = mapped_column(Text, nullable=False)
     encrypted_private_key: Mapped[str] = mapped_column(Text, nullable=False)
     kdf: Mapped[str] = mapped_column(Text, nullable=False)
+    # zkn-v2 (ADR-009): private key'in kurtarma anahtariyla sarili kopyasi.
+    recovery_envelope: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

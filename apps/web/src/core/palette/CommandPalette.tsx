@@ -1,0 +1,496 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { ArrowRight, Eye, EyeOff, Loader2, Plus, Search, Sparkles } from "lucide-react";
+import { createProjectSecret, searchSecrets } from "@core/api/client";
+import { useAuth } from "@core/auth/AuthContext";
+import { encryptSecretValue } from "@core/crypto/vaultCrypto";
+import { getProjectVaultKey } from "@core/crypto/vaultSession";
+import { useProjectData } from "@core/projects/ProjectDataContext";
+import { humanizeKeyName, suggestFromInput } from "@core/secrets/detectProvider";
+import { readQuickAddDefaults, writeQuickAddDefaults } from "@core/secrets/quickAddDefaults";
+import type { Environment, Secret } from "@core/types";
+import { useAppUi } from "@core/ui/AppUiContext";
+import { Badge } from "@core/ui/Badge";
+import { Button } from "@core/ui/Button";
+import { Input } from "@core/ui/Input";
+import { Label } from "@core/ui/Label";
+import { Modal } from "@core/ui/Modal";
+import { Select } from "@core/ui/Select";
+import { cn } from "@core/ui/cn";
+import { useSecretClipboard } from "./useSecretClipboard";
+
+type Mode = "search" | "add";
+const ENVIRONMENTS: Environment[] = ["local", "dev", "prod"];
+const TYPE_OPTIONS = ["key", "token", "endpoint", "url", "credential", "certificate"];
+const envBadge: Record<Environment, "secondary" | "warning" | "destructive"> = {
+  local: "secondary",
+  dev: "warning",
+  prod: "destructive",
+};
+
+type AddForm = {
+  name: string;
+  provider: string;
+  type: string;
+  keyName: string;
+  tags: string;
+  notes: string;
+};
+
+/**
+ * Ctrl+K paleti (plan Faz 2b/2c). Tek kutu, iki mod:
+ * - yazarsan ARAR (ad, key adi, provider, etiket) -> Enter degeri kopyalar,
+ *   Shift+Enter kaydi Projeler'de acar;
+ * - secret'a benzeyen bir sey yapistirirsan EKLE'ye gecer: provider/tip/ad
+ *   otomatik onerilir, proje/ortam son kullanilan, Enter kaydeder.
+ */
+export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const { projects, refreshProjects } = useProjectData();
+  const { showToast } = useAppUi();
+
+  const [input, setInput] = useState("");
+  const [forcedMode, setForcedMode] = useState<Mode | null>(null);
+  const [results, setResults] = useState<Secret[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [showValue, setShowValue] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const [form, setForm] = useState<AddForm>({ name: "", provider: "", type: "key", keyName: "", tags: "", notes: "" });
+  const [projectId, setProjectId] = useState<string>("");
+  const [environment, setEnvironment] = useState<Environment>("dev");
+  const [unlockPrompt, setUnlockPrompt] = useState<{ value: string; resolve: (password: string | null) => void } | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const lastSuggestionKey = useRef<string>("");
+  // Acilis efekti yalnizca `open`'a bagli; projects her render'da yeni dizi
+  // gelebilir (context refresh) ve paleti kullanici yazarken sifirlamamali.
+  const projectsRef = useRef(projects);
+  projectsRef.current = projects;
+
+  const suggestion = useMemo(() => suggestFromInput(input), [input]);
+  const looksLikeSecret = useMemo(() => {
+    const value = suggestion.value;
+    if (!value) return false;
+    if (suggestion.guess || suggestion.keyNameFromInput) return true;
+    // Bosluksuz, uzun ve karisik bir dize: muhtemelen yapistirilmis bir deger.
+    return value.length >= 24 && !/\s/.test(value) && /[0-9]/.test(value) && /[A-Za-z]/.test(value);
+  }, [suggestion]);
+  const mode: Mode = forcedMode ?? (looksLikeSecret ? "add" : "search");
+
+  const promptUnlockPassword = useCallback(
+    () => new Promise<string | null>((resolve) => setUnlockPrompt({ value: "", resolve })),
+    [],
+  );
+  const { copyValue } = useSecretClipboard(promptUnlockPassword);
+
+  // Acilista sifirla ve son kullanilan proje/ortami yukle.
+  useEffect(() => {
+    if (!open) return;
+    setInput("");
+    setForcedMode(null);
+    setResults([]);
+    setActiveIndex(0);
+    setError("");
+    setShowValue(false);
+    setShowDetails(false);
+    setUnlockPrompt(null);
+    lastSuggestionKey.current = "";
+    const defaults = readQuickAddDefaults();
+    const available = projectsRef.current;
+    const fallback = available[0]?.id ?? "";
+    setProjectId(defaults.projectId && available.some((p) => p.id === defaults.projectId) ? defaults.projectId : fallback);
+    setEnvironment(defaults.environment);
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 30);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  // Oneriyi forma yaz (kullanici elle degistirmisse ezme: sadece girdi degisince).
+  useEffect(() => {
+    if (mode !== "add") return;
+    const key = `${suggestion.value}|${suggestion.keyNameFromInput ?? ""}`;
+    if (key === lastSuggestionKey.current) return;
+    lastSuggestionKey.current = key;
+    const guess = suggestion.guess;
+    const keyName = suggestion.keyNameFromInput ?? guess?.keyName ?? "";
+    setForm({
+      name: suggestion.keyNameFromInput && !guess ? humanizeKeyName(suggestion.keyNameFromInput) : guess?.name ?? (keyName ? humanizeKeyName(keyName) : ""),
+      provider: guess?.provider ?? "",
+      type: guess?.type ?? "key",
+      keyName,
+      tags: "",
+      notes: "",
+    });
+  }, [mode, suggestion]);
+
+  // Arama: 250ms debounce.
+  useEffect(() => {
+    if (!open || mode !== "search") return;
+    const query = input.trim();
+    if (!query) {
+      setResults([]);
+      setSearching(false);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setSearching(true);
+      try {
+        const page = await searchSecrets({ query, limit: 8, signal: controller.signal });
+        setResults(page.items);
+        setActiveIndex(0);
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error ? err.message : "Arama başarısız.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setSearching(false);
+      }
+    }, 250);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [input, mode, open]);
+
+  const projectName = useCallback(
+    (id: string) => projects.find((project) => project.id === id)?.name ?? "—",
+    [projects],
+  );
+
+  const handleCopy = async (secret: Secret) => {
+    setBusy(true);
+    setError("");
+    try {
+      await copyValue(secret);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Kopyalanamadı.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openInProjects = (secret: Secret) => {
+    onClose();
+    navigate(`/projects?project=${encodeURIComponent(secret.projectId)}&env=${secret.environment}&secret=${encodeURIComponent(secret.id)}`);
+  };
+
+  const handleSave = async () => {
+    if (!user) return;
+    const project = projects.find((p) => p.id === projectId);
+    const value = suggestion.value;
+    const name = form.name.trim();
+    const keyName = form.keyName.trim();
+    if (!project) {
+      setError("Önce bir proje seçin (Projeler ekranından proje oluşturabilirsiniz).");
+      return;
+    }
+    if (!value || !name || !keyName) {
+      setError("Değer, ad ve ortam değişken adı zorunludur.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const projectKey = await getProjectVaultKey(
+        { projectId: project.id, userId: user.id, allowCreate: (project.keyCount ?? 0) === 0 },
+        promptUnlockPassword,
+      );
+      const encryptedValue = await encryptSecretValue(value, projectKey);
+      await createProjectSecret({
+        projectId: project.id,
+        payload: {
+          name,
+          provider: form.provider.trim(),
+          type: form.type || "key",
+          environment,
+          keyName: keyName.toUpperCase(),
+          encryptedValue,
+          tags: form.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
+          notes: form.notes,
+        },
+      });
+      writeQuickAddDefaults({ projectId: project.id, environment });
+      showToast(`${keyName.toUpperCase()} kaydedildi · ${project.name} · ${environment}`, "success");
+      void refreshProjects();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Kaydedilemedi.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (unlockPrompt) return;
+    if (mode === "search") {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setActiveIndex((index) => Math.min(index + 1, Math.max(results.length - 1, 0)));
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setActiveIndex((index) => Math.max(index - 1, 0));
+      } else if (event.key === "Enter" && results[activeIndex]) {
+        event.preventDefault();
+        if (event.shiftKey) openInProjects(results[activeIndex]);
+        else void handleCopy(results[activeIndex]);
+      }
+    } else if (event.key === "Enter" && !event.shiftKey && !busy) {
+      const target = event.target as HTMLElement;
+      if (target.tagName !== "TEXTAREA") {
+        event.preventDefault();
+        void handleSave();
+      }
+    }
+  };
+
+  const submitUnlock = () => {
+    if (!unlockPrompt) return;
+    unlockPrompt.resolve(unlockPrompt.value || null);
+    setUnlockPrompt(null);
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={mode === "add" ? "Hızlı ekle" : "Ara veya yapıştır"}
+      className="max-w-2xl"
+      busy={busy}
+    >
+      <div className="flex flex-col gap-3" onKeyDown={onKeyDown}>
+        <div className="relative">
+          {mode === "add" ? (
+            <Plus className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
+          ) : (
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
+          )}
+          <Input
+            ref={inputRef}
+            aria-label="Ara veya secret yapıştır"
+            placeholder="Anahtar ara… ya da bir API key / KEY=value yapıştır"
+            value={input}
+            type={mode === "add" && !showValue ? "password" : "text"}
+            onChange={(event) => {
+              setInput(event.target.value);
+              setError("");
+            }}
+            autoComplete="off"
+            spellCheck={false}
+            className="pl-9 pr-24 font-mono text-sm"
+            disabled={busy}
+          />
+          <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
+            {mode === "add" && (
+              <button
+                type="button"
+                className="rounded p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                onClick={() => setShowValue((v) => !v)}
+                aria-label={showValue ? "Değeri gizle" : "Değeri göster"}
+              >
+                {showValue ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            )}
+            <button
+              type="button"
+              className="rounded border border-[var(--border)] px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              onClick={() => setForcedMode(mode === "add" ? "search" : "add")}
+              title="Ara / Ekle modunu değiştir"
+            >
+              {mode === "add" ? "Ekle" : "Ara"}
+            </button>
+          </div>
+        </div>
+
+        {error && (
+          <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-3 py-2 text-sm text-[var(--destructive)]">
+            {error}
+          </div>
+        )}
+
+        {unlockPrompt && (
+          <form
+            className="space-y-2 rounded-md border border-[var(--border)] bg-[var(--muted)] p-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              submitUnlock();
+            }}
+          >
+            <Label htmlFor="palette-unlock">Vault kilitli — giriş şifreniz</Label>
+            <div className="flex gap-2">
+              <Input
+                id="palette-unlock"
+                type="password"
+                autoFocus
+                autoComplete="current-password"
+                value={unlockPrompt.value}
+                onChange={(event) => setUnlockPrompt((current) => (current ? { ...current, value: event.target.value } : current))}
+              />
+              <Button type="submit" disabled={!unlockPrompt.value}>Aç</Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  unlockPrompt.resolve(null);
+                  setUnlockPrompt(null);
+                }}
+              >
+                Vazgeç
+              </Button>
+            </div>
+          </form>
+        )}
+
+        {mode === "search" && (
+          <div className="min-h-[6rem]">
+            {!input.trim() && (
+              <p className="px-1 py-6 text-center text-sm text-[var(--muted-foreground)]">
+                Ad, ortam değişkeni, sağlayıcı veya etiket yaz. <kbd className="rounded border border-[var(--border)] px-1">Enter</kbd> kopyalar,{" "}
+                <kbd className="rounded border border-[var(--border)] px-1">Shift</kbd>+<kbd className="rounded border border-[var(--border)] px-1">Enter</kbd> kaydı açar.
+                Bir değer yapıştırırsan ekleme moduna geçer.
+              </p>
+            )}
+            {searching && <p className="px-1 py-2 text-xs text-[var(--muted-foreground)]">Aranıyor…</p>}
+            {!searching && input.trim() && results.length === 0 && (
+              <p className="px-1 py-6 text-center text-sm text-[var(--muted-foreground)]">Sonuç yok.</p>
+            )}
+            <ul role="listbox" aria-label="Arama sonuçları" className="divide-y divide-[var(--border)]">
+              {results.map((secret, index) => (
+                <li
+                  key={secret.id}
+                  role="option"
+                  aria-selected={index === activeIndex}
+                  className={cn(
+                    "flex cursor-pointer items-center justify-between gap-3 px-2 py-2 text-sm",
+                    index === activeIndex ? "bg-[var(--accent)]" : "hover:bg-[var(--accent)]/60",
+                  )}
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onClick={() => void handleCopy(secret)}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate font-medium">{secret.name}</span>
+                      <code className="truncate text-xs text-[var(--muted-foreground)]">{secret.keyName}</code>
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+                      <span>{projectName(secret.projectId)}</span>
+                      <Badge variant={envBadge[secret.environment]} className="text-[10px]">{secret.environment}</Badge>
+                      {secret.provider && <span>{secret.provider}</span>}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="shrink-0 rounded p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                    title="Projeler'de aç"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      openInProjects(secret);
+                    }}
+                  >
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {mode === "add" && (
+          <div className="space-y-3">
+            {suggestion.guess && (
+              <p className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+                <Sparkles className="h-3.5 w-3.5 text-brand-400" />
+                {suggestion.guess.provider} olarak tanındı
+                {suggestion.guess.confidence === "medium" ? " (kontrol et)" : ""}; alanları düzenleyebilirsin.
+              </p>
+            )}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="qa-keyname">Ortam değişken adı</Label>
+                <Input
+                  id="qa-keyname"
+                  value={form.keyName}
+                  onChange={(event) => setForm((f) => ({ ...f, keyName: event.target.value }))}
+                  placeholder="STRIPE_SECRET_KEY"
+                  className="font-mono text-sm uppercase"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="qa-name">Ad</Label>
+                <Input
+                  id="qa-name"
+                  value={form.name}
+                  onChange={(event) => setForm((f) => ({ ...f, name: event.target.value }))}
+                  placeholder="Stripe Secret Key"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="qa-project">Proje</Label>
+                <Select id="qa-project" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+                  {projects.length === 0 && <option value="">Proje yok</option>}
+                  {projects.map((project) => (
+                    <option key={project.id} value={project.id}>{project.name}</option>
+                  ))}
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="qa-env">Ortam</Label>
+                <Select id="qa-env" value={environment} onChange={(event) => setEnvironment(event.target.value as Environment)}>
+                  {ENVIRONMENTS.map((env) => (
+                    <option key={env} value={env}>{env}</option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="text-xs font-medium text-[var(--primary)] hover:underline"
+              onClick={() => setShowDetails((v) => !v)}
+            >
+              {showDetails ? "Detayları gizle" : "Detaylar (sağlayıcı, tip, etiket, not)"}
+            </button>
+
+            {showDetails && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor="qa-provider">Sağlayıcı</Label>
+                  <Input id="qa-provider" value={form.provider} onChange={(event) => setForm((f) => ({ ...f, provider: event.target.value }))} placeholder="Stripe" />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="qa-type">Tip</Label>
+                  <Select id="qa-type" value={form.type} onChange={(event) => setForm((f) => ({ ...f, type: event.target.value }))}>
+                    {Array.from(new Set([...TYPE_OPTIONS, form.type].filter(Boolean))).map((type) => (
+                      <option key={type} value={type}>{type.toUpperCase()}</option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="qa-tags">Etiketler</Label>
+                  <Input id="qa-tags" value={form.tags} onChange={(event) => setForm((f) => ({ ...f, tags: event.target.value }))} placeholder="backend, prod" />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="qa-notes">Not</Label>
+                  <Input id="qa-notes" value={form.notes} onChange={(event) => setForm((f) => ({ ...f, notes: event.target.value }))} placeholder="İsteğe bağlı" />
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between border-t border-[var(--border)] pt-3">
+              <span className="text-xs text-[var(--muted-foreground)]">
+                <kbd className="rounded border border-[var(--border)] px-1">Enter</kbd> kaydeder · değer bu cihazda şifrelenir
+              </span>
+              <Button onClick={() => void handleSave()} disabled={busy || !suggestion.value}>
+                {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+                {busy ? "Kaydediliyor…" : "Kaydet"}
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}

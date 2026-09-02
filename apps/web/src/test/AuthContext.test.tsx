@@ -9,8 +9,17 @@ const mockLoginWithCredentials = vi.fn();
 const mockLogoutSession = vi.fn();
 const mockClearTokens = vi.fn();
 const mockResetVaultSession = vi.fn();
+const mockEstablishVaultSession = vi.fn();
 
 vi.mock("@core/api/client", () => ({
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(message: string, opts: { status: number }) {
+      super(message);
+      this.status = opts.status;
+    }
+  },
+  changeCredentials: vi.fn(),
   AUTH_UNAUTHORIZED_EVENT: "keywise:auth:unauthorized",
   bootstrapSession: (...args: unknown[]) => mockBootstrapSession(...args),
   fetchMe: (...args: unknown[]) => mockFetchMe(...args),
@@ -21,7 +30,27 @@ vi.mock("@core/api/client", () => ({
 
 vi.mock("@core/crypto/vaultSession", () => ({
   resetVaultSession: () => mockResetVaultSession(),
+  lockVault: () => mockResetVaultSession(),
+  configureVaultIdentity: vi.fn(),
+  establishVaultSession: (...args: unknown[]) => mockEstablishVaultSession(...args),
+  restoreVaultSession: vi.fn().mockResolvedValue(false),
+  subscribeVaultStatus: () => () => undefined,
+  getVaultStatus: () => "locked",
+  createVaultIdentityForSession: vi.fn(),
+  completeVaultUnlock: vi.fn(),
+  migrateLegacyVaultProfile: vi.fn(),
+  unlockVaultWithPassword: vi.fn(),
 }));
+
+vi.mock("@core/crypto/vaultIdentity", () => ({
+  deriveCredentialKeys: () =>
+    Promise.resolve({ authKey: "kw2.derived-auth-key", vaultKey: {}, kdf: { name: "PBKDF2-SHA-256", iterations: 600000, salt: "s" } }),
+}));
+
+function PendingProbe() {
+  const { vaultPending } = useAuth();
+  return <span data-testid="pending">{vaultPending?.kind ?? "none"}</span>;
+}
 
 // Test için AuthContext kullanan yardimci component
 function TestConsumer() {
@@ -41,6 +70,7 @@ function TestConsumer() {
 beforeEach(() => {
   vi.clearAllMocks();
   mockBootstrapSession.mockResolvedValue({ authenticated: false, user: null, tokens: null });
+  mockEstablishVaultSession.mockResolvedValue({ kind: "unlocked" });
   localStorage.clear();
 });
 
@@ -133,7 +163,44 @@ describe("AuthContext", () => {
       expect(screen.getByTestId("auth")).toHaveTextContent("giriş-yapildi");
       expect(screen.getByTestId("user")).toHaveTextContent("Test User");
     });
-    expect(mockLoginWithCredentials).toHaveBeenCalledWith("a@b.com", "pass");
+    // ADR-009: sunucuya ham sifre degil turetilmis authKey gider.
+    expect(mockLoginWithCredentials).toHaveBeenCalledWith("a@b.com", "kw2.derived-auth-key");
+    expect(mockLoginWithCredentials).not.toHaveBeenCalledWith("a@b.com", "pass");
+    expect(mockEstablishVaultSession).toHaveBeenCalledOnce();
+  });
+
+  it("legacy hesapta authKey 401 alirsa ham sifreyle dener ve migrasyon adimini bekletir", async () => {
+    const { ApiError } = await import("@core/api/client");
+    mockBootstrapSession.mockResolvedValueOnce({ authenticated: false, user: null, tokens: null });
+    mockLoginWithCredentials
+      .mockRejectedValueOnce(new ApiError("Invalid credentials", { status: 401 }))
+      .mockResolvedValueOnce(undefined);
+    mockFetchMe.mockResolvedValueOnce({
+      id: "2",
+      email: "user@test.com",
+      name: "Legacy User",
+      role: "member",
+      assignments: [],
+      preferences: {},
+    });
+    mockEstablishVaultSession.mockResolvedValueOnce({ kind: "unconfigured" });
+
+    render(
+      <AuthProvider>
+        <TestConsumer />
+        <PendingProbe />
+      </AuthProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("loading")).toHaveTextContent("hazir"));
+
+    await act(async () => {
+      screen.getByText("login").click();
+    });
+
+    await waitFor(() => expect(screen.getByTestId("auth")).toHaveTextContent("giriş-yapildi"));
+    expect(mockLoginWithCredentials).toHaveBeenNthCalledWith(1, "a@b.com", "kw2.derived-auth-key");
+    expect(mockLoginWithCredentials).toHaveBeenNthCalledWith(2, "a@b.com", "pass");
+    expect(screen.getByTestId("pending")).toHaveTextContent("legacy-migration");
   });
 
   it("logout yapildiginda kullanıcı temizlenir", async () => {

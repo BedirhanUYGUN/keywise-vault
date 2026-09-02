@@ -15,6 +15,7 @@ router = APIRouter(tags=["search"])
 @router.get("/search", response_model=SecretPageOut)
 def search(
     q: str = Query(default=""),
+    project: Optional[str] = Query(default=None),
     provider: Optional[str] = Query(default=None),
     tag: Optional[str] = Query(default=None),
     environment: Optional[EnvironmentEnum] = Query(default=None),
@@ -28,6 +29,7 @@ def search(
         db,
         str(user.id),
         q=q,
+        project_slug=project,
         provider=provider,
         tag=tag,
         env=environment,

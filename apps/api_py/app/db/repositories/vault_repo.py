@@ -55,8 +55,29 @@ def get_user_vault_profile(db: Session, user_id: str) -> Optional[Dict]:
         "publicKey": _deserialize_json_object(row.public_key),
         "encryptedPrivateKey": _deserialize_json_object(row.encrypted_private_key),
         "kdf": _deserialize_json_object(row.kdf),
+        "recoveryEnvelope": (
+            _deserialize_json_object(row.recovery_envelope) if row.recovery_envelope else None
+        ),
         "updatedAt": row.updated_at,
     }
+
+
+def delete_user_vault_identity(db: Session, user_id: str) -> bool:
+    """Kullanicinin vault profilini ve tum project key sargilarini siler.
+
+    Kurtarma anahtari olmadan sifre sifirlamada kullanilir: eski private key
+    artik acilamaz; sargilar birakilsa kullanici sessizce kilitlenir.
+    """
+    user_uuid = _to_uuid(user_id)
+    row = db.scalar(select(UserVaultProfile).where(UserVaultProfile.user_id == user_uuid))
+    db.query(ProjectVaultKey).filter(ProjectVaultKey.user_id == user_uuid).delete(
+        synchronize_session=False
+    )
+    if row is None:
+        return False
+    db.delete(row)
+    db.flush()
+    return True
 
 
 def upsert_user_vault_profile(
@@ -66,29 +87,33 @@ def upsert_user_vault_profile(
     public_key: Dict[str, Any],
     encrypted_private_key: Dict[str, Any],
     kdf: Dict[str, Any],
+    recovery_envelope: Optional[Dict[str, Any]] = None,
 ) -> Dict:
     user_uuid = _to_uuid(user_id)
     row = db.scalar(
         select(UserVaultProfile).where(UserVaultProfile.user_id == user_uuid)
     )
     new_public_key_json = _serialize_json_object(public_key)
+    recovery_json = _serialize_json_object(recovery_envelope) if recovery_envelope else None
     if not row:
         row = UserVaultProfile(
             user_id=user_uuid,
             public_key=new_public_key_json,
             encrypted_private_key=_serialize_json_object(encrypted_private_key),
             kdf=_serialize_json_object(kdf),
+            recovery_envelope=recovery_json,
         )
     else:
         public_key_changed = row.public_key != new_public_key_json
         row.public_key = new_public_key_json
         row.encrypted_private_key = _serialize_json_object(encrypted_private_key)
         row.kdf = _serialize_json_object(kdf)
+        row.recovery_envelope = recovery_json
         row.updated_at = datetime.now(timezone.utc)
 
         if public_key_changed:
-            # The user rotated their identity key pair (typically because the
-            # vault password changed). Every ProjectVaultKey for this user was
+            # The user reset their identity key pair after losing the vault
+            # password. Every ProjectVaultKey for this user was
             # wrapped against the OLD public key — those envelopes can no
             # longer be opened by the new private key, so leaving them in
             # place would silently lock the user out of their projects and

@@ -1,7 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { generateProjectVaultKey } from "@core/crypto/vaultCrypto";
-import { createVaultIdentity, wrapProjectVaultKey } from "@core/crypto/vaultIdentity";
-import { getProjectVaultKey, resetVaultSession } from "@core/crypto/vaultSession";
+import {
+  createVaultIdentity,
+  createVaultIdentityWithKey,
+  deriveCredentialKeys,
+  wrapProjectVaultKey,
+  type CredentialKeys,
+} from "@core/crypto/vaultIdentity";
+import {
+  configureVaultIdentity,
+  establishVaultSession,
+  getProjectVaultKey,
+  getVaultStatus,
+  lockVault,
+  migrateLegacyVaultProfile,
+  prepareCredentialChange,
+  resetVaultSession,
+  subscribeVaultStatus,
+  VaultLockedError,
+} from "@core/crypto/vaultSession";
 
 const mockFetchVaultProfile = vi.fn();
 const mockSaveVaultProfile = vi.fn();
@@ -17,17 +34,25 @@ vi.mock("@core/api/client", () => ({
   fetchProjectVaultMembers: (...args: unknown[]) => mockFetchProjectVaultMembers(...args),
 }));
 
-describe("vaultSession", () => {
-  beforeEach(() => {
+const EMAIL = "u1@test.com";
+const PASSWORD = "Gizli-Sifre-2026!";
+let credentials: CredentialKeys;
+
+async function seedUnlockedV2() {
+  const identity = await createVaultIdentityWithKey(credentials.vaultKey, credentials.kdf);
+  mockFetchVaultProfile.mockResolvedValue({ configured: true, ...identity.profile });
+  await establishVaultSession(credentials);
+  return identity;
+}
+
+describe("vaultSession (zkn-v2)", () => {
+  beforeEach(async () => {
     vi.clearAllMocks();
     vi.useRealTimers();
     resetVaultSession();
-  });
-
-  it("creates a vault profile and wraps a project key locally when the first project secret is created", async () => {
-    mockFetchVaultProfile.mockResolvedValue({ configured: false });
+    configureVaultIdentity({ userId: "u1", email: EMAIL });
+    credentials = credentials ?? (await deriveCredentialKeys(PASSWORD, EMAIL));
     mockSaveVaultProfile.mockImplementation((payload) => Promise.resolve({ configured: true, ...payload }));
-    mockFetchMyProjectVaultKey.mockRejectedValue({ status: 404 });
     mockSaveProjectVaultKey.mockImplementation((payload) =>
       Promise.resolve({
         projectId: payload.projectId,
@@ -36,19 +61,44 @@ describe("vaultSession", () => {
         updatedAt: new Date().toISOString(),
       }),
     );
+  });
 
-    const key = await getProjectVaultKey(
-      { projectId: "p1", userId: "u1", allowCreate: true },
-      () => "uzun ve gizli vault sifresi",
-    );
+  it("reports unconfigured / legacy / unlocked from the server profile", async () => {
+    mockFetchVaultProfile.mockResolvedValueOnce({ configured: false });
+    await expect(establishVaultSession(credentials)).resolves.toEqual({ kind: "unconfigured" });
+    expect(getVaultStatus()).toBe("locked");
+
+    const legacy = await createVaultIdentity("eski vault sifresi");
+    mockFetchVaultProfile.mockResolvedValueOnce({ configured: true, ...legacy.profile });
+    const legacyResult = await establishVaultSession(credentials);
+    expect(legacyResult.kind).toBe("legacy");
+    expect(getVaultStatus()).toBe("locked");
+
+    const listener = vi.fn();
+    const unsubscribe = subscribeVaultStatus(listener);
+    await seedUnlockedV2();
+    expect(getVaultStatus()).toBe("unlocked");
+    expect(listener).toHaveBeenCalledWith("unlocked");
+    unsubscribe();
+  });
+
+  it("rejects the wrong password without touching the server profile", async () => {
+    const identity = await createVaultIdentityWithKey(credentials.vaultKey, credentials.kdf);
+    mockFetchVaultProfile.mockResolvedValue({ configured: true, ...identity.profile });
+    const wrong = await deriveCredentialKeys("Yanlis-Sifre-1!", EMAIL);
+
+    await expect(establishVaultSession(wrong)).rejects.toThrow("Vault anahtari gecersiz");
+    expect(mockSaveVaultProfile).not.toHaveBeenCalled();
+    expect(getVaultStatus()).toBe("locked");
+  });
+
+  it("wraps a project key locally after unlock without any password prompt", async () => {
+    await seedUnlockedV2();
+    mockFetchMyProjectVaultKey.mockRejectedValue({ status: 404 });
+
+    const key = await getProjectVaultKey({ projectId: "p1", userId: "u1", allowCreate: true });
 
     expect(key.type).toBe("secret");
-    expect(mockSaveVaultProfile).toHaveBeenCalledWith(
-      expect.objectContaining({
-        publicKey: expect.objectContaining({ kty: "EC", crv: "P-256" }),
-        encryptedPrivateKey: expect.objectContaining({ algorithm: "AES-256-GCM" }),
-      }),
-    );
     expect(mockSaveProjectVaultKey).toHaveBeenCalledWith(
       expect.objectContaining({
         projectId: "p1",
@@ -59,8 +109,7 @@ describe("vaultSession", () => {
   });
 
   it("does not create a new project key when another member already holds a wrapped key", async () => {
-    mockFetchVaultProfile.mockResolvedValue({ configured: false });
-    mockSaveVaultProfile.mockImplementation((payload) => Promise.resolve({ configured: true, ...payload }));
+    await seedUnlockedV2();
     mockFetchMyProjectVaultKey.mockRejectedValue({ status: 404 });
     mockFetchProjectVaultMembers.mockResolvedValue([
       { userId: "u1", hasProjectKey: false },
@@ -68,51 +117,28 @@ describe("vaultSession", () => {
     ]);
 
     await expect(
-      getProjectVaultKey(
-        { projectId: "p1", userId: "u1", allowCreate: false },
-        () => "uzun ve gizli vault sifresi",
-      ),
+      getProjectVaultKey({ projectId: "p1", userId: "u1", allowCreate: false }),
     ).rejects.toThrow("Project vault key bulunamadi");
-
     expect(mockSaveProjectVaultKey).not.toHaveBeenCalled();
   });
 
   it("does not create a new project key when the user cannot list vault members", async () => {
-    mockFetchVaultProfile.mockResolvedValue({ configured: false });
-    mockSaveVaultProfile.mockImplementation((payload) => Promise.resolve({ configured: true, ...payload }));
+    await seedUnlockedV2();
     mockFetchMyProjectVaultKey.mockRejectedValue({ status: 404 });
     mockFetchProjectVaultMembers.mockRejectedValue({ status: 403 });
 
     await expect(
-      getProjectVaultKey(
-        { projectId: "p1", userId: "u1", allowCreate: false },
-        () => "uzun ve gizli vault sifresi",
-      ),
+      getProjectVaultKey({ projectId: "p1", userId: "u1", allowCreate: false }),
     ).rejects.toThrow("Project vault key bulunamadi");
-
     expect(mockSaveProjectVaultKey).not.toHaveBeenCalled();
   });
 
   it("bootstraps the first project key for a manager when no member holds a wrapped key (legacy project)", async () => {
-    mockFetchVaultProfile.mockResolvedValue({ configured: false });
-    mockSaveVaultProfile.mockImplementation((payload) => Promise.resolve({ configured: true, ...payload }));
+    await seedUnlockedV2();
     mockFetchMyProjectVaultKey.mockRejectedValue({ status: 404 });
-    mockFetchProjectVaultMembers.mockResolvedValue([
-      { userId: "u1", hasProjectKey: false },
-    ]);
-    mockSaveProjectVaultKey.mockImplementation((payload) =>
-      Promise.resolve({
-        projectId: payload.projectId,
-        userId: payload.userId,
-        encryptedProjectKey: payload.encryptedProjectKey,
-        updatedAt: new Date().toISOString(),
-      }),
-    );
+    mockFetchProjectVaultMembers.mockResolvedValue([{ userId: "u1", hasProjectKey: false }]);
 
-    const key = await getProjectVaultKey(
-      { projectId: "p1", userId: "u1", allowCreate: false },
-      () => "uzun ve gizli vault sifresi",
-    );
+    const key = await getProjectVaultKey({ projectId: "p1", userId: "u1", allowCreate: false });
 
     expect(key.type).toBe("secret");
     expect(mockFetchProjectVaultMembers).toHaveBeenCalledWith("p1");
@@ -121,54 +147,111 @@ describe("vaultSession", () => {
     );
   });
 
-  it("does not fall back to window.prompt when no UI prompt provider is supplied", async () => {
-    const promptSpy = vi.spyOn(window, "prompt").mockReturnValue("should-not-run");
-
+  it("throws VaultLockedError when locked and no unlock prompt is supplied", async () => {
     await expect(
       getProjectVaultKey({ projectId: "p1", userId: "u1", allowCreate: false }),
-    ).rejects.toThrow("Vault password prompt UI is not configured");
-
-    expect(promptSpy).not.toHaveBeenCalled();
-    promptSpy.mockRestore();
+    ).rejects.toBeInstanceOf(VaultLockedError);
+    expect(mockFetchMyProjectVaultKey).not.toHaveBeenCalled();
   });
 
-  it("keeps the unlocked vault in memory through normal editing gaps", async () => {
-    vi.useFakeTimers();
-    const password = "uzun ve gizli vault sifresi";
-    const identity = await createVaultIdentity(password);
-    const firstProjectKey = await generateProjectVaultKey();
-    const secondProjectKey = await generateProjectVaultKey();
-    const wrappedProjectKeys = new Map([
-      ["p1", await wrapProjectVaultKey(firstProjectKey, identity.profile.publicKey)],
-      ["p2", await wrapProjectVaultKey(secondProjectKey, identity.profile.publicKey)],
-    ]);
-    const promptVaultPassword = vi.fn().mockResolvedValue(password);
-
+  it("unlocks with the LOGIN password via the prompt when locked, then reuses the key", async () => {
+    const identity = await createVaultIdentityWithKey(credentials.vaultKey, credentials.kdf);
+    const projectKey = await generateProjectVaultKey();
+    const wrapped = await wrapProjectVaultKey(projectKey, identity.profile.publicKey);
     mockFetchVaultProfile.mockResolvedValue({ configured: true, ...identity.profile });
-    mockFetchMyProjectVaultKey.mockImplementation((projectId: string) =>
-      Promise.resolve({
-        projectId,
-        userId: "u1",
-        encryptedProjectKey: wrappedProjectKeys.get(projectId),
-        updatedAt: new Date().toISOString(),
-      }),
-    );
+    mockFetchMyProjectVaultKey.mockResolvedValue({
+      projectId: "p1",
+      userId: "u1",
+      encryptedProjectKey: wrapped,
+      updatedAt: new Date().toISOString(),
+    });
+    const prompt = vi.fn().mockResolvedValue(PASSWORD);
 
+    const first = await getProjectVaultKey({ projectId: "p1", userId: "u1", allowCreate: false }, prompt);
+    const second = await getProjectVaultKey({ projectId: "p1", userId: "u1", allowCreate: false }, prompt);
+
+    expect(first).toBe(second);
+    expect(prompt).toHaveBeenCalledTimes(1);
+    expect(getVaultStatus()).toBe("unlocked");
+  });
+
+  it("locks after 8 hours idle and clears cached project keys", async () => {
+    vi.useFakeTimers();
     try {
-      await getProjectVaultKey(
-        { projectId: "p1", userId: "u1", allowCreate: false },
-        promptVaultPassword,
-      );
-      await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
-      await getProjectVaultKey(
-        { projectId: "p2", userId: "u1", allowCreate: false },
-        promptVaultPassword,
-      );
+      await seedUnlockedV2();
+      mockFetchMyProjectVaultKey.mockRejectedValue({ status: 404 });
+      await getProjectVaultKey({ projectId: "p1", userId: "u1", allowCreate: true });
+      expect(getVaultStatus()).toBe("unlocked");
+
+      await vi.advanceTimersByTimeAsync(7 * 60 * 60 * 1000);
+      expect(getVaultStatus()).toBe("unlocked");
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
+      expect(getVaultStatus()).toBe("locked");
+
+      await expect(
+        getProjectVaultKey({ projectId: "p1", userId: "u1", allowCreate: false }),
+      ).rejects.toBeInstanceOf(VaultLockedError);
     } finally {
       vi.useRealTimers();
     }
+  });
 
-    expect(promptVaultPassword).toHaveBeenCalledTimes(1);
-    expect(mockFetchVaultProfile).toHaveBeenCalledTimes(1);
+  it("migrates a legacy profile with the old vault password without saving to the server", async () => {
+    const legacy = await createVaultIdentity("eski vault sifresi");
+    const projectKey = await generateProjectVaultKey();
+    const wrapped = await wrapProjectVaultKey(projectKey, legacy.profile.publicKey);
+
+    const migrated = await migrateLegacyVaultProfile({
+      legacyProfile: legacy.profile,
+      legacyVaultPassword: "eski vault sifresi",
+      credentials,
+    });
+
+    expect(mockSaveVaultProfile).not.toHaveBeenCalled();
+    expect(migrated.profile.encryptedPrivateKey.scheme).toBe("zkn-v2");
+    expect(migrated.profile.publicKey).toEqual(legacy.profile.publicKey);
+    expect(migrated.recoveryKey).toMatch(/^([A-Z2-7]{4}-){7}[A-Z2-7]{4}$/);
+
+    mockFetchVaultProfile.mockResolvedValue({ configured: true, ...migrated.profile });
+    await establishVaultSession(credentials);
+    mockFetchMyProjectVaultKey.mockResolvedValue({
+      projectId: "p1",
+      userId: "u1",
+      encryptedProjectKey: wrapped,
+      updatedAt: new Date().toISOString(),
+    });
+    await expect(getProjectVaultKey({ projectId: "p1", userId: "u1", allowCreate: false })).resolves.toBeDefined();
+
+    await expect(
+      migrateLegacyVaultProfile({
+        legacyProfile: legacy.profile,
+        legacyVaultPassword: "yanlis",
+        credentials,
+      }),
+    ).rejects.toThrow("Vault sifresi gecersiz");
+  });
+
+  it("prepares a credential change: verifies current password, rewraps for the new one", async () => {
+    const identity = await seedUnlockedV2();
+
+    await expect(
+      prepareCredentialChange({ currentPassword: "Yanlis-Sifre-1!", newPassword: "Yeni-Sifre-2027!" }),
+    ).rejects.toThrow("Vault anahtari gecersiz");
+
+    const prepared = await prepareCredentialChange({ currentPassword: PASSWORD, newPassword: "Yeni-Sifre-2027!" });
+    expect(prepared.currentAuthKey).toBe(credentials.authKey);
+    expect(prepared.newAuthKey).not.toBe(credentials.authKey);
+    expect(prepared.profile.publicKey).toEqual(identity.profile.publicKey);
+    expect(prepared.profile.recoveryEnvelope).toEqual(identity.profile.recoveryEnvelope);
+    expect(mockSaveVaultProfile).not.toHaveBeenCalled();
+  });
+
+  it("lockVault clears memory and notifies subscribers", async () => {
+    await seedUnlockedV2();
+    const listener = vi.fn();
+    subscribeVaultStatus(listener);
+    lockVault();
+    expect(getVaultStatus()).toBe("locked");
+    expect(listener).toHaveBeenCalledWith("locked");
   });
 });

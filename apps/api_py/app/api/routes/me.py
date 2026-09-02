@@ -1,4 +1,3 @@
-import re
 from datetime import datetime, timezone
 from typing import List, Optional
 
@@ -21,7 +20,11 @@ from app.db.repositories.users_repo import (
     revoke_other_refresh_tokens,
     revoke_refresh_token,
 )
+from app.core.passwords import password_strength_error
+from app.services.auth_service import change_credentials
+from app.db.repositories.vault_repo import get_user_vault_profile
 from app.schemas.auth import (
+    CredentialsChangeRequest,
     PasswordChangeRequest,
     PreferencesUpdateRequest,
     ProfileUpdateRequest,
@@ -59,7 +62,35 @@ def put_vault_profile(
         kdf=payload.kdf.model_dump(),
         kdf_name=payload.kdf.name,
         public_key_curve=payload.publicKey.crv,
+        recovery_envelope=(
+            payload.recoveryEnvelope.model_dump() if payload.recoveryEnvelope else None
+        ),
     )
+
+
+@router.post("/credentials")
+def change_my_credentials(
+    payload: CredentialsChangeRequest,
+    request: Request,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    """Sifre hash'i + vault profili tek transaction'da (ADR-009).
+
+    Legacy migrasyonda `currentPassword` ham sifre, `newPassword` turetilmis
+    authKey'dir; normal sifre degisikliginde ikisi de authKey'dir.
+    """
+    settings = get_settings()
+    refresh_token = request.cookies.get(settings.REFRESH_TOKEN_COOKIE_NAME)
+    change_credentials(
+        db,
+        user=user,
+        current_password=payload.currentPassword,
+        new_password=payload.newPassword,
+        vault_profile=payload.vaultProfile.model_dump(),
+        current_refresh_token_hash=hash_token(refresh_token) if refresh_token else None,
+    )
+    return {"ok": True}
 
 
 @router.patch("/preferences")
@@ -107,31 +138,21 @@ def change_password(
     user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
-    pw = payload.newPassword
-    if len(pw) < 8:
+    problem = password_strength_error(payload.newPassword)
+    if problem:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="New password must be at least 8 characters",
+            detail="New " + problem,
         )
-    if not re.search(r"[a-z]", pw):
+
+    # zkn-v2 vault'u olan bir hesapta sifre = vault anahtari. Bu endpoint vault
+    # profilini yeniden sarmaz; kullanilirsa yeni sifre eski sargiyi acamaz ve
+    # vault kilitlenir. Boyle hesaplar /me/credentials kullanmali.
+    existing_profile = get_user_vault_profile(db, str(user.id))
+    if existing_profile and existing_profile["encryptedPrivateKey"].get("scheme") == "zkn-v2":
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="New password must include at least one lowercase character",
-        )
-    if not re.search(r"[A-Z]", pw):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="New password must include at least one uppercase character",
-        )
-    if not re.search(r"\d", pw):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="New password must include at least one digit",
-        )
-    if not re.search(r"[^A-Za-z0-9]", pw):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="New password must include at least one special character",
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Bu hesapta sifre vault anahtarina baglidir; /me/credentials kullanin.",
         )
 
     if not verify_password(payload.currentPassword, user.password_hash):

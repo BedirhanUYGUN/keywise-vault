@@ -3,7 +3,7 @@ import {
   ClipboardList,
   FolderKey,
   History,
-  Search,
+  KeyRound,
   Settings,
   Users,
 } from "lucide-react";
@@ -25,10 +25,14 @@ export function isCompanyAccount(user: Pick<User, "accountType">): boolean {
 }
 
 export const navItems: NavItem[] = [
-  { to: "/", label: "Projeler", icon: FolderKey },
+  // Ana ekran projeler-arasi duz liste + arama (plan Faz 2a); "Arama" sayfasi
+  // route olarak kalir ama nav'dan cikar: Anahtarlar ve Ctrl+K onu kapsar.
+  { to: "/", label: "Anahtarlar", icon: KeyRound },
+  { to: "/projects", label: "Projeler", icon: FolderKey },
   { to: "/team-access", label: "Ekip & Erişim", icon: Users, roles: ["admin", "member"], companyOnly: true },
-  { to: "/search", label: "Arama", icon: Search },
-  { to: "/activity", label: "Geçmişim", icon: History },
+  // Bireysel hesapta sidebar: Anahtarlar · Projeler · Ayarlar (plan Faz 2d);
+  // Gecmisim Ayarlar > Oturumlar icinden acilir.
+  { to: "/activity", label: "Geçmişim", icon: History, companyOnly: true },
   { to: "/settings", label: "Ayarlar", icon: Settings },
   { to: "/users", label: "Kullanıcılar", icon: Users, adminOnly: true, companyOnly: true },
   { to: "/audit", label: "Denetim Kaydı", icon: ClipboardList, adminOnly: true, companyOnly: true },

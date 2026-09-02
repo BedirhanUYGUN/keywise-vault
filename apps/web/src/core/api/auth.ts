@@ -1,5 +1,6 @@
 import type { AccountType, Assignment, Role, UserPreferences } from "../types";
 import { request } from "./http";
+import type { VaultProfileResponse, VaultProfileUpsertPayload } from "./vaultApi";
 
 const SUPABASE_AUTH_ENABLED = String(import.meta.env.VITE_SUPABASE_AUTH_ENABLED ?? "false").toLowerCase() === "true";
 const SUPABASE_URL = String(import.meta.env.VITE_SUPABASE_URL ?? "").trim();
@@ -164,7 +165,30 @@ export function resendEmailVerification(params: { email: string }) {
   });
 }
 
-export function updatePasswordFromRecovery(params: { accessToken: string; password: string }) {
+export type PasswordResetPrepareResponse = {
+  email: string;
+  vaultProfile: VaultProfileResponse;
+};
+
+/**
+ * Sifirlama token'iyla (auth oncesi) mevcut vault profilini getirir; client
+ * kurtarma anahtariyla private key'i cozup yeni sifreyle yeniden sarar.
+ * Yanit yalnizca sifreli envelope icerir; token sahibi plaintext gormez.
+ */
+export function prepareResetPassword(params: { token: string }) {
+  return request<PasswordResetPrepareResponse>("/auth/reset-password/prepare", {
+    method: "POST",
+    body: { token: params.token },
+    skipAuthRefresh: true,
+  });
+}
+
+export function updatePasswordFromRecovery(params: {
+  accessToken: string;
+  password: string;
+  vaultProfile?: VaultProfileUpsertPayload;
+  discardVault?: boolean;
+}) {
   if (SUPABASE_AUTH_ENABLED) {
     return supabaseAuthRequest<{ id: string }>("/user", {
       method: "PUT",
@@ -174,6 +198,12 @@ export function updatePasswordFromRecovery(params: { accessToken: string; passwo
   }
   return request<{ message: string }>("/auth/reset-password", {
     method: "POST",
-    body: { token: params.accessToken, newPassword: params.password },
+    body: {
+      token: params.accessToken,
+      newPassword: params.password,
+      vaultProfile: params.vaultProfile,
+      discardVault: params.discardVault ?? false,
+    },
+    skipAuthRefresh: true,
   });
 }

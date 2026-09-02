@@ -27,7 +27,15 @@ from app.db.repositories.users_repo import (
     revoke_refresh_token_family,
     revoke_refresh_token,
 )
+from app.core.passwords import is_derived_auth_key
 from app.db.models import EmailVerificationToken, PasswordResetToken
+from app.db.repositories.audit_repo import add_audit_event
+from app.db.repositories.users_repo import revoke_other_refresh_tokens
+from app.db.repositories.vault_repo import (
+    delete_user_vault_identity,
+    get_user_vault_profile,
+    upsert_user_vault_profile,
+)
 from app.services.supabase_auth import (
     create_supabase_user,
     login_with_supabase_password,
@@ -159,7 +167,7 @@ def login_with_password(
             db,
             str(user.id),
             hash_token(refresh_token),
-            expires_at + timedelta(days=7),
+            expires_at + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
             family_id=refresh_payload.get("jti"),
             session_label=_build_session_label(user_agent),
             user_agent=user_agent,
@@ -206,7 +214,7 @@ def login_with_password(
         db,
         str(user.id),
         hash_token(refresh_token),
-        expires_at + timedelta(days=7),
+        expires_at + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
         family_id=refresh_payload.get("jti"),
         session_label=_build_session_label(user_agent),
         user_agent=user_agent,
@@ -287,7 +295,7 @@ def refresh_access_token(
         db,
         str(user.id),
         hash_token(new_refresh_token),
-        expires_at + timedelta(days=7),
+        expires_at + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
         family_id=family_id,
         session_label=_build_session_label(user_agent or token_row.user_agent),
         user_agent=user_agent or token_row.user_agent,
@@ -378,10 +386,8 @@ def request_password_reset(
     background_tasks.add_task(_send)
 
 
-def reset_password_with_token(db: Session, *, token: str, new_password: str) -> None:
-    from app.db.models.audit import AuditEvent
-    from app.services.email_service import EmailSendError, send_password_changed_email
-
+def _resolve_password_reset_user(db: Session, *, token: str):
+    """Token'i dogrular ve (user, reset_token_row) dondurur; tuketmez."""
     payload = decode_token(token)
     if not payload or payload.get("type") != "password_reset":
         raise HTTPException(
@@ -417,6 +423,68 @@ def reset_password_with_token(db: Session, *, token: str, new_password: str) -> 
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Gecersiz veya suresi dolmus sifirlama baglantisi.",
         )
+    return user, reset_token
+
+
+def prepare_password_reset(db: Session, *, token: str) -> dict:
+    """Sifirlama token'iyla mevcut vault profilini dondurur (ADR-009).
+
+    Client, kurtarma anahtariyla private key'i cozup yeni sifreyle yeniden
+    sarar. Yanit yalnizca sifreli envelope'lar icerir; token sahibi plaintext
+    veya private key gormez. Token TUKETILMEZ; asil sifirlama ayri istektir.
+    """
+    user, _ = _resolve_password_reset_user(db, token=token)
+    profile = get_user_vault_profile(db, str(user.id)) or {"configured": False}
+    return {"email": user.email, "vaultProfile": profile}
+
+
+def reset_password_with_token(
+    db: Session,
+    *,
+    token: str,
+    new_password: str,
+    vault_profile: Optional[dict] = None,
+    discard_vault: bool = False,
+) -> None:
+    from app.db.models.audit import AuditEvent
+    from app.services.email_service import EmailSendError, send_password_changed_email
+
+    user, _ = _resolve_password_reset_user(db, token=token)
+    now = datetime.now(timezone.utc)
+
+    existing_profile = get_user_vault_profile(db, str(user.id))
+    vault_action = "kept"
+    if vault_profile is not None:
+        # Kurtarma anahtariyla yeniden sarilmis profil: kimlik (publicKey)
+        # DEGISMEMELI. Farkli bir publicKey, kullanicinin tum project key
+        # sargilarini sessizce gecersiz kilar; bunu acik discard yoluna zorla.
+        if existing_profile and existing_profile["publicKey"] != vault_profile["publicKey"]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Vault kimligi sifirlamada degistirilemez; discardVault kullanin.",
+            )
+        upsert_user_vault_profile(
+            db,
+            user_id=str(user.id),
+            public_key=vault_profile["publicKey"],
+            encrypted_private_key=vault_profile["encryptedPrivateKey"],
+            kdf=vault_profile["kdf"],
+            recovery_envelope=vault_profile.get("recoveryEnvelope"),
+        )
+        vault_action = "rewrapped"
+    elif discard_vault:
+        delete_user_vault_identity(db, str(user.id))
+        vault_action = "discarded"
+    elif existing_profile and not is_derived_auth_key(new_password):
+        # Legacy (ham sifre) istemci: vault ayri sifreyle korunuyor, dokunma.
+        vault_action = "kept"
+    elif existing_profile:
+        # zkn-v2 istemci yeni authKey gonderdi ama profil vermedi ve discard da
+        # demedi: yeni vaultKey eski sargiyi acamaz -> kullanici kilitlenir.
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Vault profili yeniden sarilmali veya discardVault=true gonderilmeli.",
+        )
 
     user.password_hash = get_password_hash(new_password)
     db.add(user)
@@ -434,7 +502,7 @@ def reset_password_with_token(db: Session, *, token: str, new_password: str) -> 
             action="password_reset",
             target_type="user",
             target_id=user.id,
-            meta={"method": "token"},
+            meta={"method": "token", "vault": vault_action},
         )
     )
 
@@ -444,6 +512,66 @@ def reset_password_with_token(db: Session, *, token: str, new_password: str) -> 
         send_password_changed_email(user.email)
     except EmailSendError:
         logger.exception("Sifre degisikligi bildirimi gonderilemedi: %s", user.email)
+
+
+def change_credentials(
+    db: Session,
+    *,
+    user,
+    current_password: str,
+    new_password: str,
+    vault_profile: dict,
+    current_refresh_token_hash: Optional[str] = None,
+) -> None:
+    """Sifre hash'i ve vault profilini TEK transaction'da degistirir (ADR-009).
+
+    Ikisi ayri giderse yarim guncelleme (yeni sifre + eski sargi) vault'u
+    kilitler. Mevcut oturum korunur (refresh cookie varsa), digerleri iptal
+    edilir; login'deki legacy migrasyon kullaniciyi 30 dk sonra disari atmasin.
+    """
+    if not verify_password(current_password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+
+    existing_profile = get_user_vault_profile(db, str(user.id))
+    identity_rotated = bool(
+        existing_profile and existing_profile["publicKey"] != vault_profile["publicKey"]
+    )
+
+    try:
+        user.password_hash = get_password_hash(new_password)
+        db.add(user)
+        upsert_user_vault_profile(
+            db,
+            user_id=str(user.id),
+            public_key=vault_profile["publicKey"],
+            encrypted_private_key=vault_profile["encryptedPrivateKey"],
+            kdf=vault_profile["kdf"],
+            recovery_envelope=vault_profile.get("recoveryEnvelope"),
+        )
+        if current_refresh_token_hash:
+            revoke_other_refresh_tokens(db, str(user.id), current_refresh_token_hash)
+        else:
+            revoke_all_refresh_tokens_for_user(db, str(user.id))
+        add_audit_event(
+            db,
+            actor_user_id=str(user.id),
+            project_slug=None,
+            action="password_changed",
+            target_type="user",
+            target_id=str(user.id),
+            metadata={
+                "method": "credentials",
+                "scheme": vault_profile["encryptedPrivateKey"].get("scheme"),
+                "identityRotated": identity_rotated,
+            },
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
 
 def issue_email_verification(

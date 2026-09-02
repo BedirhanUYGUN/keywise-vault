@@ -16,7 +16,9 @@ class EcP256PublicKey(BaseModel):
 class AesGcmEncryptedPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    scheme: Literal["zkn-v1"]
+    # zkn-v1: private key ayri vault sifresiyle sarilir (legacy).
+    # zkn-v2: login sifresinden turetilen vaultKey ile sarilir (ADR-009).
+    scheme: Literal["zkn-v1", "zkn-v2"]
     algorithm: Literal["AES-256-GCM"]
     nonce: str = Field(min_length=1, max_length=1024)
     ciphertext: str = Field(min_length=1, max_length=4_096)
@@ -46,6 +48,8 @@ class VaultProfileUpsertRequest(BaseModel):
     publicKey: EcP256PublicKey
     encryptedPrivateKey: AesGcmEncryptedPayload
     kdf: VaultKdfParams
+    # zkn-v2: private key'in kurtarma anahtariyla sarili ikinci kopyasi.
+    recoveryEnvelope: Optional[AesGcmEncryptedPayload] = None
 
 
 class VaultProfileOut(BaseModel):
@@ -53,6 +57,7 @@ class VaultProfileOut(BaseModel):
     publicKey: Optional[EcP256PublicKey] = None
     encryptedPrivateKey: Optional[AesGcmEncryptedPayload] = None
     kdf: Optional[VaultKdfParams] = None
+    recoveryEnvelope: Optional[AesGcmEncryptedPayload] = None
     updatedAt: Optional[datetime] = None
 
 

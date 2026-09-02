@@ -8,10 +8,16 @@ const mockUpdateProfile = vi.fn();
 const mockFetchSessions = vi.fn();
 const mockRevokeSession = vi.fn();
 const mockRevokeAllSessions = vi.fn();
-const mockChangePassword = vi.fn();
+const mockChangeCredentials = vi.fn();
+const mockFetchVaultProfile = vi.fn();
+const mockPrepareCredentialChange = vi.fn();
+const mockRotateRecoveryKey = vi.fn();
+const mockLockVaultNow = vi.fn();
+const mockSetVaultLockMode = vi.fn();
 const mockRefreshUser = vi.fn();
 const mockSetClipboardSeconds = vi.fn();
 const mockShowToast = vi.fn();
+const mockConfirm = vi.fn();
 
 vi.mock("@core/api/client", () => ({
   updatePreferences: (...args: unknown[]) => mockUpdatePreferences(...args),
@@ -19,7 +25,19 @@ vi.mock("@core/api/client", () => ({
   fetchSessions: (...args: unknown[]) => mockFetchSessions(...args),
   revokeSession: (...args: unknown[]) => mockRevokeSession(...args),
   revokeAllSessions: (...args: unknown[]) => mockRevokeAllSessions(...args),
-  changePassword: (...args: unknown[]) => mockChangePassword(...args),
+  changeCredentials: (...args: unknown[]) => mockChangeCredentials(...args),
+  fetchVaultProfile: (...args: unknown[]) => mockFetchVaultProfile(...args),
+}));
+
+vi.mock("@core/crypto/vaultSession", () => ({
+  getVaultLockMode: () => "persist",
+  setVaultLockMode: (...args: unknown[]) => mockSetVaultLockMode(...args),
+  prepareCredentialChange: (...args: unknown[]) => mockPrepareCredentialChange(...args),
+  rotateRecoveryKey: (...args: unknown[]) => mockRotateRecoveryKey(...args),
+}));
+
+vi.mock("qrcode", () => ({
+  default: { toDataURL: () => Promise.resolve("data:image/png;base64,AAAA") },
 }));
 
 vi.mock("@core/auth/AuthContext", () => ({
@@ -33,6 +51,8 @@ vi.mock("@core/auth/AuthContext", () => ({
       preferences: { maskValues: true },
     },
     refreshUser: (...args: unknown[]) => mockRefreshUser(...args),
+    vaultStatus: "unlocked",
+    lockVaultNow: (...args: unknown[]) => mockLockVaultNow(...args),
   }),
 }));
 
@@ -41,7 +61,7 @@ vi.mock("@core/ui/AppUiContext", () => ({
     clipboardSeconds: 30,
     setClipboardSeconds: (...args: unknown[]) => mockSetClipboardSeconds(...args),
     showToast: (...args: unknown[]) => mockShowToast(...args),
-    confirm: () => Promise.resolve(true),
+    confirm: (...args: unknown[]) => mockConfirm(...args),
   }),
 }));
 
@@ -51,6 +71,37 @@ describe("SettingsPage", () => {
     mockUpdatePreferences.mockResolvedValue({});
     mockUpdateProfile.mockResolvedValue({});
     mockFetchSessions.mockResolvedValue([]);
+    mockFetchVaultProfile.mockResolvedValue({
+      configured: true,
+      publicKey: { kty: "EC", crv: "P-256", x: "x", y: "y" },
+      encryptedPrivateKey: {
+        scheme: "zkn-v2",
+        algorithm: "AES-256-GCM",
+        nonce: "nonce",
+        ciphertext: "ciphertext",
+      },
+      kdf: { name: "PBKDF2-SHA-256", iterations: 600000, salt: "salt" },
+      recoveryEnvelope: {
+        scheme: "zkn-v2",
+        algorithm: "AES-256-GCM",
+        nonce: "r-nonce",
+        ciphertext: "r-ciphertext",
+      },
+      updatedAt: null,
+    });
+    mockPrepareCredentialChange.mockResolvedValue({
+      currentAuthKey: "kw2.current",
+      newAuthKey: "kw2.next",
+      profile: {
+        publicKey: { kty: "EC", crv: "P-256", x: "x", y: "y" },
+        encryptedPrivateKey: { scheme: "zkn-v2", algorithm: "AES-256-GCM", nonce: "n2", ciphertext: "c2" },
+        kdf: { name: "PBKDF2-SHA-256", iterations: 600000, salt: "salt" },
+        recoveryEnvelope: { scheme: "zkn-v2", algorithm: "AES-256-GCM", nonce: "r-nonce", ciphertext: "r-ciphertext" },
+      },
+    });
+    mockChangeCredentials.mockResolvedValue({ ok: true });
+    mockRotateRecoveryKey.mockResolvedValue("ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567");
+    mockConfirm.mockResolvedValue(true);
     mockRefreshUser.mockResolvedValue(undefined);
   });
 
@@ -75,5 +126,89 @@ describe("SettingsPage", () => {
       expect(mockRefreshUser).toHaveBeenCalled();
       expect(mockShowToast).toHaveBeenCalledWith("Ayarlar kaydedildi", "success");
     });
+  });
+
+  it("sifre degisikliginde vault yeniden sarilir ve tek istekte gider", async () => {
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+
+    await user.click(screen.getByRole("tab", { name: /Güvenlik/i }));
+    await user.type(screen.getByLabelText(/^Mevcut Şifre$/i), "Mevcut-Sifre-1!");
+    await user.type(screen.getByLabelText(/^Yeni Şifre$/i), "Yeni-Sifre-2027!");
+    await user.type(screen.getByLabelText(/Yeni Şifre \(Tekrar\)/i), "Yeni-Sifre-2027!");
+    await user.click(screen.getByRole("button", { name: /^Şifreyi Değiştir$/i }));
+
+    await waitFor(() => {
+      expect(mockPrepareCredentialChange).toHaveBeenCalledWith({
+        currentPassword: "Mevcut-Sifre-1!",
+        newPassword: "Yeni-Sifre-2027!",
+      });
+      expect(mockChangeCredentials).toHaveBeenCalledWith({
+        currentPassword: "kw2.current",
+        newPassword: "kw2.next",
+        vaultProfile: expect.objectContaining({
+          encryptedPrivateKey: expect.objectContaining({ scheme: "zkn-v2" }),
+        }),
+      });
+      expect(mockShowToast).toHaveBeenCalledWith("Şifre değiştirildi. Vault erişiminiz korundu.", "success");
+    });
+  });
+
+  it("zayif yeni sifreyi sunucuya gitmeden reddeder", async () => {
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+
+    await user.click(screen.getByRole("tab", { name: /Güvenlik/i }));
+    await user.type(screen.getByLabelText(/^Mevcut Şifre$/i), "Mevcut-Sifre-1!");
+    await user.type(screen.getByLabelText(/^Yeni Şifre$/i), "zayifsifre");
+    await user.type(screen.getByLabelText(/Yeni Şifre \(Tekrar\)/i), "zayifsifre");
+    await user.click(screen.getByRole("button", { name: /^Şifreyi Değiştir$/i }));
+
+    expect(await screen.findByText(/büyük harf/i)).toBeInTheDocument();
+    expect(mockPrepareCredentialChange).not.toHaveBeenCalled();
+    expect(mockChangeCredentials).not.toHaveBeenCalled();
+  });
+
+  it("yanlis mevcut sifreyi vault dogrulamasindan anlar", async () => {
+    mockPrepareCredentialChange.mockRejectedValueOnce(new Error("Vault anahtari gecersiz."));
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+
+    await user.click(screen.getByRole("tab", { name: /Güvenlik/i }));
+    await user.type(screen.getByLabelText(/^Mevcut Şifre$/i), "Yanlis-Sifre-1!");
+    await user.type(screen.getByLabelText(/^Yeni Şifre$/i), "Yeni-Sifre-2027!");
+    await user.type(screen.getByLabelText(/Yeni Şifre \(Tekrar\)/i), "Yeni-Sifre-2027!");
+    await user.click(screen.getByRole("button", { name: /^Şifreyi Değiştir$/i }));
+
+    expect(await screen.findByText(/Mevcut şifre hatalı/i)).toBeInTheDocument();
+    expect(mockChangeCredentials).not.toHaveBeenCalled();
+  });
+
+  it("kurtarma anahtarini sifreyle dogrulayip yeniler ve bir kez gosterir", async () => {
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+
+    await user.click(screen.getByRole("tab", { name: /Güvenlik/i }));
+    expect(await screen.findByText(/Kurtarma anahtarı var/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Kurtarma Anahtarını Yenile/i }));
+    await user.type(screen.getByLabelText(/^Şifreniz$/i), "Mevcut-Sifre-1!");
+    await user.click(screen.getByRole("button", { name: /Yeni Anahtar Üret/i }));
+
+    await waitFor(() => {
+      expect(mockRotateRecoveryKey).toHaveBeenCalledWith("Mevcut-Sifre-1!");
+    });
+    expect(await screen.findByTestId("recovery-key")).toHaveTextContent("ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567");
+  });
+
+  it("kilit modu degisimi vaultSession'a yazilir ve vault manuel kilitlenebilir", async () => {
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+
+    await user.click(screen.getByRole("tab", { name: /Güvenlik/i }));
+    await user.selectOptions(screen.getByLabelText(/kilit davranışı/i), "memory");
+    expect(mockSetVaultLockMode).toHaveBeenCalledWith("memory");
+
+    await user.click(screen.getByRole("button", { name: /Şimdi Kilitle/i }));
+    expect(mockLockVaultNow).toHaveBeenCalledOnce();
   });
 });

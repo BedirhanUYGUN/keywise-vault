@@ -11,6 +11,7 @@ export type VaultProfileResponse = {
   publicKey?: JsonWebKey;
   encryptedPrivateKey?: EncryptedPrivateKey;
   kdf?: VaultKdfParams;
+  recoveryEnvelope?: EncryptedPrivateKey | null;
   updatedAt?: string;
 };
 
@@ -18,6 +19,7 @@ export type VaultProfileUpsertPayload = {
   publicKey: JsonWebKey;
   encryptedPrivateKey: EncryptedPrivateKey;
   kdf: VaultKdfParams;
+  recoveryEnvelope?: EncryptedPrivateKey | null;
 };
 
 export type ProjectVaultKeyResponse = {

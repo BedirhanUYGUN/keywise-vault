@@ -16,6 +16,7 @@ from app.schemas.auth import (
     EmailVerificationResendSchema,
     LoginRequest,
     PasswordResetConfirmSchema,
+    PasswordResetPrepareSchema,
     PasswordResetRequestSchema,
     RefreshRequest,
     RegisterPurposeEnum,
@@ -26,6 +27,7 @@ from app.core.rate_limit import check_rate_limit
 from app.services.auth_service import (
     login_with_password,
     logout_refresh_token,
+    prepare_password_reset,
     refresh_access_token,
     request_password_reset,
     request_resend_verification,
@@ -430,5 +432,34 @@ def reset_password(
             detail="Too many attempts. Please try again later.",
         )
 
-    reset_password_with_token(db, token=payload.token, new_password=payload.newPassword)
+    reset_password_with_token(
+        db,
+        token=payload.token,
+        new_password=payload.newPassword,
+        vault_profile=payload.vaultProfile.model_dump() if payload.vaultProfile else None,
+        discard_vault=payload.discardVault,
+    )
     return {"message": "ok"}
+
+
+@router.post("/reset-password/prepare")
+def reset_password_prepare(
+    payload: PasswordResetPrepareSchema,
+    request: Request,
+    db: Session = Depends(get_db_session),
+):
+    """Sifirlama token'iyla vault profilini (sifreli) dondurur; token'i tuketmez."""
+    client_ip = _resolve_client_ip(request)
+
+    allowed = check_rate_limit(
+        key=f"reset_password_prepare:ip:{client_ip}",
+        limit=20,
+        window_seconds=900,
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many attempts. Please try again later.",
+        )
+
+    return prepare_password_reset(db, token=payload.token)
