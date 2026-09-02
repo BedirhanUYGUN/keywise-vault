@@ -54,10 +54,27 @@ program
   .description("Giris yap; vault'u ac (sifre yalnizca bu surecte kullanilir)")
   .option("-e, --email <email>")
   .option("--api <url>", "API adresi", readConfig().apiUrl)
-  .action(async (opts: { email?: string; api: string }) => {
+  .option("--password-stdin", "Sifreyi stdin'den oku (otomasyon icin; kabuk gecmisine dusmesin)")
+  .action(async (opts: { email?: string; api: string; passwordStdin?: boolean }) => {
     writeConfig({ apiUrl: opts.api });
+    let password: string;
+    if (opts.passwordStdin) {
+      password = (await new Promise<string>((resolve) => {
+        let data = "";
+        process.stdin.setEncoding("utf8");
+        process.stdin.on("data", (c) => (data += c));
+        process.stdin.on("end", () => resolve(data));
+      })).replace(/\r?\n$/, "");
+    } else {
+      if (!process.stdin.isTTY) {
+        throw new Error(
+          "Sifre istemi icin etkilesimli bir terminal gerekir. Windows Terminal / PowerShell acip `kw login` calistirin " +
+            "(ya da otomasyon icin: `kw login --password-stdin`).",
+        );
+      }
+      password = await prompt("Sifre: ", true);
+    }
     const email = opts.email ?? (await prompt("E-posta: "));
-    const password = await prompt("Sifre: ", true);
     const me = await login(email.trim(), password);
     console.log(`Giris basarili: ${me.email}. Vault acik; oturum bu cihazda sarili saklandi.`);
   });
