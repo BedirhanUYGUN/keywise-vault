@@ -577,6 +577,9 @@ MIN_SECRET_VERSIONS_KEPT = 5
 
 def _prune_secret_versions(db: Session, secret_id) -> int:
     """Sayi/boyut butcesini asan en eski surumleri siler; silinen sayiyi doner."""
+    # Cagiran yeni surum satirini az once eklemis olabilir; oturum autoflush
+    # kapali oldugundan once yazilir, aksi halde sayim bir eksik cikar.
+    db.flush()
     rows = list(
         db.scalars(
             select(SecretVersion)
