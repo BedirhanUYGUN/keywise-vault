@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   decodeSecretValue,
+  encodeFileSecret,
   emptyStructuredFields,
   encodeStructuredSecret,
   getStructuredSecretSchema,
@@ -102,6 +103,36 @@ describe("secretFields", () => {
   it("semada olmayan alanlari sona ekler", () => {
     const rows = listStructuredSecretFields("ssh", { host: "h", ekstra: "x" });
     expect(rows.map((row) => row.spec.key)).toEqual(["host", "ekstra"]);
+  });
+});
+
+describe("dosya sirri zarfi", () => {
+  const encoded = encodeFileSecret({
+    name: "service-account.json",
+    mime: "application/json",
+    size: 42,
+    data: "eyJhIjoxfQ==",
+  });
+
+  it("dosya bilgilerini zarfa yazip geri okur", () => {
+    expect(decodeSecretValue(encoded)).toEqual({
+      kind: "file",
+      file: {
+        name: "service-account.json",
+        mime: "application/json",
+        size: 42,
+        data: "eyJhIjoxfQ==",
+      },
+    });
+  });
+
+  it("MIME bilinmiyorsa octet-stream kullanir", () => {
+    const decoded = decodeSecretValue(encodeFileSecret({ name: "key.jks", size: 10, data: "AA==" }));
+    expect(decoded.kind === "file" && decoded.file.mime).toBe("application/octet-stream");
+  });
+
+  it("dosya sirri panoya kopyalanmaz", () => {
+    expect(() => formatSecretSnippet("GCP", encoded, "env")).toThrow(/dosya sırrı/i);
   });
 });
 

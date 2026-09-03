@@ -43,6 +43,11 @@ export function getSecretReadErrorMessage(error: unknown) {
  */
 export function formatSecretSnippet(keyName: string, value: string, mode: CopyMode) {
   const decoded = decodeSecretValue(value);
+  if (decoded.kind === "file") {
+    throw new Error(
+      `${decoded.file.name} bir dosya sırrı; panoya kopyalanmaz. Detay ekranından "İndir" kullanın.`,
+    );
+  }
   if (decoded.kind === "fields") {
     if (mode === "json") return JSON.stringify(decoded.fields, null, 2);
     return formatSecretSnippet(keyName, structuredSecretPrimaryValue(decoded), mode);

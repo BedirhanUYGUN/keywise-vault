@@ -418,6 +418,7 @@ def restore_secret_version(
             created_by=_to_uuid(user_id),
         )
     )
+    _prune_secret_versions(db, secret.id)
     secret.key_version += 1
     secret.value_encrypted = version_row.value_encrypted
     secret.encryption_mode = version_row.encryption_mode
@@ -523,6 +524,7 @@ def update_secret(
                 created_by=_to_uuid(user_id),
             )
         )
+        _prune_secret_versions(db, secret.id)
         secret.key_version += 1
         secret.value_encrypted = b""
         secret.encryption_mode = "client"
@@ -558,6 +560,37 @@ def update_secret(
     )
     env_for_output = env_name if env_name is not None else EnvironmentEnum.dev
     return _to_secret_out(db, secret, cast(EnvironmentEnum, env_for_output))
+
+
+# Surum saklama politikasi (Kapsam genisletme plani Adim 3): dosya sirlari
+# 512 KB'a kadar buyuyebildigi icin sinirsiz surum gecmisi tabloyu sisirir.
+# En yeni surumler her zaman korunur; budama en eskiden baslar.
+MAX_SECRET_VERSIONS = 20
+MAX_SECRET_VERSION_BYTES = 4 * 1024 * 1024
+MIN_SECRET_VERSIONS_KEPT = 5
+
+
+def _prune_secret_versions(db: Session, secret_id) -> int:
+    """Sayi/boyut butcesini asan en eski surumleri siler; silinen sayiyi doner."""
+    rows = list(
+        db.scalars(
+            select(SecretVersion)
+            .where(SecretVersion.secret_id == secret_id)
+            .order_by(SecretVersion.version.desc())
+        )
+    )
+    kept_bytes = 0
+    removed = 0
+    for index, row in enumerate(rows):
+        kept_bytes += len(row.encrypted_payload or "") + len(row.value_encrypted or b"")
+        too_many = index + 1 > MAX_SECRET_VERSIONS
+        too_big = kept_bytes > MAX_SECRET_VERSION_BYTES and index + 1 > MIN_SECRET_VERSIONS_KEPT
+        if too_many or too_big:
+            db.delete(row)
+            removed += 1
+    if removed:
+        db.flush()
+    return removed
 
 
 def delete_secret(db: Session, user_id: str, secret_id: str) -> Optional[Dict]:

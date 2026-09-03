@@ -41,6 +41,9 @@ describe("MCP zero-visibility", () => {
         "keywise_copy_to_clipboard",
         "keywise_describe_key",
         "keywise_add_key_from_clipboard",
+        "keywise_add_structured_key_from_clipboard",
+        "keywise_add_file_secret",
+        "keywise_write_secret_file",
       ]),
     );
   });
@@ -60,6 +63,28 @@ describe("MCP zero-visibility", () => {
     expect(secrets).toMatch(/^async function readFieldValue\(/m);
     expect(secrets).not.toMatch(/export async function readFieldValue\(/);
     expect(secrets).toMatch(/export async function describeSecret\(/);
+  });
+
+  it("structured add never accepts a secret field as an argument", () => {
+    const mcp = src("mcp.ts");
+    const block = mcp.slice(mcp.indexOf('"keywise_add_structured_key_from_clipboard"'));
+    const schema = block.slice(0, block.indexOf("async ("));
+    // Gizli deger yalnizca panodan gelir; sema `password`/`value` alani tasimaz.
+    expect(schema).not.toMatch(/password:\s*z\./);
+    expect(schema).not.toMatch(/value:\s*z\./);
+    expect(schema).toMatch(/secret_field/);
+
+    const secrets = src("secrets.ts");
+    // Gizli alan argumanlari sunucu tarafinda da suzulur.
+    expect(secrets).toMatch(/allowSecretFields/);
+    expect(secrets).toMatch(/secretKeys\.has\(key\) && !params\.allowSecretFields/);
+  });
+
+  it("file tools return only path and size, never content", () => {
+    const mcp = src("mcp.ts");
+    const block = mcp.slice(mcp.indexOf('"keywise_write_secret_file"'));
+    expect(block).toMatch(/writeSecretFile\(/);
+    expect(block).not.toMatch(/\.data/);
   });
 
   it("add_key takes the value from the clipboard, never from the model's arguments", () => {

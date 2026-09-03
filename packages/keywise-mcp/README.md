@@ -21,6 +21,9 @@ env / pano) akar. Modele donen tek sey: adlar, sayilar, yollar, durum. `get_valu
 | `keywise_copy_to_clipboard` | Tek anahtari (cok alanlida `field` ile tek alani) panoya kopyalar (30 sn) | ad, alan adi |
 | `keywise_describe_key` | Kaydin tipini ve dolu alan adlarini soyler | tip, alan adlari |
 | `keywise_add_key_from_clipboard` | Panodaki degeri yeni anahtar olarak kaydeder | ad, saglayici |
+| `keywise_add_structured_key_from_clipboard` | Cok alanli kayit acar; gizli alan panodan gelir | ad, tip, alan adlari |
+| `keywise_add_file_secret` | Yerel dosyayi sir olarak kaydeder | ad, dosya adi, boyut |
+| `keywise_write_secret_file` | Dosya sirrini diske yazar (600) | yol, dosya adi, boyut |
 
 Not: `keywise_run` komutun **kendi** ciktisini dondurur; komut secret yazdiriyorsa o cikti modele
 gider. Bu, komutun sorumlulugudur.
@@ -68,6 +71,14 @@ kw ssh PROD_SSH                     # SSH kaydiyla baglanir
 kw ssh PROD_SSH -- -A -t            # ek argumanlari ssh'e iletir
 kw dsn ANALYTICS_DB                 # baglanti dizesini panoya kopyalar
 kw dsn ANALYTICS_DB -s mysql        # postgres|mysql|mariadb|mssql|mongodb
+```
+
+### Dosya sirlari (.json / .pem / .jks / .env)
+
+```bash
+kw add-file GCP_SERVICE_ACCOUNT --file ./sa.json     # yukle (en fazla 512 KB)
+kw get GCP_SERVICE_ACCOUNT --out ./sa.json           # diske yaz (izin 600)
+kw add-fields PROD_SSH -t ssh                        # alanlari terminalde sorar
 ```
 
 `kw ssh` ozel anahtari gecici bir dosyaya `600` izniyle yazip is bitince siler; yalnizca parola

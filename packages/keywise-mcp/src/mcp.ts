@@ -11,7 +11,9 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { api } from "./api.js";
 import {
+  addFileSecret,
   addSecret,
+  addStructuredSecret,
   copySecretToClipboard,
   describeSecret,
   findOne,
@@ -22,6 +24,7 @@ import {
   runWithEnv,
   searchSecrets,
   writeEnvFile,
+  writeSecretFile,
 } from "./secrets.js";
 import { currentUser } from "./vault.js";
 
@@ -182,6 +185,113 @@ export async function startMcpServer(): Promise<void> {
 ` +
             "Deger icin keywise_copy_to_clipboard(field=...) kullanin.",
         );
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "keywise_add_structured_key_from_clipboard",
+    {
+      description:
+        "Cok alanli kayit olusturur (ssh / database / login). Gizli alan (parola, ozel anahtar) " +
+        "ARGUMAN OLARAK VERILMEZ; kullanicinin PANOSUNDAN okunur. Gizli olmayan alanlar (host, port, " +
+        "user, url, database, sslmode) `fields` icinde verilir. Deger modele donmez.",
+      inputSchema: {
+        key_name: z.string().describe("Ortam degisken adi, orn. PROD_SSH"),
+        type: z
+          .enum(["ssh", "database", "login"])
+          .describe("Kayit tipi; alan semasini belirler"),
+        fields: z
+          .record(z.string(), z.string())
+          .default({})
+          .describe('Gizli OLMAYAN alanlar, orn. {"host":"1.2.3.4","user":"root","port":"22"}'),
+        secret_field: z
+          .string()
+          .optional()
+          .describe("Panodan doldurulacak gizli alan (password | privateKey | totp)"),
+        project: projectSchema,
+        env: envSchema,
+        name: z.string().optional(),
+        provider: z.string().optional(),
+        notes: z.string().optional(),
+      },
+    },
+    async ({ key_name, type, fields, secret_field, project, env, name, provider, notes }) => {
+      try {
+        const r = await addStructuredSecret({
+          project: await resolveProject(project),
+          env: resolveEnv(env),
+          keyName: key_name,
+          type,
+          fields,
+          secretField: secret_field,
+          name,
+          provider,
+          notes,
+        });
+        const ignored = r.ignored.length
+          ? ` Yok sayilan gizli alan argumanlari: ${r.ignored.join(", ")} (panodan verilmeli).`
+          : "";
+        return text(`${r.keyName} kaydedildi (${r.type}): ${r.fields.join(", ")}.${ignored}`);
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "keywise_add_file_secret",
+    {
+      description:
+        "Yerel bir dosyayi (.json/.pem/.jks/.env) sir olarak kaydeder. Dosya icerigi bu surecte okunur, " +
+        "sifrelenir ve modele DONMEZ; yalnizca ad ve boyut doner.",
+      inputSchema: {
+        key_name: z.string().describe("Ortam degisken adi, orn. GCP_SERVICE_ACCOUNT"),
+        file_path: z.string().describe("Yuklenecek dosyanin yolu"),
+        project: projectSchema,
+        env: envSchema,
+        name: z.string().optional(),
+        notes: z.string().optional(),
+      },
+    },
+    async ({ key_name, file_path, project, env, name, notes }) => {
+      try {
+        const r = await addFileSecret({
+          project: await resolveProject(project),
+          env: resolveEnv(env),
+          keyName: key_name,
+          filePath: file_path,
+          name,
+          notes,
+        });
+        return text(`${r.keyName} kaydedildi (${r.fileName}, ${r.size} bayt). Icerik modele gosterilmedi.`);
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "keywise_write_secret_file",
+    {
+      description:
+        "Dosya sirrini diske yazar (izin 600). Icerik modele DONMEZ; yalnizca yol, dosya adi ve boyut doner.",
+      inputSchema: {
+        query: z.string().describe("Anahtar adi / ad"),
+        path: z.string().optional().describe("Hedef dosya veya dizin (varsayilan: kayittaki dosya adi)"),
+        cwd: z.string().optional().describe("Goreli yolun cozulecegi dizin"),
+        project: projectSchema,
+        env: envSchema,
+      },
+    },
+    async ({ query, path: target, cwd, project, env }) => {
+      try {
+        const s = await findOne(query, { project: project ? (await resolveProject(project)).id : undefined, env: env ? resolveEnv(env) : undefined });
+        const resolved = target && cwd ? `${cwd.replace(/[\/]+$/, "")}/${target}` : target;
+        const r = await writeSecretFile(s, resolved);
+        return text(`${r.fileName} (${r.size} bayt) -> ${r.path}`);
       } catch (err) {
         return fail(err);
       }

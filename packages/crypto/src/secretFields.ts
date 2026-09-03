@@ -147,9 +147,47 @@ export function encodeStructuredSecret(type: string, fields: Record<string, stri
   return JSON.stringify(envelope);
 }
 
+/** Dosya sirri zarfi (Kapsam genisletme plani Adim 3). */
+export const FILE_SECRET_MARKER = "kw.file/v1";
+
+/** Dosya sirlari icin kullanilan tip etiketi. */
+export const FILE_SECRET_TYPE = "file";
+
+export type FileSecretEnvelope = {
+  kw: typeof FILE_SECRET_MARKER;
+  /** Orijinal dosya adi (orn. service-account.json). */
+  name: string;
+  /** MIME turu; bilinmiyorsa application/octet-stream. */
+  mime: string;
+  /** Ham (base64 oncesi) bayt sayisi. */
+  size: number;
+  /** Dosya icerigi, standart base64. */
+  data: string;
+};
+
+export type FileSecretContent = Omit<FileSecretEnvelope, "kw">;
+
+/** Dosya icerigini sifrelenecek duz metne cevirir. */
+export function encodeFileSecret(file: {
+  name: string;
+  mime?: string;
+  size: number;
+  data: string;
+}): string {
+  const envelope: FileSecretEnvelope = {
+    kw: FILE_SECRET_MARKER,
+    name: file.name.trim() || "dosya",
+    mime: (file.mime ?? "").trim() || "application/octet-stream",
+    size: file.size,
+    data: file.data,
+  };
+  return JSON.stringify(envelope);
+}
+
 export type DecodedSecretValue =
   | { kind: "single"; value: string }
-  | { kind: "fields"; type: string; fields: Record<string, string> };
+  | { kind: "fields"; type: string; fields: Record<string, string> }
+  | { kind: "file"; file: FileSecretContent };
 
 /**
  * Cozulmus degeri okur. Isaretli JSON degilse kayit eskisi gibi duz dizedir —
@@ -164,13 +202,23 @@ export function decodeSecretValue(plaintext: string): DecodedSecretValue {
   } catch {
     return { kind: "single", value: plaintext };
   }
-  if (
-    typeof parsed !== "object" ||
-    parsed === null ||
-    (parsed as StructuredSecretEnvelope).kw !== STRUCTURED_SECRET_MARKER
-  ) {
-    return { kind: "single", value: plaintext };
+  if (typeof parsed !== "object" || parsed === null) return { kind: "single", value: plaintext };
+
+  const marker = (parsed as { kw?: unknown }).kw;
+  if (marker === FILE_SECRET_MARKER) {
+    const file = parsed as FileSecretEnvelope;
+    return {
+      kind: "file",
+      file: {
+        name: String(file.name ?? "dosya"),
+        mime: String(file.mime ?? "application/octet-stream"),
+        size: Number.isFinite(file.size) ? Number(file.size) : 0,
+        data: typeof file.data === "string" ? file.data : "",
+      },
+    };
   }
+  if (marker !== STRUCTURED_SECRET_MARKER) return { kind: "single", value: plaintext };
+
   const envelope = parsed as StructuredSecretEnvelope;
   const fields: Record<string, string> = {};
   if (envelope.fields && typeof envelope.fields === "object") {
@@ -181,9 +229,14 @@ export function decodeSecretValue(plaintext: string): DecodedSecretValue {
   return { kind: "fields", type: String(envelope.type ?? ""), fields };
 }
 
+/** Dosya sirlarinin boyut siniri (duz metin, bayt). Sunucu tarafiyla ayni. */
+export const MAX_FILE_SECRET_BYTES = 512 * 1024;
+
 /** Tek deger beklenen yerlerde (ENV/Python/Node cikti) kullanilacak alan. */
 export function structuredSecretPrimaryValue(decoded: DecodedSecretValue): string {
   if (decoded.kind === "single") return decoded.value;
+  // Dosya icerigi tek satirlik ciktilara konmaz; cagiran ayrica ele alir.
+  if (decoded.kind === "file") return "";
   const schema = getStructuredSecretSchema(decoded.type);
   if (schema) {
     const primary = decoded.fields[schema.primaryField];

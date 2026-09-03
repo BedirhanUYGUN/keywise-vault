@@ -21,6 +21,8 @@ const secretTypes: Array<SecretType | "all"> = [
   "ssh",
   "database",
   "login",
+  // Dosya sirlari (Adim 3).
+  "file",
 ];
 const SEARCH_PAGE_SIZE = 20;
 

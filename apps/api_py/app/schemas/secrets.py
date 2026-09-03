@@ -10,7 +10,7 @@ from app.core.normalize import (
     normalize_secret_type,
 )
 from app.db.models.enums import EnvironmentEnum
-from app.schemas.vault import AesGcmEncryptedPayload
+from app.schemas.vault import SecretEncryptedPayload
 
 
 class SecretOut(BaseModel):
@@ -24,7 +24,7 @@ class SecretOut(BaseModel):
     version: int
     valueMasked: str
     encryptionMode: str = "backend"
-    encryptedValue: Optional[AesGcmEncryptedPayload] = None
+    encryptedValue: Optional[SecretEncryptedPayload] = None
     updatedAt: datetime
     tags: List[str]
     notes: str
@@ -49,7 +49,7 @@ class SecretCreateRequest(BaseModel):
     environment: EnvironmentEnum
     keyName: str
     value: Optional[str] = None
-    encryptedValue: Optional[AesGcmEncryptedPayload] = None
+    encryptedValue: Optional[SecretEncryptedPayload] = None
     tags: List[str] = Field(default_factory=list)
     notes: str = ""
 
@@ -97,7 +97,7 @@ class SecretUpdateRequest(BaseModel):
     type: Optional[str] = None
     keyName: Optional[str] = None
     value: Optional[str] = None
-    encryptedValue: Optional[AesGcmEncryptedPayload] = None
+    encryptedValue: Optional[SecretEncryptedPayload] = None
     tags: Optional[List[str]] = None
     notes: Optional[str] = None
 
@@ -145,7 +145,7 @@ class SecretRevealOut(BaseModel):
     projectId: str
     keyName: str
     value: Optional[str] = None
-    encryptedValue: Optional[AesGcmEncryptedPayload] = None
+    encryptedValue: Optional[SecretEncryptedPayload] = None
     encryptionMode: str = "backend"
 
 

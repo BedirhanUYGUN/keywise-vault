@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
   Edit2,
   Eye,
   EyeOff,
@@ -17,9 +18,11 @@ import {
 import { formatDateTimeTr } from "@core/format";
 import {
   decodeSecretValue,
+  FILE_SECRET_TYPE,
   getStructuredSecretSchema,
   listStructuredSecretFields,
 } from "@core/secrets/secretFields";
+import { downloadFileSecret, formatFileSize } from "@core/secrets/fileSecret";
 import type { Secret, SecretVersion } from "@core/types";
 import { Badge } from "@core/ui/Badge";
 import { Button } from "@core/ui/Button";
@@ -114,6 +117,9 @@ export function SecretDetailModal({
   // Deger acilmadan once alan adlari maskeli gosterilir; tipi sonradan cok
   // alanliya cevrilmis eski tek degerli kayitlar ise duz satirda kalir.
   const showMaskedFieldList = Boolean(structuredSchema) && !showPlainValue;
+  // Dosya sirlari panoya kopyalanmaz; acildiginda "Indir" ile diske iner.
+  const isFileSecret = secret?.type.trim().toLowerCase() === FILE_SECRET_TYPE;
+  const revealedFile = decodedValue?.kind === "file" ? decodedValue.file : null;
 
   return (
     <Modal
@@ -165,7 +171,22 @@ export function SecretDetailModal({
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="pt-0 flex flex-col gap-3">
-                  {structuredRows ? (
+                  {revealedFile ? (
+                    <div className="flex items-center gap-3 rounded-md border border-[var(--border)] bg-[var(--muted)] px-4 py-3">
+                      <div className="flex flex-1 flex-col gap-0.5">
+                        <code className="font-mono text-sm text-[var(--foreground)] break-all">
+                          {revealedFile.name}
+                        </code>
+                        <span className="text-xs text-[var(--muted-foreground)]">
+                          {formatFileSize(revealedFile.size)} · {revealedFile.mime}
+                        </span>
+                      </div>
+                      <Button size="sm" onClick={() => downloadFileSecret(revealedFile)}>
+                        <Download className="h-3.5 w-3.5" />
+                        İndir
+                      </Button>
+                    </div>
+                  ) : structuredRows ? (
                     <div className="flex flex-col divide-y divide-[var(--border)] rounded-md border border-[var(--border)] bg-[var(--muted)]">
                       {structuredRows.map(({ spec, value }) => (
                         <div key={spec.key} className="flex items-center gap-3 px-4 py-2.5">
@@ -203,7 +224,11 @@ export function SecretDetailModal({
                     )
                   )}
                   <div className="flex items-center gap-3 rounded-md border border-[var(--border)] bg-[var(--muted)] px-4 py-3">
-                    {structuredRows || showMaskedFieldList ? (
+                    {isFileSecret ? (
+                      <span className="flex-1 text-sm text-[var(--muted-foreground)]">
+                        {revealedFile ? "Dosya çözüldü." : "Dosya içeriği gizli."}
+                      </span>
+                    ) : structuredRows || showMaskedFieldList ? (
                       <span className="flex-1" />
                     ) : (
                       <code className="flex-1 font-mono text-sm text-[var(--foreground)] break-all">
@@ -226,10 +251,12 @@ export function SecretDetailModal({
                       )}
                     </Button>
                     {/* Son secilen format hatirlanir; "Detaylar" acilmadan kopyalanir. */}
-                    <Button size="sm" onClick={onCopy} disabled={copyingSecret}>
-                      <Copy className="h-3.5 w-3.5" />
-                      {copyingSecret ? "Kopyalanıyor..." : "Kopyala"}
-                    </Button>
+                    {!isFileSecret && (
+                      <Button size="sm" onClick={onCopy} disabled={copyingSecret}>
+                        <Copy className="h-3.5 w-3.5" />
+                        {copyingSecret ? "Kopyalanıyor..." : "Kopyala"}
+                      </Button>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -265,6 +292,7 @@ export function SecretDetailModal({
 
               {detailsOpen && (
                 <>
+              {!isFileSecret && (
               <Card>
                 <CardHeader className="py-4 pb-3">
                   <CardTitle className="text-sm flex items-center gap-2">
@@ -309,6 +337,7 @@ export function SecretDetailModal({
                   </div>
                 </CardContent>
               </Card>
+              )}
 
               {/* Metadata */}
               <Card>

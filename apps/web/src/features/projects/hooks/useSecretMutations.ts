@@ -11,6 +11,7 @@ import { getProjectVaultKey } from "@core/crypto/vaultSession";
 import { normalizeSecretMetadata } from "@core/secrets/normalize";
 import {
   encodeStructuredSecret,
+  FILE_SECRET_TYPE,
   isStructuredSecretType,
   validateStructuredSecret,
 } from "@core/secrets/secretFields";
@@ -98,7 +99,11 @@ export function useSecretMutations({
           return false;
         }
       } else if (form.value.length === 0) {
-        onError("Ad, ortam değişken adı, tip ve gizli değer zorunludur.");
+        onError(
+          type === FILE_SECRET_TYPE
+            ? "Ad, ortam değişken adı ve bir dosya zorunludur."
+            : "Ad, ortam değişken adı, tip ve gizli değer zorunludur.",
+        );
         return false;
       }
 

@@ -113,7 +113,7 @@ export function useProjectTransfer({
       const environments = params.scope === "all" ? ALL_ENVIRONMENTS : [params.env];
       const rows: SecretExportRow[] = [];
       const skippedKeys: string[] = [];
-      // Cok alanli kayitlar (ssh/database/login) tek satirlik ENV/JSON ciktisina
+      // Cok alanli kayitlar ve dosya sirlari tek satirlik ENV/JSON ciktisina
       // sigmaz; sessizce duzlestirmek yerine atlanip kullaniciya bildirilir.
       const structuredKeys: string[] = [];
 
@@ -131,7 +131,7 @@ export function useProjectTransfer({
           for (const secret of page.items) {
             try {
               const value = await readSecretValue(secret.id);
-              if (decodeSecretValue(value).kind === "fields") {
+              if (decodeSecretValue(value).kind !== "single") {
                 structuredKeys.push(secret.keyName);
                 continue;
               }
@@ -165,7 +165,7 @@ export function useProjectTransfer({
         const preview = structuredKeys.slice(0, 5).join(", ");
         const suffix = structuredKeys.length > 5 ? "…" : "";
         showToast(
-          `${structuredKeys.length} çok alanlı kayıt dışa aktarılmadı (SSH/veritabanı/panel girişi): ${preview}${suffix}`,
+          `${structuredKeys.length} kayıt dışa aktarılmadı (çok alanlı veya dosya): ${preview}${suffix}`,
           "warning",
         );
       }

@@ -24,6 +24,23 @@ class AesGcmEncryptedPayload(BaseModel):
     ciphertext: str = Field(min_length=1, max_length=4_096)
 
 
+# Dosya sirlari (Kapsam genisletme plani Adim 3). Sinir TEK NOKTADA sabittir;
+# istege gore degismez. 512 KB duz metin + AES-GCM etiketi base64'e sarilinca
+# ~699 bin karakter eder; ust sinir yuvarlanmis halidir.
+MAX_SECRET_PLAINTEXT_BYTES = 512 * 1024
+MAX_SECRET_CIPHERTEXT_CHARS = 700_000
+
+
+class SecretEncryptedPayload(AesGcmEncryptedPayload):
+    """Secret degerleri icin genis ciphertext siniri.
+
+    Vault zarflari (private key, recovery) dar sinirda kalir; yalnizca secret
+    degerleri dosya boyutuna kadar buyuyebilir.
+    """
+
+    ciphertext: str = Field(min_length=1, max_length=MAX_SECRET_CIPHERTEXT_CHARS)
+
+
 class EcdhProjectKeyEnvelope(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

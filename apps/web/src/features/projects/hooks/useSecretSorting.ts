@@ -15,6 +15,8 @@ const DEFAULT_TYPE_OPTIONS = [
   "ssh",
   "database",
   "login",
+  // Dosya sirlari (Adim 3).
+  "file",
 ];
 
 /**

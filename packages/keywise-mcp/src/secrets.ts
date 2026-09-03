@@ -11,11 +11,16 @@ import {
   decodeSecretValue,
   decryptSecretValue,
   detectProvider,
+  encodeFileSecret,
+  encodeStructuredSecret,
   encryptSecretValue,
+  FILE_SECRET_TYPE,
   getStructuredSecretSchema,
   listStructuredSecretFields,
+  MAX_FILE_SECRET_BYTES,
   normalizeSecretMetadata,
   STRUCTURED_SECRET_SCHEMAS,
+  validateStructuredSecret,
   type Environment,
 } from "@keywise/crypto";
 import { api, type Project, type SecretMeta } from "./api.js";
@@ -153,6 +158,8 @@ export type SecretDescription = {
   structured: boolean;
   /** Yalnizca DOLU alanlarin adlari; deger icermez. */
   fields: Array<{ key: string; label: string }>;
+  /** Dosya sirriysa dosyanin gizli olmayan bilgileri. */
+  file?: { name: string; mime: string; size: number };
 };
 
 /**
@@ -169,6 +176,10 @@ export async function describeSecret(secret: SecretMeta): Promise<SecretDescript
   if (decoded.kind === "single") {
     return { ...base, type: secret.type, structured: false, fields: [] };
   }
+  if (decoded.kind === "file") {
+    const { name, mime, size } = decoded.file;
+    return { ...base, type: FILE_SECRET_TYPE, structured: false, fields: [], file: { name, mime, size } };
+  }
   return {
     ...base,
     type: decoded.type || secret.type,
@@ -184,6 +195,9 @@ export async function describeSecret(secret: SecretMeta): Promise<SecretDescript
 async function readFieldValue(secret: SecretMeta, field?: string): Promise<string> {
   const raw = await readValue(secret);
   const decoded = decodeSecretValue(raw);
+  if (decoded.kind === "file") {
+    throw new Error(`${secret.keyName} bir dosya sirri; \`kw get --out <dosya>\` ile diske yazin.`);
+  }
   if (decoded.kind === "single") {
     if (field) throw new Error(`${secret.keyName} tek degerli bir kayit; alan secilemez.`);
     return raw;
@@ -215,6 +229,11 @@ async function buildEnv(project: Project, env: Environment): Promise<EnvBuildRes
       const decoded = decodeSecretValue(await readValue(s));
       if (decoded.kind === "single") {
         entries[s.keyName] = decoded.value;
+        continue;
+      }
+      // Dosya sirri .env satirina sigmaz; `kw get --out` ile diske yazilir.
+      if (decoded.kind === "file") {
+        skipped.push(s.keyName);
         continue;
       }
       // Cok alanli kayit tek satira sigmaz: her alan KEY_ALAN olarak acilir.
@@ -486,4 +505,178 @@ export async function buildDatabaseDsnForTerminal(secret: SecretMeta, scheme = "
   const resolved = DSN_SCHEMES[scheme.toLowerCase()];
   if (!resolved) throw new Error(`Bilinmeyen sema: ${scheme}. (${Object.keys(DSN_SCHEMES).join("|")})`);
   return buildDsn(fields, resolved);
+}
+
+/**
+ * Dosya sirlari (Kapsam genisletme plani Adim 3).
+ *
+ * Icerik diskten okunur, base64 zarfa girer ve her zamanki gibi bu cihazda
+ * sifrelenir. Cagirana yalnizca ad/boyut/yol doner; icerik donmez.
+ */
+export async function addFileSecret(params: {
+  project: Project;
+  env: Environment;
+  keyName: string;
+  filePath: string;
+  name?: string;
+  provider?: string;
+  tags?: string[];
+  notes?: string;
+}): Promise<{ keyName: string; fileName: string; size: number }> {
+  const abs = path.resolve(params.filePath);
+  const stat = fs.statSync(abs);
+  if (!stat.isFile()) throw new Error(`Dosya degil: ${abs}`);
+  if (stat.size > MAX_FILE_SECRET_BYTES) {
+    throw new Error(
+      `Dosya cok buyuk (${stat.size} bayt). Sinir ${MAX_FILE_SECRET_BYTES} bayt.`,
+    );
+  }
+  const fileName = path.basename(abs);
+  const value = encodeFileSecret({
+    name: fileName,
+    mime: guessMimeType(fileName),
+    size: stat.size,
+    data: fs.readFileSync(abs).toString("base64"),
+  });
+
+  const { keyName, name, provider } = normalizeSecretMetadata({
+    keyName: params.keyName,
+    name: params.name ?? fileName,
+    provider: params.provider ?? "",
+  });
+  const projectKey = await getProjectKey(params.project.id);
+  await api.createSecret(params.project.id, {
+    name,
+    provider,
+    type: FILE_SECRET_TYPE,
+    environment: params.env,
+    keyName,
+    encryptedValue: await encryptSecretValue(value, projectKey),
+    tags: params.tags ?? [],
+    notes: params.notes ?? "",
+  });
+  writeConfig({ defaultProject: params.project.id, defaultEnv: params.env });
+  return { keyName, fileName, size: stat.size };
+}
+
+const MIME_BY_EXTENSION: Record<string, string> = {
+  ".json": "application/json",
+  ".pem": "application/x-pem-file",
+  ".key": "application/x-pem-file",
+  ".crt": "application/x-x509-ca-cert",
+  ".jks": "application/octet-stream",
+  ".p12": "application/x-pkcs12",
+  ".env": "text/plain",
+  ".txt": "text/plain",
+  ".yaml": "application/yaml",
+  ".yml": "application/yaml",
+};
+
+function guessMimeType(fileName: string): string {
+  return MIME_BY_EXTENSION[path.extname(fileName).toLowerCase()] ?? "application/octet-stream";
+}
+
+/** Dosya sirrini diske yazar (izin 600); geri donen bilgi icerik icermez. */
+export async function writeSecretFile(
+  secret: SecretMeta,
+  target?: string,
+): Promise<{ path: string; fileName: string; size: number }> {
+  const decoded = decodeSecretValue(await readValue(secret));
+  if (decoded.kind !== "file") {
+    throw new Error(`${secret.keyName} bir dosya sirri degil; ${decoded.kind === "fields" ? "kw get -f <alan>" : "kw get"} kullanin.`);
+  }
+  const bytes = Buffer.from(decoded.file.data, "base64");
+  const resolved = target ? path.resolve(target) : path.resolve(decoded.file.name);
+  const abs = fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()
+    ? path.join(resolved, decoded.file.name)
+    : resolved;
+  fs.writeFileSync(abs, bytes, { mode: 0o600 });
+  return { path: abs, fileName: decoded.file.name, size: bytes.length };
+}
+
+/**
+ * Cok alanli kayit olusturur. Gizli alan (parola / ozel anahtar) ARGUMANDAN
+ * ALINMAZ: yalnizca kullanicinin panosundan okunur; boylece deger modelin
+ * baglamina hic girmez.
+ */
+export async function addStructuredSecret(params: {
+  project: Project;
+  env: Environment;
+  keyName: string;
+  type: string;
+  /** Gizli olmayan alanlar (host, port, user, url, database, sslmode…). */
+  fields: Record<string, string>;
+  /** Panodan doldurulacak gizli alan; verilmezse pano kullanilmaz. */
+  secretField?: string;
+  /**
+   * Gizli alanlar `fields` icinde gelebilir mi. YALNIZCA CLI'nin gizli
+   * terminal istemi icin true'dur; MCP yolunda asla verilmez.
+   */
+  allowSecretFields?: boolean;
+  name?: string;
+  provider?: string;
+  tags?: string[];
+  notes?: string;
+}): Promise<{ keyName: string; type: string; fields: string[]; ignored: string[] }> {
+  const schema = getStructuredSecretSchema(params.type);
+  if (!schema) {
+    throw new Error(
+      `Bilinmeyen cok alanli tip: ${params.type}. (${STRUCTURED_SECRET_SCHEMAS.map((s) => s.type).join("|")})`,
+    );
+  }
+
+  // Gizli alanlar arguman olarak gelemez; gelirse yok sayilir ve bildirilir.
+  const secretKeys = new Set(
+    schema.fields.filter((f) => f.kind === "password" || f.key === "privateKey").map((f) => f.key),
+  );
+  const fields: Record<string, string> = {};
+  const ignored: string[] = [];
+  for (const [key, value] of Object.entries(params.fields)) {
+    if (secretKeys.has(key) && !params.allowSecretFields) {
+      if ((value ?? "").trim()) ignored.push(key);
+      continue;
+    }
+    fields[key] = value;
+  }
+  for (const spec of schema.fields) {
+    if (!fields[spec.key] && spec.defaultValue) fields[spec.key] = spec.defaultValue;
+  }
+
+  if (params.secretField) {
+    if (!secretKeys.has(params.secretField)) {
+      throw new Error(
+        `${params.secretField} gizli bir alan degil; panodan okunmaz. Gizli alanlar: ${[...secretKeys].join(", ")}`,
+      );
+    }
+    const clipboard = await readClipboard();
+    if (!clipboard) throw new Error("Pano bos. Kullanici gizli degeri once kopyalamali.");
+    fields[params.secretField] = clipboard;
+  }
+
+  const problem = validateStructuredSecret(schema.type, fields);
+  if (problem) throw new Error(problem);
+
+  const { keyName, name, provider } = normalizeSecretMetadata({
+    keyName: params.keyName,
+    name: params.name ?? "",
+    provider: params.provider ?? "",
+  });
+  const projectKey = await getProjectKey(params.project.id);
+  await api.createSecret(params.project.id, {
+    name,
+    provider,
+    type: schema.type,
+    environment: params.env,
+    keyName,
+    encryptedValue: await encryptSecretValue(encodeStructuredSecret(schema.type, fields), projectKey),
+    tags: params.tags ?? [],
+    notes: params.notes ?? "",
+  });
+  writeConfig({ defaultProject: params.project.id, defaultEnv: params.env });
+  return {
+    keyName,
+    type: schema.type,
+    fields: Object.keys(fields).filter((key) => (fields[key] ?? "").trim().length > 0),
+    ignored,
+  };
 }

@@ -5,7 +5,9 @@ import { readConfig, writeConfig } from "./config.js";
 import { startMcpServer } from "./mcp.js";
 import { clearSession } from "./session.js";
 import {
+  addFileSecret,
   addSecret,
+  addStructuredSecret,
   buildDatabaseDsnForTerminal,
   copyDatabaseDsn,
   copySecretToClipboard,
@@ -20,8 +22,10 @@ import {
   resolveProject,
   runWithEnv,
   writeEnvFile,
+  writeSecretFile,
 } from "./secrets.js";
 import { currentUser, login } from "./vault.js";
+import { getStructuredSecretSchema, STRUCTURED_SECRET_SCHEMAS } from "@keywise/crypto";
 import { api } from "./api.js";
 
 const program = new Command();
@@ -132,9 +136,15 @@ program
   .option("-p, --project <project>")
   .option("-e, --env <env>")
   .option("-f, --field <field>", "Cok alanli kayitta hangi alan (orn. password, host)")
+  .option("-o, --out <file>", "Dosya sirrini diske yaz (izin 600)")
   .option("--stdout", "Panoya degil stdout'a yaz (dikkat: terminal gecmisine dusebilir)")
-  .action(async (query: string, opts: { project?: string; env?: string; field?: string; stdout?: boolean }) => {
+  .action(async (query: string, opts: { project?: string; env?: string; field?: string; out?: string; stdout?: boolean }) => {
     const s = await locate(query, opts);
+    if (opts.out) {
+      const r = await writeSecretFile(s, opts.out);
+      console.error(`${r.fileName} (${r.size} bayt) -> ${r.path}`);
+      return;
+    }
     if (opts.stdout) {
       // Acik istek: pipe senaryosu (orn. `kw get X --stdout | some-tool`). Terminal gecmisine dusebilir.
       process.stdout.write(await readValueForTerminal(s, opts.field));
@@ -209,6 +219,62 @@ program
     if (!value) throw new Error("Deger bos.");
     const r = await addSecret({ project: await resolveProject(opts.project), env: resolveEnv(opts.env), keyName, value, name: opts.name, provider: opts.provider });
     console.log(`${r.keyName} kaydedildi (${r.provider || "?"}, ${r.type}).`);
+  });
+
+program
+  .command("add-file <KEY>")
+  .description("Bir dosyayi (.json/.pem/.jks/.env) sir olarak kaydet")
+  .requiredOption("--file <path>", "Yuklenecek dosya")
+  .option("-p, --project <project>")
+  .option("-e, --env <env>")
+  .option("--name <name>")
+  .option("--notes <notes>")
+  .action(async (key: string, opts: { file: string; project?: string; env?: string; name?: string; notes?: string }) => {
+    const r = await addFileSecret({
+      project: await resolveProject(opts.project),
+      env: resolveEnv(opts.env),
+      keyName: key,
+      filePath: opts.file,
+      name: opts.name,
+      notes: opts.notes,
+    });
+    console.log(`${r.keyName} kaydedildi (${r.fileName}, ${r.size} bayt).`);
+  });
+
+program
+  .command("add-fields <KEY>")
+  .description(`Cok alanli kayit olustur (${STRUCTURED_SECRET_SCHEMAS.map((s) => s.type).join("|")}); alanlar tek tek sorulur`)
+  .requiredOption("-t, --type <type>", "ssh | database | login")
+  .option("-p, --project <project>")
+  .option("-e, --env <env>")
+  .option("--name <name>")
+  .option("--notes <notes>")
+  .action(async (key: string, opts: { type: string; project?: string; env?: string; name?: string; notes?: string }) => {
+    const schema = getStructuredSecretSchema(opts.type);
+    if (!schema) throw new Error(`Bilinmeyen tip: ${opts.type}`);
+    if (!process.stdin.isTTY) throw new Error("Alanlari sormak icin etkilesimli bir terminal gerekir.");
+
+    // Alanlar terminalde sorulur; parolalar gizli okunur ve arguman/gecmise dusmez.
+    const fields: Record<string, string> = {};
+    for (const field of schema.fields) {
+      const suffix = field.required ? "" : " (istege bagli)";
+      const preset = field.defaultValue ? ` [${field.defaultValue}]` : "";
+      const answer = await prompt(`${field.label}${suffix}${preset}: `, field.kind === "password");
+      fields[field.key] = answer.trim() || field.defaultValue || "";
+    }
+
+    const r = await addStructuredSecret({
+      project: await resolveProject(opts.project),
+      env: resolveEnv(opts.env),
+      keyName: key,
+      type: schema.type,
+      fields,
+      // Degerler gizli terminal isteminden geldi; model baglamina girmedi.
+      allowSecretFields: true,
+      name: opts.name,
+      notes: opts.notes,
+    });
+    console.log(`${r.keyName} kaydedildi (${r.type}): ${r.fields.join(", ")}`);
   });
 
 const envCmd = program.command("env").description(".env islemleri");

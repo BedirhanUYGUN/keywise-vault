@@ -8,6 +8,7 @@ dogrulanir.
 import pytest
 
 from app.core.normalize import STRUCTURED_SECRET_TYPES, normalize_secret_type
+from app.schemas.vault import MAX_SECRET_CIPHERTEXT_CHARS
 from app.db.models.enums import RoleEnum
 from tests.conftest import _assign_member, _auth_header, _login, _make_project, _make_user
 
@@ -76,3 +77,47 @@ class TestSecretTypeApi:
     def test_gecersiz_tip_422_doner(self, client, db):
         token = self._setup(client, db)
         assert self._create(client, token, "ssh!").status_code == 422
+
+
+class TestFileSecretSize:
+    """Dosya sirlari (Adim 3): ciphertext siniri secret'lara ozeldir."""
+
+    def _setup(self, client, db):
+        admin = _make_user(db, email="dosya@test.com", role=RoleEnum.admin)
+        project = _make_project(db, slug="dosya", name="Dosya", created_by=str(admin.id))
+        _assign_member(db, project_id=project.id, user_id=admin.id)
+        return _login(client, "dosya@test.com")
+
+    def _create(self, client, token, ciphertext: str, key_name: str = "GCP_SERVICE_ACCOUNT"):
+        return client.post(
+            "/projects/dosya/secrets",
+            json={
+                "name": "Servis hesabi",
+                "provider": "Google",
+                "type": "file",
+                "environment": "dev",
+                "keyName": key_name,
+                "encryptedValue": {**ENCRYPTED_VALUE, "ciphertext": ciphertext},
+                "tags": [],
+                "notes": "",
+            },
+            headers=_auth_header(token),
+        )
+
+    def test_eski_4096_sinirindan_buyuk_kayit_kabul_edilir(self, client, db):
+        token = self._setup(client, db)
+        resp = self._create(client, token, "a" * 200_000)
+        assert resp.status_code == 200, resp.text
+
+    def test_ust_sinirin_uzerindeki_kayit_422_doner(self, client, db):
+        token = self._setup(client, db)
+        resp = self._create(client, token, "a" * (MAX_SECRET_CIPHERTEXT_CHARS + 1), key_name="COK_BUYUK")
+        assert resp.status_code == 422
+
+    def test_vault_zarfi_dar_sinirda_kalir(self, client, db):
+        """Private key zarfi buyumez; genis sinir yalnizca secret degerleri icin."""
+        from app.schemas.vault import AesGcmEncryptedPayload
+
+        field = AesGcmEncryptedPayload.model_fields["ciphertext"]
+        constraint = next(m for m in field.metadata if hasattr(m, "max_length"))
+        assert constraint.max_length == 4_096

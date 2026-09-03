@@ -1,11 +1,16 @@
+import { useState } from "react";
 import { FileText, Tag } from "lucide-react";
 import type { SecretType } from "@core/types";
 import { normalizeKeyName, normalizeProvider } from "@core/secrets/normalize";
 import {
+  decodeSecretValue,
   emptyStructuredFields,
+  FILE_SECRET_TYPE,
   getStructuredSecretSchema,
+  MAX_FILE_SECRET_BYTES,
   type SecretFieldSpec,
 } from "@core/secrets/secretFields";
+import { formatFileSize, readFileAsSecretValue } from "@core/secrets/fileSecret";
 import { Input } from "@core/ui/Input";
 import { Label } from "@core/ui/Label";
 import { Select } from "@core/ui/Select";
@@ -50,6 +55,7 @@ export function SecretFormFields({
 }) {
   // Cok alanli tipte tek "deger" kutusu yerine sema alanlari gosterilir.
   const schema = getStructuredSecretSchema(form.type);
+  const isFile = form.type.trim().toLowerCase() === FILE_SECRET_TYPE;
 
   const changeType = (next: string) => {
     // Tip degisince alan kumesi yeni semanin varsayilanlariyla sifirlanir;
@@ -106,7 +112,7 @@ export function SecretFormFields({
           />
           <NormalizePreview raw={form.keyName} normalized={normalizeKeyName(form.keyName)} />
         </div>
-        {!schema && (
+        {!schema && !isFile && (
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="field-value">
               {isEdit ? "Yeni Gizli Değer" : "Gizli Anahtar Değeri"}
@@ -121,6 +127,14 @@ export function SecretFormFields({
           </div>
         )}
       </div>
+
+      {isFile && (
+        <FileSecretField
+          value={form.value}
+          isEdit={isEdit}
+          onChange={(value) => onChange({ value })}
+        />
+      )}
 
       {schema && (
         <div className="border-t border-[var(--border)] pt-4 flex flex-col gap-4">
@@ -178,6 +192,55 @@ export function SecretFormFields({
           />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Dosya sirri secici: dosya okunur, base64 zarfa girer, sifreleme sonra yapilir. */
+function FileSecretField({
+  value,
+  isEdit,
+  onChange,
+}: {
+  value: string;
+  isEdit?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [error, setError] = useState("");
+  const decoded = value ? decodeSecretValue(value) : null;
+  const picked = decoded?.kind === "file" ? decoded.file : null;
+
+  return (
+    <div className="border-t border-[var(--border)] pt-4 flex flex-col gap-2">
+      <Label htmlFor="field-file">Dosya</Label>
+      <input
+        id="field-file"
+        type="file"
+        className="text-sm text-[var(--foreground)] file:mr-3 file:rounded-md file:border file:border-[var(--border)] file:bg-[var(--muted)] file:px-3 file:py-1.5 file:text-sm"
+        onChange={async (event) => {
+          const file = event.target.files?.[0];
+          if (!file) return;
+          setError("");
+          try {
+            onChange(await readFileAsSecretValue(file));
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "Dosya okunamadı.");
+            onChange("");
+          }
+        }}
+      />
+      {picked ? (
+        <p className="text-xs text-[var(--muted-foreground)]">
+          Seçildi: <code className="font-mono">{picked.name}</code> · {formatFileSize(picked.size)}
+        </p>
+      ) : (
+        <p className="text-xs text-[var(--muted-foreground)]">
+          {isEdit
+            ? "Dosya seçmezseniz mevcut içerik korunur."
+            : `En fazla ${formatFileSize(MAX_FILE_SECRET_BYTES)}. İçerik bu cihazda şifrelenir.`}
+        </p>
+      )}
+      {error && <p className="text-xs text-[var(--destructive-text)]">{error}</p>}
     </div>
   );
 }
