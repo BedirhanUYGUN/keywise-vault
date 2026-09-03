@@ -15,10 +15,11 @@ env / pano) akar. Modele donen tek sey: adlar, sayilar, yollar, durum. `get_valu
 | Arac | Ne yapar | Modele ne doner |
 |---|---|---|
 | `keywise_status` | Hesap + projeler | e-posta, proje adlari |
-| `keywise_list_keys` | Anahtar adlarini listeler/filtreler | ad, proje/ortam, saglayici |
+| `keywise_list_keys` | Anahtar adlarini listeler/filtreler (arama alan adlarini da kapsar) | ad, proje/ortam, saglayici, tip |
 | `keywise_write_env` | Ortamin tum anahtarlarini `.env`'e yazar | yazilan adlar, dosya yolu, .gitignore uyarisi |
 | `keywise_run` | Komutu anahtarlar env'e enjekte edilmis calistirir | komut ciktisi (secret degil) |
-| `keywise_copy_to_clipboard` | Tek anahtari kullanicinin panosuna kopyalar (30 sn) | ad |
+| `keywise_copy_to_clipboard` | Tek anahtari (cok alanlida `field` ile tek alani) panoya kopyalar (30 sn) | ad, alan adi |
+| `keywise_describe_key` | Kaydin tipini ve dolu alan adlarini soyler | tip, alan adlari |
 | `keywise_add_key_from_clipboard` | Panodaki degeri yeni anahtar olarak kaydeder | ad, saglayici |
 
 Not: `keywise_run` komutun **kendi** ciktisini dondurur; komut secret yazdiriyorsa o cikti modele
@@ -52,11 +53,28 @@ kw projects
 kw ls -p tbr -e dev
 kw get stripe                       # panoya kopyalar (30 sn sonra temizler)
 kw get STRIPE_SECRET_KEY --stdout   # yalnizca pipe icin; terminal gecmisine dusebilir
+kw describe PROD_SSH                # kayitta hangi alanlar var (deger yok)
+kw get PROD_SSH -f host             # cok alanli kayitta tek alan
 kw add STRIPE_SECRET_KEY=sk_live_… -p tbr -e dev
 kw add OPENAI_API_KEY=@clipboard    # degeri panodan al
 kw env pull -p tbr -e dev -o .env
 kw run -p tbr -e dev -- npm run dev
 ```
+
+### Cok alanli kayitlar (ssh / database / login)
+
+```bash
+kw ssh PROD_SSH                     # SSH kaydiyla baglanir
+kw ssh PROD_SSH -- -A -t            # ek argumanlari ssh'e iletir
+kw dsn ANALYTICS_DB                 # baglanti dizesini panoya kopyalar
+kw dsn ANALYTICS_DB -s mysql        # postgres|mysql|mariadb|mssql|mongodb
+```
+
+`kw ssh` ozel anahtari gecici bir dosyaya `600` izniyle yazip is bitince siler; yalnizca parola
+varsa parolayi **panoya** verir (argv/env'e konmaz) ve ssh kendi istemiyle sorar.
+
+`kw env pull` cok alanli kayitlari `KEY_ALAN` seklinde acar: `PROD_SSH_HOST`, `PROD_SSH_USER`,
+`PROD_SSH_PRIVATE_KEY` …
 
 `-p/-e` verilmezse son kullanilan proje/ortam (config.json) kullanilir.
 

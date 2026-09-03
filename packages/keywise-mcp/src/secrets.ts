@@ -5,12 +5,17 @@
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {
+  decodeSecretValue,
   decryptSecretValue,
   detectProvider,
   encryptSecretValue,
+  getStructuredSecretSchema,
+  listStructuredSecretFields,
   normalizeSecretMetadata,
+  STRUCTURED_SECRET_SCHEMAS,
   type Environment,
 } from "@keywise/crypto";
 import { api, type Project, type SecretMeta } from "./api.js";
@@ -78,19 +83,128 @@ export async function findOne(query: string, opts: { project?: string; env?: Env
   );
 }
 
+/**
+ * Sunucu aramasina ek olarak sema alan adlarina gore de eslestirir: "port",
+ * "known hosts", "veritabani" gibi sorgular cok alanli kayitlari bulur.
+ * Alan ADLARI semadan (acik bilgi) gelir; hicbir kayit cozulmez.
+ */
+export async function searchSecrets(
+  query: string,
+  opts: { project?: string; env?: Environment } = {},
+): Promise<SecretMeta[]> {
+  const direct = await findSecrets(query, opts);
+  const needle = query.trim().toLowerCase();
+  if (!needle) return direct;
+
+  const schemaMatches = STRUCTURED_SECRET_SCHEMAS.filter(
+    (schema) =>
+      schema.type.includes(needle) ||
+      schema.label.toLowerCase().includes(needle) ||
+      schema.fields.some(
+        (field) =>
+          field.key.toLowerCase().includes(needle) || field.label.toLowerCase().includes(needle),
+      ),
+  );
+  // Sorgu hicbir sema alanina benzemiyorsa ek tarama yapilmaz (maliyet yok).
+  if (schemaMatches.length === 0) return direct;
+
+  const wantedTypes = new Set(schemaMatches.map((schema) => schema.type));
+  const seen = new Set(direct.map((s) => s.id));
+  const extra: SecretMeta[] = [];
+  const projects = opts.project ? [await resolveProject(opts.project)] : await api.projects();
+  for (const project of projects) {
+    for (const secret of await listSecrets(project, opts.env)) {
+      if (seen.has(secret.id) || !wantedTypes.has(secret.type)) continue;
+      seen.add(secret.id);
+      extra.push(secret);
+    }
+  }
+  return [...direct, ...extra];
+}
+
 /** Plaintext'i doner — SADECE bu modul icinden cagrilir. */
-async function readValue(secret: SecretMeta): Promise<string> {
+async function readValue(secret: SecretMeta, opts: { track?: boolean } = {}): Promise<string> {
   const revealed = await api.reveal(secret.id);
   if (revealed.encryptionMode !== "client" || !revealed.encryptedValue) {
     throw new Error(`${secret.keyName}: eski (backend) formatta; web'de Duzenle ile yeniden kaydedin.`);
   }
   const key = await getProjectKey(revealed.projectId);
   const value = await decryptSecretValue(revealed.encryptedValue, key);
-  void api.trackCopy(secret.projectId, secret.id);
+  // "Kayitta ne var" sorusu kopyalama sayilmaz; audit yalnizca kullanim icin.
+  if (opts.track !== false) void api.trackCopy(secret.projectId, secret.id);
   return value;
 }
 
+/** Cok alanli kayitta hangi alanin istendigi belirsizse firlatilir. */
+export class SecretFieldChoiceRequired extends Error {
+  readonly fields: string[];
+  constructor(keyName: string, fields: string[]) {
+    super(`${keyName} cok alanli bir kayit; alan secilmeli: ${fields.join(", ")}`);
+    this.name = "SecretFieldChoiceRequired";
+    this.fields = fields;
+  }
+}
+
+export type SecretDescription = {
+  keyName: string;
+  projectId: string;
+  environment: Environment;
+  type: string;
+  structured: boolean;
+  /** Yalnizca DOLU alanlarin adlari; deger icermez. */
+  fields: Array<{ key: string; label: string }>;
+};
+
+/**
+ * "Bu kayitta ne var?" sorusunu DEGERI gostermeden yanitlar: kayit cozulur ama
+ * disari yalnizca alan adlari cikar.
+ */
+export async function describeSecret(secret: SecretMeta): Promise<SecretDescription> {
+  const decoded = decodeSecretValue(await readValue(secret, { track: false }));
+  const base = {
+    keyName: secret.keyName,
+    projectId: secret.projectId,
+    environment: secret.environment,
+  };
+  if (decoded.kind === "single") {
+    return { ...base, type: secret.type, structured: false, fields: [] };
+  }
+  return {
+    ...base,
+    type: decoded.type || secret.type,
+    structured: true,
+    fields: listStructuredSecretFields(decoded.type, decoded.fields).map(({ spec }) => ({
+      key: spec.key,
+      label: spec.label,
+    })),
+  };
+}
+
+/** Cok alanli kayittan tek alani secer; tek degerli kayitta degeri aynen verir. */
+async function readFieldValue(secret: SecretMeta, field?: string): Promise<string> {
+  const raw = await readValue(secret);
+  const decoded = decodeSecretValue(raw);
+  if (decoded.kind === "single") {
+    if (field) throw new Error(`${secret.keyName} tek degerli bir kayit; alan secilemez.`);
+    return raw;
+  }
+  const rows = listStructuredSecretFields(decoded.type, decoded.fields);
+  if (!field) throw new SecretFieldChoiceRequired(secret.keyName, rows.map((row) => row.spec.key));
+  const hit = rows.find((row) => row.spec.key.toLowerCase() === field.trim().toLowerCase());
+  if (!hit) {
+    throw new Error(
+      `${secret.keyName} icinde "${field}" alani yok. Mevcut: ${rows.map((row) => row.spec.key).join(", ")}`,
+    );
+  }
+  return hit.value;
+}
+
 export type EnvBuildResult = { entries: Record<string, string>; skipped: string[] };
+
+/** `privateKey` -> `PRIVATE_KEY` (env degisken adi bicimi). */
+export function fieldToEnvSuffix(key: string): string {
+  return key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toUpperCase();
+}
 
 async function buildEnv(project: Project, env: Environment): Promise<EnvBuildResult> {
   const secrets = await listSecrets(project, env);
@@ -98,7 +212,15 @@ async function buildEnv(project: Project, env: Environment): Promise<EnvBuildRes
   const skipped: string[] = [];
   for (const s of secrets) {
     try {
-      entries[s.keyName] = await readValue(s);
+      const decoded = decodeSecretValue(await readValue(s));
+      if (decoded.kind === "single") {
+        entries[s.keyName] = decoded.value;
+        continue;
+      }
+      // Cok alanli kayit tek satira sigmaz: her alan KEY_ALAN olarak acilir.
+      for (const { spec, value } of listStructuredSecretFields(decoded.type, decoded.fields)) {
+        entries[`${s.keyName}_${fieldToEnvSuffix(spec.key)}`] = value;
+      }
     } catch {
       skipped.push(s.keyName);
     }
@@ -177,12 +299,19 @@ export async function runWithEnv(
  * YALNIZCA CLI `kw get --stdout` icin (kullanicinin kendi terminali, pipe
  * senaryosu). MCP araclari bunu ASLA cagirmaz.
  */
-export async function readValueForTerminal(secret: SecretMeta): Promise<string> {
-  return readValue(secret);
+export async function readValueForTerminal(secret: SecretMeta, field?: string): Promise<string> {
+  return readFieldValue(secret, field);
 }
 
-export async function copySecretToClipboard(secret: SecretMeta, clearAfterSeconds = 30): Promise<void> {
-  const value = await readValue(secret);
+export async function copySecretToClipboard(
+  secret: SecretMeta,
+  clearAfterSeconds = 30,
+  field?: string,
+): Promise<void> {
+  await writeClipboard(await readFieldValue(secret, field), clearAfterSeconds);
+}
+
+async function writeClipboard(value: string, clearAfterSeconds: number): Promise<void> {
   const clipboard = (await import("clipboardy")).default;
   await clipboard.write(value);
   if (clearAfterSeconds > 0) scheduleClipboardClear(clearAfterSeconds);
@@ -235,3 +364,126 @@ export async function addSecret(params: {
   return { keyName, provider, type };
 }
 
+
+/**
+ * Cok alanli kayittan turetilmis ciktilar (Kapsam genisletme plani Adim 2).
+ *
+ * Ortak kural: deger sureci terk etmez. Ozel anahtar gecici bir dosyaya 600
+ * izniyle yazilip is bitince silinir; parola argv/env'e KONMAZ, kullanicinin
+ * panosuna verilir ve ssh kendi istemiyle sorar.
+ */
+
+type StructuredFields = Record<string, string>;
+
+async function readStructuredFields(secret: SecretMeta, expectedType: string): Promise<StructuredFields> {
+  const decoded = decodeSecretValue(await readValue(secret));
+  if (decoded.kind !== "fields") {
+    const schema = getStructuredSecretSchema(expectedType);
+    throw new Error(
+      `${secret.keyName} tek degerli bir kayit; "${schema?.label ?? expectedType}" alanlari yok. ` +
+        "Web arayuzunde tipi degistirip alanlari doldurun.",
+    );
+  }
+  if (decoded.type !== expectedType) {
+    throw new Error(`${secret.keyName} "${decoded.type}" tipinde; bu komut "${expectedType}" kayitlari icindir.`);
+  }
+  return decoded.fields;
+}
+
+export type SshSessionResult = {
+  target: string;
+  auth: "key" | "password";
+  /** Parola panoya verildiyse kullaniciya soylenecek sure. */
+  clipboardSeconds: number;
+  exitCode: number;
+};
+
+/** SSH kaydiyla baglanti kurar; parola/anahtar surec disina sizmaz. */
+export async function openSshSession(
+  secret: SecretMeta,
+  opts: { extraArgs?: string[]; clipboardSeconds?: number } = {},
+): Promise<SshSessionResult> {
+  const fields = await readStructuredFields(secret, "ssh");
+  const host = fields.host?.trim();
+  const user = fields.user?.trim();
+  if (!host || !user) throw new Error(`${secret.keyName}: sunucu ve kullanici alanlari dolu olmali.`);
+  const port = fields.port?.trim() || "22";
+  const target = `${user}@${host}`;
+  const clipboardSeconds = opts.clipboardSeconds ?? 30;
+
+  const args = ["-p", port];
+  let keyFile: string | null = null;
+  let auth: "key" | "password" = "password";
+
+  if (fields.privateKey?.trim()) {
+    auth = "key";
+    keyFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "kw-ssh-")), "id");
+    fs.writeFileSync(keyFile, `${fields.privateKey.trimEnd()}\n`, { mode: 0o600 });
+    args.push("-i", keyFile, "-o", "IdentitiesOnly=yes");
+  } else if (fields.password?.trim()) {
+    // Parolayi argv/env'e koymak baska sureclere gorunur olurdu; panoya verip
+    // ssh'in kendi istemine biraktik.
+    await writeClipboard(fields.password, clipboardSeconds);
+  } else {
+    throw new Error(`${secret.keyName}: ne parola ne ozel anahtar dolu.`);
+  }
+
+  args.push(...(opts.extraArgs ?? []), target);
+
+  try {
+    const exitCode = await new Promise<number>((resolve, reject) => {
+      const child = spawn("ssh", args, { stdio: "inherit" });
+      child.on("error", reject);
+      child.on("close", (code) => resolve(code ?? -1));
+    });
+    return { target, auth, clipboardSeconds, exitCode };
+  } finally {
+    if (keyFile) fs.rmSync(path.dirname(keyFile), { recursive: true, force: true });
+  }
+}
+
+/** `kw dsn` icin desteklenen sema adlari; deger degil, bicim secimi. */
+export const DSN_SCHEMES: Record<string, string> = {
+  postgresql: "postgresql",
+  postgres: "postgresql",
+  mysql: "mysql",
+  mariadb: "mysql",
+  mssql: "sqlserver",
+  mongodb: "mongodb",
+};
+
+/** Saf bicimlendirme: alanlardan baglanti dizesi uretir (IO yok, test edilebilir). */
+export function buildDsn(fields: StructuredFields, scheme: string): string {
+  const host = fields.host?.trim();
+  const database = fields.database?.trim();
+  if (!host || !database) throw new Error("Kayitta sunucu ve veritabani adi dolu olmali.");
+  const auth = [fields.user, fields.password]
+    .filter((part) => (part ?? "").length > 0)
+    .map((part) => encodeURIComponent(part as string))
+    .join(":");
+  const port = fields.port?.trim();
+  const sslmode = fields.sslmode?.trim();
+  const query = sslmode ? `?sslmode=${encodeURIComponent(sslmode)}` : "";
+  return `${scheme}://${auth ? `${auth}@` : ""}${host}${port ? `:${port}` : ""}/${database}${query}`;
+}
+
+/** DSN'i panoya verir; geri donen bilgi yalnizca gizli olmayan baglamdir. */
+export async function copyDatabaseDsn(
+  secret: SecretMeta,
+  opts: { scheme?: string; clearAfterSeconds?: number } = {},
+): Promise<{ scheme: string; host: string; database: string }> {
+  const fields = await readStructuredFields(secret, "database");
+  const requested = (opts.scheme ?? "postgresql").toLowerCase();
+  const scheme = DSN_SCHEMES[requested];
+  if (!scheme) throw new Error(`Bilinmeyen sema: ${requested}. (${Object.keys(DSN_SCHEMES).join("|")})`);
+  await writeClipboard(buildDsn(fields, scheme), opts.clearAfterSeconds ?? 30);
+  return { scheme, host: fields.host.trim(), database: fields.database.trim() };
+}
+
+/** `kw dsn --stdout` icin (kullanicinin kendi terminali). MCP cagirmaz. */
+export async function buildDatabaseDsnForTerminal(secret: SecretMeta, scheme = "postgresql"): Promise<string> {
+  const fields = await readStructuredFields(secret, "database");
+  const resolved = DSN_SCHEMES[scheme.toLowerCase()];
+  if (!resolved) throw new Error(`Bilinmeyen sema: ${scheme}. (${Object.keys(DSN_SCHEMES).join("|")})`);
+  return buildDsn(fields, resolved);
+}

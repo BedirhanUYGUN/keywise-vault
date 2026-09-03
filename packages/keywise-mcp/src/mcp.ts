@@ -13,13 +13,14 @@ import { api } from "./api.js";
 import {
   addSecret,
   copySecretToClipboard,
+  describeSecret,
   findOne,
-  findSecrets,
   listSecrets,
   readClipboard,
   resolveEnv,
   resolveProject,
   runWithEnv,
+  searchSecrets,
   writeEnvFile,
 } from "./secrets.js";
 import { currentUser } from "./vault.js";
@@ -57,18 +58,27 @@ export async function startMcpServer(): Promise<void> {
   server.registerTool(
     "keywise_list_keys",
     {
-      description: "Bir projedeki anahtarlarin ADLARINI listeler (deger yok). Hangi key'in nerede oldugunu bulmak icin.",
-      inputSchema: { project: projectSchema, env: envSchema, query: z.string().optional().describe("Ada/saglayiciya gore filtre") },
+      description:
+        "Bir projedeki anahtarlarin ADLARINI listeler (deger yok). Hangi key'in nerede oldugunu bulmak icin. " +
+        'Arama cok alanli kayitlarin alan adlarini da kapsar (orn. "port", "known hosts").',
+      inputSchema: {
+        project: projectSchema,
+        env: envSchema,
+        query: z.string().optional().describe("Ada/saglayiciya/alan adina gore filtre"),
+      },
     },
     async ({ project, env, query }) => {
       try {
         const e = env ? resolveEnv(env) : undefined;
         const items = query
-          ? await findSecrets(query, { project: project ? (await resolveProject(project)).id : undefined, env: e })
+          ? await searchSecrets(query, { project: project ? (await resolveProject(project)).id : undefined, env: e })
           : await listSecrets(await resolveProject(project), e);
         if (items.length === 0) return text("Eslesen anahtar yok.");
-        const lines = items.map((s) => `${s.keyName}\t${s.projectId}/${s.environment}\t${s.provider || "-"}\t${s.encryptionMode === "backend" ? "(eski format)" : ""}`);
-        return text(`${items.length} anahtar:\nKEY\tPROJE/ORTAM\tSAGLAYICI\n${lines.join("\n")}`);
+        const lines = items.map(
+          (s) =>
+            `${s.keyName}\t${s.projectId}/${s.environment}\t${s.provider || "-"}\t${s.type}\t${s.encryptionMode === "backend" ? "(eski format)" : ""}`,
+        );
+        return text(`${items.length} anahtar:\nKEY\tPROJE/ORTAM\tSAGLAYICI\tTIP\n${lines.join("\n")}`);
       } catch (err) {
         return fail(err);
       }
@@ -128,14 +138,50 @@ export async function startMcpServer(): Promise<void> {
   server.registerTool(
     "keywise_copy_to_clipboard",
     {
-      description: "Tek bir anahtarin degerini KULLANICININ panosuna kopyalar (30 sn sonra temizlenir). Deger modele donmez.",
+      description:
+        "Tek bir anahtarin degerini KULLANICININ panosuna kopyalar (30 sn sonra temizlenir). Deger modele donmez. " +
+        "Cok alanli kayitlarda (ssh/database/login) hangi alanin istendigi `field` ile belirtilir; " +
+        "belirtilmezse mevcut alan adlari listelenir.",
+      inputSchema: {
+        query: z.string().describe("Anahtar adi / ad / saglayici"),
+        project: projectSchema,
+        env: envSchema,
+        field: z.string().optional().describe("Cok alanli kayitta alan adi, orn. password / host / privateKey"),
+      },
+    },
+    async ({ query, project, env, field }) => {
+      try {
+        const s = await findOne(query, { project: project ? (await resolveProject(project)).id : undefined, env: env ? resolveEnv(env) : undefined });
+        await copySecretToClipboard(s, 30, field);
+        const suffix = field ? ` · ${field}` : "";
+        return text(`${s.keyName} [${s.projectId}/${s.environment}]${suffix} panoya kopyalandi; 30 sn sonra temizlenir.`);
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "keywise_describe_key",
+    {
+      description:
+        "Bir kaydin TIPINI ve dolu ALAN ADLARINI dondurur (orn. ssh -> host, port, user, password). " +
+        "Deger icermez; \"bu kayitta ne var\" sorusunu degeri gormeden yanitlamak icin.",
       inputSchema: { query: z.string().describe("Anahtar adi / ad / saglayici"), project: projectSchema, env: envSchema },
     },
     async ({ query, project, env }) => {
       try {
         const s = await findOne(query, { project: project ? (await resolveProject(project)).id : undefined, env: env ? resolveEnv(env) : undefined });
-        await copySecretToClipboard(s);
-        return text(`${s.keyName} [${s.projectId}/${s.environment}] panoya kopyalandi; 30 sn sonra temizlenir.`);
+        const d = await describeSecret(s);
+        if (!d.structured) {
+          return text(`${d.keyName} [${d.projectId}/${d.environment}] · tip: ${d.type} · tek degerli kayit.`);
+        }
+        const fields = d.fields.map((f) => `${f.key} (${f.label})`).join(", ");
+        return text(
+          `${d.keyName} [${d.projectId}/${d.environment}] · tip: ${d.type} · dolu alanlar: ${fields}
+` +
+            "Deger icin keywise_copy_to_clipboard(field=...) kullanin.",
+        );
       } catch (err) {
         return fail(err);
       }

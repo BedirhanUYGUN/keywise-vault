@@ -6,9 +6,14 @@ import { startMcpServer } from "./mcp.js";
 import { clearSession } from "./session.js";
 import {
   addSecret,
+  buildDatabaseDsnForTerminal,
+  copyDatabaseDsn,
   copySecretToClipboard,
+  describeSecret,
+  DSN_SCHEMES,
   findOne,
   listSecrets,
+  openSshSession,
   readClipboard,
   readValueForTerminal,
   resolveEnv,
@@ -113,21 +118,79 @@ program
     if (!total) console.log("Anahtar yok.");
   });
 
+/** Sorguyu tek kayda indirger; -p/-e verilmisse daraltir. */
+async function locate(query: string, opts: { project?: string; env?: string }) {
+  return findOne(query, {
+    project: opts.project ? (await resolveProject(opts.project)).id : undefined,
+    env: opts.env ? resolveEnv(opts.env) : undefined,
+  });
+}
+
 program
   .command("get <query>")
   .description("Anahtari bul, degerini panoya kopyala (--stdout ile yazdir)")
   .option("-p, --project <project>")
   .option("-e, --env <env>")
+  .option("-f, --field <field>", "Cok alanli kayitta hangi alan (orn. password, host)")
   .option("--stdout", "Panoya degil stdout'a yaz (dikkat: terminal gecmisine dusebilir)")
-  .action(async (query: string, opts: { project?: string; env?: string; stdout?: boolean }) => {
-    const s = await findOne(query, { project: opts.project ? (await resolveProject(opts.project)).id : undefined, env: opts.env ? resolveEnv(opts.env) : undefined });
+  .action(async (query: string, opts: { project?: string; env?: string; field?: string; stdout?: boolean }) => {
+    const s = await locate(query, opts);
     if (opts.stdout) {
       // Acik istek: pipe senaryosu (orn. `kw get X --stdout | some-tool`). Terminal gecmisine dusebilir.
-      process.stdout.write(await readValueForTerminal(s));
+      process.stdout.write(await readValueForTerminal(s, opts.field));
       return;
     }
-    await copySecretToClipboard(s);
-    console.error(`${s.keyName} [${s.projectId}/${s.environment}] panoya kopyalandi (30 sn).`);
+    await copySecretToClipboard(s, 30, opts.field);
+    const suffix = opts.field ? ` · ${opts.field}` : "";
+    console.error(`${s.keyName} [${s.projectId}/${s.environment}]${suffix} panoya kopyalandi (30 sn).`);
+  });
+
+program
+  .command("describe <query>")
+  .description("Kayitta hangi alanlar var (deger gosterilmez)")
+  .option("-p, --project <project>")
+  .option("-e, --env <env>")
+  .action(async (query: string, opts: { project?: string; env?: string }) => {
+    const d = await describeSecret(await locate(query, opts));
+    console.log(`${d.keyName} [${d.projectId}/${d.environment}] · tip: ${d.type}`);
+    if (!d.structured) {
+      console.log("Tek degerli kayit.");
+      return;
+    }
+    for (const f of d.fields) console.log(`  ${f.key}	${f.label}`);
+  });
+
+program
+  .command("ssh <query>")
+  .description("SSH kaydiyla baglan (parola panoya verilir, ozel anahtar gecici dosyaya)")
+  .option("-p, --project <project>")
+  .option("-e, --env <env>")
+  .allowUnknownOption()
+  .argument("[extra...]", "ssh'e iletilecek ek argumanlar")
+  .action(async (query: string, extra: string[], opts: { project?: string; env?: string }) => {
+    const s = await locate(query, opts);
+    const r = await openSshSession(s, { extraArgs: extra });
+    if (r.auth === "password") {
+      console.error(`Parola panoya kopyalandi (${r.clipboardSeconds} sn); ssh sorunca yapistirin.`);
+    }
+    process.exitCode = r.exitCode;
+  });
+
+program
+  .command("dsn <query>")
+  .description("Veritabani kaydindan baglanti dizesini panoya kopyala")
+  .option("-p, --project <project>")
+  .option("-e, --env <env>")
+  .option("-s, --scheme <scheme>", `Baglanti semasi (${Object.keys(DSN_SCHEMES).join("|")})`, "postgresql")
+  .option("--stdout", "Panoya degil stdout'a yaz (dikkat: terminal gecmisine dusebilir)")
+  .action(async (query: string, opts: { project?: string; env?: string; scheme: string; stdout?: boolean }) => {
+    const s = await locate(query, opts);
+    if (opts.stdout) {
+      process.stdout.write(await buildDatabaseDsnForTerminal(s, opts.scheme));
+      return;
+    }
+    const r = await copyDatabaseDsn(s, { scheme: opts.scheme });
+    console.error(`${s.keyName} · ${r.scheme}://${r.host}/${r.database} panoya kopyalandi (30 sn).`);
   });
 
 program

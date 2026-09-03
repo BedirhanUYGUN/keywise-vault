@@ -39,9 +39,27 @@ describe("MCP zero-visibility", () => {
         "keywise_write_env",
         "keywise_run",
         "keywise_copy_to_clipboard",
+        "keywise_describe_key",
         "keywise_add_key_from_clipboard",
       ]),
     );
+  });
+
+  it("describe_key only reports field names, never values", () => {
+    const mcp = src("mcp.ts");
+    const block = mcp.slice(mcp.indexOf('"keywise_describe_key"'));
+    const body = block.slice(0, block.indexOf("server.registerTool") > 0 ? block.indexOf("server.registerTool") : block.length);
+    expect(body).toMatch(/describeSecret\(/);
+    expect(body).not.toMatch(/\.value/);
+  });
+
+  it("secrets.ts keeps the derived-output helpers away from returning plaintext", () => {
+    const secrets = src("secrets.ts");
+    // Alan secimi ve SSH/DSN yardimcilari modul icinde kalir; disari yalnizca
+    // ad/host/veritabani gibi gizli olmayan baglam cikar.
+    expect(secrets).toMatch(/^async function readFieldValue\(/m);
+    expect(secrets).not.toMatch(/export async function readFieldValue\(/);
+    expect(secrets).toMatch(/export async function describeSecret\(/);
   });
 
   it("add_key takes the value from the clipboard, never from the model's arguments", () => {
