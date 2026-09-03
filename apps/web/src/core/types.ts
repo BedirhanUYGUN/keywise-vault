@@ -55,6 +55,8 @@ export type Secret = {
   updatedAt: string;
   tags: string[];
   notes: string;
+  /** "Nerede kullaniliyor" isaretcisi (runbook/dosya yolu); gizli deger degil. */
+  sourceRef?: string | null;
   updatedByName: string | null;
   lastCopiedAt: string | null;
 };

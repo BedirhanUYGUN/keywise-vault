@@ -38,6 +38,9 @@ class Secret(Base):
         String(32), nullable=False, default="backend"
     )
     encrypted_payload: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # "Bu anahtar nerede kullaniliyor" isaretcisi: runbook/dosya referansi
+    # (orn. secrets/tbr-project.md#deploy). Icerik degil, yalnizca isaret.
+    source_ref: Mapped[str | None] = mapped_column(String(300), nullable=True)
     key_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True

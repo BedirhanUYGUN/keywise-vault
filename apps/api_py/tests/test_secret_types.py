@@ -121,3 +121,59 @@ class TestFileSecretSize:
         field = AesGcmEncryptedPayload.model_fields["ciphertext"]
         constraint = next(m for m in field.metadata if hasattr(m, "max_length"))
         assert constraint.max_length == 4_096
+
+
+class TestSecretSourceRef:
+    """"Nerede kullaniliyor" isaretcisi (Adim 4): runbook'a baglanti, sir degil."""
+
+    def _setup(self, client, db):
+        admin = _make_user(db, email="kaynak@test.com", role=RoleEnum.admin)
+        project = _make_project(db, slug="kaynak", name="Kaynak", created_by=str(admin.id))
+        _assign_member(db, project_id=project.id, user_id=admin.id)
+        return _login(client, "kaynak@test.com")
+
+    def _create(self, client, token, source_ref=None):
+        payload = {
+            "name": "Deploy anahtari",
+            "provider": "custom",
+            "type": "key",
+            "environment": "dev",
+            "keyName": "DEPLOY_KEY",
+            "encryptedValue": ENCRYPTED_VALUE,
+            "tags": [],
+            "notes": "",
+        }
+        if source_ref is not None:
+            payload["sourceRef"] = source_ref
+        return client.post("/projects/kaynak/secrets", json=payload, headers=_auth_header(token))
+
+    def test_olustururken_kaydedilir_ve_geri_doner(self, client, db):
+        token = self._setup(client, db)
+        resp = self._create(client, token, "secrets/tbr-project.md#deploy")
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["sourceRef"] == "secrets/tbr-project.md#deploy"
+
+    def test_verilmezse_bos_kalir(self, client, db):
+        token = self._setup(client, db)
+        assert self._create(client, token).json()["sourceRef"] is None
+
+    def test_duzenlemede_guncellenir_ve_temizlenir(self, client, db):
+        token = self._setup(client, db)
+        secret_id = self._create(client, token, "eski/yol.md").json()["id"]
+
+        resp = client.patch(
+            f"/secrets/{secret_id}",
+            json={"sourceRef": "secrets/seckin-banyo.md#vps"},
+            headers=_auth_header(token),
+        )
+        assert resp.status_code == 200
+        assert resp.json()["sourceRef"] == "secrets/seckin-banyo.md#vps"
+
+        cleared = client.patch(
+            f"/secrets/{secret_id}", json={"sourceRef": "  "}, headers=_auth_header(token)
+        )
+        assert cleared.json()["sourceRef"] is None
+
+    def test_300_karakterden_uzun_isaretci_reddedilir(self, client, db):
+        token = self._setup(client, db)
+        assert self._create(client, token, "x" * 301).status_code == 422

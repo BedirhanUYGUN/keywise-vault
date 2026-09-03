@@ -176,12 +176,15 @@ export async function startMcpServer(): Promise<void> {
       try {
         const s = await findOne(query, { project: project ? (await resolveProject(project)).id : undefined, env: env ? resolveEnv(env) : undefined });
         const d = await describeSecret(s);
+        const source = d.sourceRef ? `
+Nerede kullaniliyor: ${d.sourceRef}` : "";
         if (!d.structured) {
-          return text(`${d.keyName} [${d.projectId}/${d.environment}] · tip: ${d.type} · tek degerli kayit.`);
+          const file = d.file ? ` · dosya: ${d.file.name} (${d.file.size} bayt)` : " · tek degerli kayit";
+          return text(`${d.keyName} [${d.projectId}/${d.environment}] · tip: ${d.type}${file}.${source}`);
         }
         const fields = d.fields.map((f) => `${f.key} (${f.label})`).join(", ");
         return text(
-          `${d.keyName} [${d.projectId}/${d.environment}] · tip: ${d.type} · dolu alanlar: ${fields}
+          `${d.keyName} [${d.projectId}/${d.environment}] · tip: ${d.type} · dolu alanlar: ${fields}${source}
 ` +
             "Deger icin keywise_copy_to_clipboard(field=...) kullanin.",
         );
@@ -216,9 +219,10 @@ export async function startMcpServer(): Promise<void> {
         name: z.string().optional(),
         provider: z.string().optional(),
         notes: z.string().optional(),
+        source_ref: z.string().optional().describe("Nerede kullanildigi: runbook/dosya isaretcisi, orn. secrets/tbr-project.md#deploy"),
       },
     },
-    async ({ key_name, type, fields, secret_field, project, env, name, provider, notes }) => {
+    async ({ key_name, type, fields, secret_field, project, env, name, provider, notes, source_ref }) => {
       try {
         const r = await addStructuredSecret({
           project: await resolveProject(project),
@@ -230,6 +234,7 @@ export async function startMcpServer(): Promise<void> {
           name,
           provider,
           notes,
+          sourceRef: source_ref,
         });
         const ignored = r.ignored.length
           ? ` Yok sayilan gizli alan argumanlari: ${r.ignored.join(", ")} (panodan verilmeli).`
@@ -254,9 +259,10 @@ export async function startMcpServer(): Promise<void> {
         env: envSchema,
         name: z.string().optional(),
         notes: z.string().optional(),
+        source_ref: z.string().optional().describe("Nerede kullanildigi: runbook/dosya isaretcisi, orn. secrets/tbr-project.md#deploy"),
       },
     },
-    async ({ key_name, file_path, project, env, name, notes }) => {
+    async ({ key_name, file_path, project, env, name, notes, source_ref }) => {
       try {
         const r = await addFileSecret({
           project: await resolveProject(project),
@@ -265,6 +271,7 @@ export async function startMcpServer(): Promise<void> {
           filePath: file_path,
           name,
           notes,
+          sourceRef: source_ref,
         });
         return text(`${r.keyName} kaydedildi (${r.fileName}, ${r.size} bayt). Icerik modele gosterilmedi.`);
       } catch (err) {
@@ -310,13 +317,14 @@ export async function startMcpServer(): Promise<void> {
         name: z.string().optional(),
         provider: z.string().optional(),
         notes: z.string().optional(),
+        source_ref: z.string().optional().describe("Nerede kullanildigi: runbook/dosya isaretcisi, orn. secrets/tbr-project.md#deploy"),
       },
     },
-    async ({ key_name, project, env, name, provider, notes }) => {
+    async ({ key_name, project, env, name, provider, notes, source_ref }) => {
       try {
         const value = await readClipboard();
         if (!value) return fail(new Error("Pano bos. Kullanici degeri once kopyalamali."));
-        const r = await addSecret({ project: await resolveProject(project), env: resolveEnv(env), keyName: key_name, value, name, provider, notes });
+        const r = await addSecret({ project: await resolveProject(project), env: resolveEnv(env), keyName: key_name, value, name, provider, notes, sourceRef: source_ref });
         return text(`${r.keyName} kaydedildi (${r.provider || "saglayici ?"}, ${r.type}). Pano degeri kullanildi; icerik modele gosterilmedi.`);
       } catch (err) {
         return fail(err);

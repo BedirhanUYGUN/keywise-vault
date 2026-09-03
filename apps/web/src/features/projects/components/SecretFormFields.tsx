@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FileText, Tag } from "lucide-react";
+import { BookMarked, FileText, Tag } from "lucide-react";
 import type { SecretType } from "@core/types";
 import { normalizeKeyName, normalizeProvider } from "@core/secrets/normalize";
 import {
@@ -26,6 +26,8 @@ export type SecretFormState = {
   fields: Record<string, string>;
   tags: string;
   notes: string;
+  /** Kaynak/runbook isaretcisi: secrets/tbr-project.md#deploy gibi. */
+  sourceRef: string;
 };
 
 export const emptyForm: SecretFormState = {
@@ -40,6 +42,7 @@ export const emptyForm: SecretFormState = {
   fields: {},
   tags: "",
   notes: "",
+  sourceRef: "",
 };
 
 export function SecretFormFields({
@@ -175,6 +178,24 @@ export function SecretFormFields({
             value={form.tags}
             onChange={(event) => onChange({ tags: event.target.value })}
           />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="field-source">
+            <span className="flex items-center gap-1.5">
+              <BookMarked className="h-3.5 w-3.5" />
+              Nerede kullanılıyor
+            </span>
+          </Label>
+          <Input
+            id="field-source"
+            placeholder="Örn: secrets/tbr-project.md#deploy"
+            maxLength={300}
+            value={form.sourceRef}
+            onChange={(event) => onChange({ sourceRef: event.target.value })}
+          />
+          <p className="text-xs text-[var(--muted-foreground)]">
+            Runbook veya not dosyasına işaretçi; içerik Keywise'a taşınmaz.
+          </p>
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="field-notes">

@@ -125,6 +125,7 @@ export function useSecretMutations({
             encryptedValue,
             tags: parseTags(form.tags),
             notes: form.notes,
+            sourceRef: form.sourceRef.trim(),
           },
         });
         showToast("Anahtar oluşturuldu", "success");
@@ -196,6 +197,7 @@ export function useSecretMutations({
             encryptedValue,
             tags: parseTags(form.tags),
             notes: form.notes,
+            sourceRef: form.sourceRef.trim(),
           },
         });
         showToast("Anahtar güncellendi", "success");

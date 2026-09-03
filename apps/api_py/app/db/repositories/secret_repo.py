@@ -101,6 +101,7 @@ def _to_secret_out(db: Session, secret: Secret, env_name: EnvironmentEnum) -> Di
         "updatedAt": secret.updated_at,
         "tags": tags,
         "notes": note,
+        "sourceRef": secret.source_ref,
         "updatedByName": updated_by_name,
         "lastCopiedAt": last_copied_at,
     }
@@ -260,6 +261,7 @@ def list_secrets(
                 "updatedAt": secret.updated_at,
                 "tags": tags_map.get(secret.id, []),
                 "notes": notes_map.get(secret.id, ""),
+                "sourceRef": secret.source_ref,
                 "updatedByName": updater_map.get(secret.updated_by),
                 "lastCopiedAt": copied_map.get(secret.id),
             }
@@ -459,6 +461,7 @@ def create_secret(db: Session, user_id: str, project_slug: str, payload: Dict) -
         provider=payload["provider"],
         type=payload["type"],
         key_name=payload["keyName"],
+        source_ref=payload.get("sourceRef") or None,
         value_encrypted=b"",
         encryption_mode="client",
         encrypted_payload=_serialize_encrypted_payload(payload["encryptedValue"]),
@@ -512,6 +515,8 @@ def update_secret(
         secret.type = payload["type"]
     if payload.get("keyName") is not None:
         secret.key_name = payload["keyName"]
+    if payload.get("sourceRef") is not None:
+        secret.source_ref = payload["sourceRef"].strip() or None
 
     if payload.get("encryptedValue") is not None:
         db.add(

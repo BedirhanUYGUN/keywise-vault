@@ -160,6 +160,8 @@ export type SecretDescription = {
   fields: Array<{ key: string; label: string }>;
   /** Dosya sirriysa dosyanin gizli olmayan bilgileri. */
   file?: { name: string; mime: string; size: number };
+  /** "Nerede kullaniliyor" isaretcisi. */
+  sourceRef?: string | null;
 };
 
 /**
@@ -172,6 +174,7 @@ export async function describeSecret(secret: SecretMeta): Promise<SecretDescript
     keyName: secret.keyName,
     projectId: secret.projectId,
     environment: secret.environment,
+    sourceRef: secret.sourceRef ?? null,
   };
   if (decoded.kind === "single") {
     return { ...base, type: secret.type, structured: false, fields: [] };
@@ -358,6 +361,7 @@ export async function addSecret(params: {
   type?: string;
   tags?: string[];
   notes?: string;
+  sourceRef?: string;
 }): Promise<{ keyName: string; provider: string; type: string }> {
   const guess = detectProvider(params.value);
   // Ad/saglayici normalizasyonu web ve backend ile ayni kurallari kullanir.
@@ -378,6 +382,7 @@ export async function addSecret(params: {
     encryptedValue,
     tags: params.tags ?? [],
     notes: params.notes ?? "",
+    sourceRef: params.sourceRef ?? "",
   });
   writeConfig({ defaultProject: params.project.id, defaultEnv: params.env });
   return { keyName, provider, type };
@@ -522,6 +527,7 @@ export async function addFileSecret(params: {
   provider?: string;
   tags?: string[];
   notes?: string;
+  sourceRef?: string;
 }): Promise<{ keyName: string; fileName: string; size: number }> {
   const abs = path.resolve(params.filePath);
   const stat = fs.statSync(abs);
@@ -554,6 +560,7 @@ export async function addFileSecret(params: {
     encryptedValue: await encryptSecretValue(value, projectKey),
     tags: params.tags ?? [],
     notes: params.notes ?? "",
+    sourceRef: params.sourceRef ?? "",
   });
   writeConfig({ defaultProject: params.project.id, defaultEnv: params.env });
   return { keyName, fileName, size: stat.size };
@@ -617,6 +624,7 @@ export async function addStructuredSecret(params: {
   provider?: string;
   tags?: string[];
   notes?: string;
+  sourceRef?: string;
 }): Promise<{ keyName: string; type: string; fields: string[]; ignored: string[] }> {
   const schema = getStructuredSecretSchema(params.type);
   if (!schema) {
@@ -671,6 +679,7 @@ export async function addStructuredSecret(params: {
     encryptedValue: await encryptSecretValue(encodeStructuredSecret(schema.type, fields), projectKey),
     tags: params.tags ?? [],
     notes: params.notes ?? "",
+    sourceRef: params.sourceRef ?? "",
   });
   writeConfig({ defaultProject: params.project.id, defaultEnv: params.env });
   return {

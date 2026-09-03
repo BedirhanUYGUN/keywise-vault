@@ -79,7 +79,12 @@ kw dsn ANALYTICS_DB -s mysql        # postgres|mysql|mariadb|mssql|mongodb
 kw add-file GCP_SERVICE_ACCOUNT --file ./sa.json     # yukle (en fazla 512 KB)
 kw get GCP_SERVICE_ACCOUNT --out ./sa.json           # diske yaz (izin 600)
 kw add-fields PROD_SSH -t ssh                        # alanlari terminalde sorar
+kw add-file GCP_SA --file ./sa.json --source secrets/keywise.md#gcp
 ```
+
+Her kaydetme komutunda `--source` (MCP'de `source_ref`) "bu anahtar nerede kullaniliyor"
+isaretcisini tutar: `secrets/tbr-project.md#deploy` gibi. `kw describe` bunu geri gosterir;
+runbook'un kendisi Keywise'a tasinmaz.
 
 `kw ssh` ozel anahtari gecici bir dosyaya `600` izniyle yazip is bitince siler; yalnizca parola
 varsa parolayi **panoya** verir (argv/env'e konmaz) ve ssh kendi istemiyle sorar.

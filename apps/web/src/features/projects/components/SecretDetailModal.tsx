@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  BookMarked,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -375,6 +376,21 @@ export function SecretDetailModal({
                         <span className="text-xs text-[var(--muted-foreground)]">—</span>
                       )}
                     </div>
+                  </div>
+
+                  {/* Kaynak/runbook isaretcisi */}
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
+                      <BookMarked className="h-3.5 w-3.5" />
+                      Nerede kullanılıyor
+                    </span>
+                    {secret.sourceRef ? (
+                      <code className="font-mono text-sm text-[var(--foreground)] break-all">
+                        {secret.sourceRef}
+                      </code>
+                    ) : (
+                      <span className="text-sm text-[var(--muted-foreground)]">—</span>
+                    )}
                   </div>
 
                   {/* Notes */}

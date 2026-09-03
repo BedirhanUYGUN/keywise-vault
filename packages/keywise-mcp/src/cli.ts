@@ -163,6 +163,8 @@ program
   .action(async (query: string, opts: { project?: string; env?: string }) => {
     const d = await describeSecret(await locate(query, opts));
     console.log(`${d.keyName} [${d.projectId}/${d.environment}] · tip: ${d.type}`);
+    if (d.sourceRef) console.log(`Nerede kullaniliyor: ${d.sourceRef}`);
+    if (d.file) console.log(`Dosya: ${d.file.name} (${d.file.size} bayt, ${d.file.mime})`);
     if (!d.structured) {
       console.log("Tek degerli kayit.");
       return;
@@ -210,14 +212,15 @@ program
   .option("-e, --env <env>")
   .option("--name <name>")
   .option("--provider <provider>")
-  .action(async (pair: string, opts: { project?: string; env?: string; name?: string; provider?: string }) => {
+  .option("--source <ref>", "Nerede kullanildigi (runbook/dosya isaretcisi)")
+  .action(async (pair: string, opts: { project?: string; env?: string; name?: string; provider?: string; source?: string }) => {
     const idx = pair.indexOf("=");
     if (idx <= 0) throw new Error("Bicim: KEY=value");
     const keyName = pair.slice(0, idx);
     let value = pair.slice(idx + 1);
     if (value === "@clipboard") value = await readClipboard();
     if (!value) throw new Error("Deger bos.");
-    const r = await addSecret({ project: await resolveProject(opts.project), env: resolveEnv(opts.env), keyName, value, name: opts.name, provider: opts.provider });
+    const r = await addSecret({ project: await resolveProject(opts.project), env: resolveEnv(opts.env), keyName, value, name: opts.name, provider: opts.provider, sourceRef: opts.source });
     console.log(`${r.keyName} kaydedildi (${r.provider || "?"}, ${r.type}).`);
   });
 
@@ -229,7 +232,8 @@ program
   .option("-e, --env <env>")
   .option("--name <name>")
   .option("--notes <notes>")
-  .action(async (key: string, opts: { file: string; project?: string; env?: string; name?: string; notes?: string }) => {
+  .option("--source <ref>", "Nerede kullanildigi (runbook/dosya isaretcisi)")
+  .action(async (key: string, opts: { file: string; project?: string; env?: string; name?: string; notes?: string; source?: string }) => {
     const r = await addFileSecret({
       project: await resolveProject(opts.project),
       env: resolveEnv(opts.env),
@@ -237,6 +241,7 @@ program
       filePath: opts.file,
       name: opts.name,
       notes: opts.notes,
+      sourceRef: opts.source,
     });
     console.log(`${r.keyName} kaydedildi (${r.fileName}, ${r.size} bayt).`);
   });
@@ -249,7 +254,8 @@ program
   .option("-e, --env <env>")
   .option("--name <name>")
   .option("--notes <notes>")
-  .action(async (key: string, opts: { type: string; project?: string; env?: string; name?: string; notes?: string }) => {
+  .option("--source <ref>", "Nerede kullanildigi (runbook/dosya isaretcisi)")
+  .action(async (key: string, opts: { type: string; project?: string; env?: string; name?: string; notes?: string; source?: string }) => {
     const schema = getStructuredSecretSchema(opts.type);
     if (!schema) throw new Error(`Bilinmeyen tip: ${opts.type}`);
     if (!process.stdin.isTTY) throw new Error("Alanlari sormak icin etkilesimli bir terminal gerekir.");
@@ -273,6 +279,7 @@ program
       allowSecretFields: true,
       name: opts.name,
       notes: opts.notes,
+      sourceRef: opts.source,
     });
     console.log(`${r.keyName} kaydedildi (${r.type}): ${r.fields.join(", ")}`);
   });

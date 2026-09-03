@@ -22,6 +22,8 @@ export type SecretMeta = {
   encryptionMode: "backend" | "client";
   updatedAt: string;
   tags: string[];
+  /** "Nerede kullaniliyor" isaretcisi (runbook/dosya yolu); gizli deger degil. */
+  sourceRef?: string | null;
 };
 type Page<T> = { items: T[]; total: number; hasMore: boolean };
 type Tokens = { accessToken: string; refreshToken: string };

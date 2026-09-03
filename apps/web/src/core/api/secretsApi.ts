@@ -18,6 +18,8 @@ export type SecretMutationPayload = {
   encryptedValue?: EncryptedSecretValue;
   tags: string[];
   notes: string;
+  /** "Nerede kullaniliyor" isaretcisi (runbook/dosya yolu). */
+  sourceRef?: string;
 };
 
 export function fetchProjectSecrets(params: {

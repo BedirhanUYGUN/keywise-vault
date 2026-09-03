@@ -28,6 +28,8 @@ class SecretOut(BaseModel):
     updatedAt: datetime
     tags: List[str]
     notes: str
+    # "Nerede kullaniliyor" isaretcisi (runbook/dosya yolu); gizli deger degil.
+    sourceRef: Optional[str] = None
     updatedByName: Optional[str] = None
     lastCopiedAt: Optional[datetime] = None
 
@@ -52,6 +54,7 @@ class SecretCreateRequest(BaseModel):
     encryptedValue: Optional[SecretEncryptedPayload] = None
     tags: List[str] = Field(default_factory=list)
     notes: str = ""
+    sourceRef: Optional[str] = Field(default=None, max_length=300)
 
     # API'den gelen duzensiz metadata da client ile ayni forma girer (Adim 2).
     @field_validator("keyName")
@@ -100,6 +103,7 @@ class SecretUpdateRequest(BaseModel):
     encryptedValue: Optional[SecretEncryptedPayload] = None
     tags: Optional[List[str]] = None
     notes: Optional[str] = None
+    sourceRef: Optional[str] = Field(default=None, max_length=300)
 
     @field_validator("keyName")
     @classmethod

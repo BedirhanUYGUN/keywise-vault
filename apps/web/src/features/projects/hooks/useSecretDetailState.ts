@@ -55,6 +55,7 @@ export function useSecretDetailState({
       fields: {},
       tags: selectedSecret.tags.join(", "),
       notes: selectedSecret.notes,
+      sourceRef: selectedSecret.sourceRef ?? "",
     });
   }, [selectedSecret]);
 

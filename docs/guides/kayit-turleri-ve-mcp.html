@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keywise — Kayıt Türleri ve MCP Kullanımı</title>
+<style>
+  :root{--bg:#0f1115;--panel:#161a22;--panel2:#1c2130;--line:#2a3142;--fg:#e6e9ef;--muted:#9aa4b8;--accent:#7aa2f7;--green:#9ece6a;--yellow:#e0af68;--red:#f7768e;--purple:#bb9af7}
+  @media (prefers-color-scheme: light){:root{--bg:#f6f7fa;--panel:#fff;--panel2:#f0f2f6;--line:#d9dee8;--fg:#1c2130;--muted:#5b6478;--accent:#2f5fd1;--green:#3f8f2a;--yellow:#a86f0b;--red:#c92f4c;--purple:#7b4fd1}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:1080px;margin:0 auto;padding:40px 24px 80px}
+  h1{font-size:28px;margin:0 0 6px}
+  h2{font-size:20px;margin:44px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  h3{font-size:16px;margin:24px 0 8px;color:var(--accent)}
+  p{margin:8px 0} .sub{color:var(--muted);margin-bottom:24px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:16px 0}
+  .card.g{border-left:3px solid var(--green)} .card.y{border-left:3px solid var(--yellow)}
+  .card.p{border-left:3px solid var(--purple)} .card.a{border-left:3px solid var(--accent)}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:14px}
+  th,td{padding:8px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+  .tw{overflow-x:auto}
+  code,kbd{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--panel2);padding:1px 6px;border-radius:5px}
+  pre{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px 14px;overflow-x:auto;font:13px/1.55 ui-monospace,Menlo,Consolas,monospace;margin:10px 0}
+  pre b{color:var(--green);font-weight:600}
+  .tag{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted);margin-right:6px}
+  .tag.g{color:var(--green);border-color:var(--green)} .tag.y{color:var(--yellow);border-color:var(--yellow)}
+  .tag.r{color:var(--red);border-color:var(--red)} .tag.p{color:var(--purple);border-color:var(--purple)}
+  ul,ol{margin:6px 0 6px 20px;padding:0} li{margin:5px 0}
+  .small{font-size:13px;color:var(--muted)}
+  .say{border-left:3px solid var(--accent);padding:2px 0 2px 14px;margin:10px 0;font-style:italic;color:var(--fg)}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .kv{display:grid;grid-template-columns:120px 1fr;gap:4px 12px;font-size:14px}
+  .kv dt{color:var(--muted)} .kv dd{margin:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Keywise — Kayıt Türleri ve MCP Kullanımı</h1>
+<p class="sub">Hangi bilgi hangi türe kaydedilir, MCP'ye ne dersen ne olur, kayıtta tam olarak ne durur ve sonradan nasıl geri alırsın.</p>
+
+<div class="card a">
+  <b>Tek cümlelik kural:</b> Gizli değer <u>hiçbir zaman</u> sohbete yazılmaz. MCP araçları değeri
+  ya <b>panodan</b> alır ya <b>diskten</b> okur; geri verirken de panoya, diske ya da ortam
+  değişkenine koyar. Claude yalnızca <i>ad, tip, alan adı, boyut, yol</i> görür.
+</div>
+
+<h2>1. Beş kayıt türü</h2>
+
+<div class="tw">
+<table>
+  <tr><th>Tür</th><th>Ne için</th><th>Kayıtta duran alanlar</th><th>Geri alma yolu</th></tr>
+  <tr>
+    <td><code>key</code> / <code>token</code></td>
+    <td>Tek satırlık API anahtarı, token, parola</td>
+    <td>tek değer</td>
+    <td><code>kw get</code> → pano</td>
+  </tr>
+  <tr>
+    <td><code>ssh</code></td>
+    <td>Sunucu erişimi</td>
+    <td>host, port, user, password <i>veya</i> privateKey, knownHosts</td>
+    <td><code>kw ssh</code> → doğrudan bağlanır</td>
+  </tr>
+  <tr>
+    <td><code>database</code></td>
+    <td>Veritabanı kullanıcısı</td>
+    <td>host, port, user, password, database, sslmode</td>
+    <td><code>kw dsn</code> → bağlantı dizesi panoya</td>
+  </tr>
+  <tr>
+    <td><code>login</code></td>
+    <td>Panel / dashboard girişi</td>
+    <td>url, username, password, totp</td>
+    <td><code>kw get -f password</code> → pano</td>
+  </tr>
+  <tr>
+    <td><code>file</code></td>
+    <td>Servis hesabı .json, .pem, .jks, .env</td>
+    <td>dosya adı, MIME, boyut, içerik</td>
+    <td><code>kw get --out</code> → diske yazar</td>
+  </tr>
+</table>
+</div>
+
+<h2>2. Tek değerli anahtar — <span class="tag">key / token</span></h2>
+
+<div class="card g">
+  <h3>MCP ile kaydetmek</h3>
+  <p>Değeri <b>önce panoya kopyalarsın</b>, sonra Claude'a şunu dersin:</p>
+  <div class="say">"Panodaki değeri Keywise'a <code>STRIPE_SECRET_KEY</code> adıyla kaydet, proje acme-web, ortam prod."</div>
+  <p>Claude şu aracı çağırır:</p>
+<pre><b>keywise_add_key_from_clipboard</b>
+  key_name = "STRIPE_SECRET_KEY"
+  project  = "acme-web"
+  env      = "prod"</pre>
+  <p class="small">Değer argüman olarak <b>verilemez</b> — araç şemasında böyle bir alan yok. Sağlayıcı ve tip
+  değerin şeklinden otomatik tahmin edilir (<code>sk_live_…</code> → Stripe / key).</p>
+  <p><b>CLI karşılığı:</b> <code>kw add STRIPE_SECRET_KEY=@clipboard -p acme-web -e prod</code></p>
+</div>
+
+<div class="card">
+  <h3>Sonra geri almak</h3>
+<pre>kw get stripe                 # panoya kopyalar, 30 sn sonra temizlenir
+kw get STRIPE_SECRET_KEY --stdout | başka-komut</pre>
+  <div class="say">"Stripe prod anahtarını panoya al."</div>
+  <p class="small">→ <code>keywise_copy_to_clipboard</code></p>
+</div>
+
+<h2>3. SSH erişimi — <span class="tag p">ssh</span></h2>
+
+<div class="card g">
+  <h3>MCP ile kaydetmek</h3>
+  <p><b>Parolayı panoya kopyala</b>, sonra:</p>
+  <div class="say">"AcmeHub prod sunucusunu Keywise'a kaydet: 203.0.113.10, kullanıcı root, port 22. Parola panoda."</div>
+<pre><b>keywise_add_structured_key_from_clipboard</b>
+  key_name     = "ACMEHUB_PROD_SSH"
+  type         = "ssh"
+  fields       = { "host": "203.0.113.10", "user": "root", "port": "22" }
+  secret_field = "password"        <span class="small">← değer panodan okunur</span>
+  project      = "acmehub"
+  env          = "prod"</pre>
+  <p class="small"><b>Önemli:</b> <code>fields</code> içine parola yazılamaz. Yazılsa bile sunucu tarafında
+  süzülür ve "yok sayıldı" diye bildirilir — gizli alan yalnızca panodan gelir.</p>
+  <p><b>Özel anahtar (.pem) ile:</b> anahtarın içeriğini panoya kopyalayıp
+  <code>secret_field = "privateKey"</code> dersin.</p>
+  <p><b>CLI karşılığı (alanları tek tek sorar, parola gizli okunur):</b><br>
+  <code>kw add-fields ACMEHUB_PROD_SSH -t ssh -p acmehub -e prod</code></p>
+</div>
+
+<div class="card">
+  <h3>Kayıtta ne duruyor</h3>
+  <p>Şifreli zarfın <i>içinde</i> şu JSON var (sunucu bunu göremez, yalnızca senin cihazın çözer):</p>
+<pre>{"kw":"kw.fields/v1","type":"ssh","fields":{
+   "host":"203.0.113.10","port":"22","user":"root","password":"…"}}</pre>
+</div>
+
+<div class="card">
+  <h3>Sonra kullanmak</h3>
+<pre>kw describe ACMEHUB_PROD_SSH   # hangi alanlar dolu (değer göstermez)
+kw ssh ACMEHUB_PROD_SSH        # doğrudan bağlanır
+kw get ACMEHUB_PROD_SSH -f host</pre>
+  <div class="say">"AcmeHub prod SSH kaydında ne var?" → <code>keywise_describe_key</code></div>
+  <div class="say">"AcmeHub SSH parolasını panoya al." → <code>keywise_copy_to_clipboard(field="password")</code></div>
+  <p class="small"><b>kw ssh nasıl çalışır:</b> özel anahtar varsa geçici bir dosyaya <code>600</code> izniyle
+  yazılır ve iş bitince silinir. Yalnızca parola varsa parola komut satırına konmaz — panoya verilir,
+  ssh kendi istemiyle sorar, sen yapıştırırsın.</p>
+</div>
+
+<h2>4. Veritabanı — <span class="tag p">database</span></h2>
+
+<div class="card g">
+  <h3>MCP ile kaydetmek</h3>
+  <div class="say">"Analytics Postgres kullanıcısını kaydet: db.example.com:5432, kullanıcı readonly, veritabanı analytics, sslmode require. Parola panoda."</div>
+<pre><b>keywise_add_structured_key_from_clipboard</b>
+  key_name     = "ANALYTICS_DB"
+  type         = "database"
+  fields       = { "host":"db.example.com", "port":"5432",
+                   "user":"readonly", "database":"analytics", "sslmode":"require" }
+  secret_field = "password"
+  project      = "super-analist"
+  env          = "prod"</pre>
+</div>
+
+<div class="card">
+  <h3>Sonra kullanmak</h3>
+<pre>kw dsn ANALYTICS_DB              # postgresql://readonly:…@db.example.com:5432/analytics?sslmode=require
+kw dsn ANALYTICS_DB -s mysql     # postgres|mysql|mariadb|mssql|mongodb
+kw get ANALYTICS_DB -f password</pre>
+  <p class="small">Bağlantı dizesi panoya gider; ekrana yazılmaz (<code>--stdout</code> açıkça istenirse yazar).</p>
+</div>
+
+<h2>5. Panel girişi — <span class="tag p">login</span></h2>
+
+<div class="card g">
+  <h3>MCP ile kaydetmek</h3>
+  <div class="say">"Cloudflare panel girişini kaydet: https://dash.cloudflare.com, kullanıcı adı developer@theblue.red. Parola panoda."</div>
+<pre><b>keywise_add_structured_key_from_clipboard</b>
+  key_name     = "CLOUDFLARE_PANEL"
+  type         = "login"
+  fields       = { "url":"https://dash.cloudflare.com",
+                   "username":"developer@theblue.red" }
+  secret_field = "password"</pre>
+  <p class="small">TOTP anahtarın varsa ikinci bir çağrı yerine kaydı web arayüzünden düzenleyip
+  <code>totp</code> alanını doldurmak daha pratik (tek seferde tek pano değeri okunabilir).</p>
+</div>
+
+<h2>6. Dosya sırrı — <span class="tag y">file</span></h2>
+
+<div class="card g">
+  <h3>MCP ile kaydetmek</h3>
+  <p>Burada pano yok — <b>dosya yolu</b> verirsin, içeriği Claude görmez:</p>
+  <div class="say">"<code>C:\keys\gcp-sa.json</code> dosyasını Keywise'a <code>GCP_SERVICE_ACCOUNT</code> adıyla kaydet."</div>
+<pre><b>keywise_add_file_secret</b>
+  key_name  = "GCP_SERVICE_ACCOUNT"
+  file_path = "C:/keys/gcp-sa.json"
+  project   = "kisisel-araclar"
+  env       = "prod"</pre>
+  <p><b>CLI karşılığı:</b> <code>kw add-file GCP_SERVICE_ACCOUNT --file ./gcp-sa.json</code></p>
+  <p class="small">Sınır <b>512 KB</b>. Dosya bu süreçte okunur, base64'e çevrilir, cihazında şifrelenir;
+  geri dönen bilgi yalnızca ad ve boyuttur.</p>
+</div>
+
+<div class="card">
+  <h3>Sonra geri almak</h3>
+<pre>kw get GCP_SERVICE_ACCOUNT --out ./gcp-sa.json   # izin 600 ile yazar</pre>
+  <div class="say">"GCP servis hesabını bu klasöre yaz." → <code>keywise_write_secret_file</code></div>
+  <p class="small">Web arayüzünde: kaydı aç → <b>Göster</b> → <b>İndir</b>.</p>
+</div>
+
+<h2>7. "Bu neyin şeyiydi?" — sonradan bulmak</h2>
+
+<div class="grid2">
+  <div class="card">
+    <h3>Ne var elimde?</h3>
+<pre>kw ls                     # tüm projeler, tüm anahtarlar
+kw ls -p acmehub -e prod</pre>
+    <div class="say">"Keywise'da hangi SSH kayıtları var?"</div>
+    <p class="small">→ <code>keywise_list_keys(query="ssh")</code>. Arama <b>alan adlarını da</b> kapsar:
+    "port", "known hosts", "veritabanı" gibi sorgular da o türdeki kayıtları getirir.</p>
+  </div>
+  <div class="card">
+    <h3>Bu kayıtta ne var?</h3>
+<pre>kw describe PROD_SSH</pre>
+<pre>PROD_SSH [acmehub/prod] · tip: ssh
+  host        Sunucu
+  user        Kullanıcı
+  password    Parola</pre>
+    <p class="small">Değerler <b>görünmez</b>; yalnızca hangi alanların dolu olduğu listelenir.
+    → <code>keywise_describe_key</code></p>
+  </div>
+</div>
+
+<div class="card y">
+  <h3>Adlandırma önerisi — altı ay sonra kendini tanıman için</h3>
+  <ul>
+    <li><b>Anahtar adı:</b> <code>PROJE_ORTAM_ROL</code> — <code>ACMEHUB_PROD_SSH</code>,
+      <code>ANALYTICS_READONLY_DB</code>, <code>CLOUDFLARE_PANEL</code></li>
+    <li><b>Sağlayıcı:</b> panelin/servisin adı (Cloudflare, Hetzner, Google) — filtrelerde işe yarar</li>
+    <li><b>Notlar:</b> "nerede kullanılıyor" bir cümle — <code>tbr-project.md#deploy</code> gibi bir işaretçi</li>
+    <li><b>Etiketler:</b> <code>deploy</code>, <code>readonly</code>, <code>gecici</code> — <code>kw ls</code> ve web filtreleri bunlara bakar</li>
+  </ul>
+</div>
+
+<h2>8. Neyin nereye gittiği — tek tablo</h2>
+
+<div class="tw">
+<table>
+  <tr><th>İşlem</th><th>Gizli değer nereden gelir</th><th>Claude ne görür</th></tr>
+  <tr><td><code>keywise_add_key_from_clipboard</code></td><td>Pano</td><td>ad, sağlayıcı, tip</td></tr>
+  <tr><td><code>keywise_add_structured_key_from_clipboard</code></td><td>Pano (yalnız gizli alan)</td><td>ad, tip, alan adları</td></tr>
+  <tr><td><code>keywise_add_file_secret</code></td><td>Disk (dosya yolu)</td><td>ad, dosya adı, boyut</td></tr>
+  <tr><td><code>keywise_copy_to_clipboard</code></td><td>—</td><td>ad, alan adı</td></tr>
+  <tr><td><code>keywise_write_secret_file</code></td><td>—</td><td>yol, dosya adı, boyut</td></tr>
+  <tr><td><code>keywise_write_env</code></td><td>—</td><td>yazılan anahtar adları, dosya yolu</td></tr>
+  <tr><td><code>keywise_run</code></td><td>—</td><td>komutun kendi çıktısı</td></tr>
+  <tr><td><code>keywise_describe_key</code></td><td>—</td><td>tip + alan adları</td></tr>
+</table>
+</div>
+
+<div class="card">
+  <h3>Sınırlar (bilerek böyle)</h3>
+  <ul>
+    <li>Dosya sırrı panoya kopyalanmaz, <code>.env</code>'e ve dışa aktarmaya girmez — <code>--out</code> ile diske iner.</li>
+    <li>Çok alanlı kayıtlar <code>.env</code> çıktısında <code>PROD_SSH_HOST</code>, <code>PROD_SSH_USER</code> gibi ayrı değişkenlere açılır.</li>
+    <li>Çok alanlı kayıt ve dosya sırrı dışa aktarma dosyasına yazılmaz; hangi kayıtların atlandığı bildirilir.</li>
+    <li><code>get_value</code> benzeri, değeri modele döndüren bir araç <b>yoktur ve eklenmeyecek</b>
+      (<code>packages/keywise-mcp/test/mcp-tools.test.ts</code> bunu test olarak koruyor).</li>
+  </ul>
+</div>
+
+<p class="small" style="margin-top:36px">
+Kaynak: <code>packages/crypto/src/secretFields.ts</code> (alan şemaları) ·
+<code>packages/keywise-mcp/src/mcp.ts</code> (araçlar) ·
+<code>packages/keywise-mcp/README.md</code> (CLI).
+</p>
+
+</div>
+</body>
+</html>
