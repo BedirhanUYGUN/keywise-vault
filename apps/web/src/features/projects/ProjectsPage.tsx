@@ -357,6 +357,10 @@ export function ProjectsPage() {
         onCopy={() => {
           if (selectedSecret) void reveal.copySecret(selectedSecret, snippetFormat);
         }}
+        // Cok alanli kayitta deger zaten acilmis durumda; tek alan dogrudan panoya gider.
+        onCopyField={(label, value) => {
+          void copyWithTimer({ value, successMessage: `${label} panoya kopyalandı` });
+        }}
         onUpgrade={() => void detail.upgradeSelected()}
         onSubmitEdit={() => void submitEdit()}
         onDelete={() => void removeSecret()}

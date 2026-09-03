@@ -3,7 +3,12 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.core.normalize import normalize_key_name, normalize_provider, normalize_secret_name
+from app.core.normalize import (
+    normalize_key_name,
+    normalize_provider,
+    normalize_secret_name,
+    normalize_secret_type,
+)
 from app.db.models.enums import EnvironmentEnum
 from app.schemas.vault import AesGcmEncryptedPayload
 
@@ -62,6 +67,13 @@ class SecretCreateRequest(BaseModel):
     def normalize_provider_field(cls, value: str) -> str:
         return normalize_provider(value)
 
+    # Tip serbesttir (yeni tipler migration istemez) ama slug bicimine sokulur;
+    # cok alanli semalar bu adlarla eslesir (bkz. STRUCTURED_SECRET_TYPES).
+    @field_validator("type")
+    @classmethod
+    def normalize_type_field(cls, value: str) -> str:
+        return normalize_secret_type(value)
+
     # Ad bos gelirse keyName'den turetilir; aksi halde adsiz kayitlar olusuyordu.
     @model_validator(mode="after")
     def derive_name_from_key_name(self):
@@ -105,6 +117,13 @@ class SecretUpdateRequest(BaseModel):
         if value is None:
             return None
         return normalize_provider(value)
+
+    @field_validator("type")
+    @classmethod
+    def normalize_type_field(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return normalize_secret_type(value)
 
     @model_validator(mode="after")
     def derive_name_from_key_name(self):

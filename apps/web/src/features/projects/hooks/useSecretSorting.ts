@@ -4,7 +4,18 @@ import type { Secret } from "@core/types";
 
 import type { SortDir, SortKey } from "../secretShared";
 
-const DEFAULT_TYPE_OPTIONS = ["key", "token", "endpoint", "url", "credential", "certificate"];
+const DEFAULT_TYPE_OPTIONS = [
+  "key",
+  "token",
+  "endpoint",
+  "url",
+  "credential",
+  "certificate",
+  // Cok alanli tipler (Kapsam genisletme plani Adim 1).
+  "ssh",
+  "database",
+  "login",
+];
 
 /**
  * Tablo siralamasi ve filtre acilir listelerinin kaynaklari.

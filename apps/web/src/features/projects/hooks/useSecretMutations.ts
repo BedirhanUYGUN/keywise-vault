@@ -9,6 +9,11 @@ import {
 import { encryptSecretValue } from "@core/crypto/vaultCrypto";
 import { getProjectVaultKey } from "@core/crypto/vaultSession";
 import { normalizeSecretMetadata } from "@core/secrets/normalize";
+import {
+  encodeStructuredSecret,
+  isStructuredSecretType,
+  validateStructuredSecret,
+} from "@core/secrets/secretFields";
 import type { ProjectSummary } from "@core/api/client";
 import type { Environment, Secret } from "@core/types";
 
@@ -80,15 +85,28 @@ export function useSecretMutations({
         provider: form.provider,
       });
       const type = form.type.trim();
-      if (!normalized.name || !normalized.keyName || !type || form.value.length === 0) {
+      if (!normalized.name || !normalized.keyName || !type) {
+        onError("Ad, ortam değişken adı, tip ve gizli değer zorunludur.");
+        return false;
+      }
+      // Cok alanli tipte tek deger yerine sema alanlari dogrulanir.
+      const structured = isStructuredSecretType(type);
+      if (structured) {
+        const problem = validateStructuredSecret(type, form.fields);
+        if (problem) {
+          onError(problem);
+          return false;
+        }
+      } else if (form.value.length === 0) {
         onError("Ad, ortam değişken adı, tip ve gizli değer zorunludur.");
         return false;
       }
 
       setSubmitting(true);
       try {
+        const plaintext = structured ? encodeStructuredSecret(type, form.fields) : form.value;
         const encryptedValue = await encryptForActiveProject(
-          form.value,
+          plaintext,
           (activeProject.keyCount ?? existingSecretCount) === 0,
         );
         await createProjectSecret({
@@ -141,10 +159,27 @@ export function useSecretMutations({
         return false;
       }
 
+      // Duzenlemede deger istege baglidir: hicbir alan doldurulmadiysa mevcut
+      // deger korunur, doldurulduysa kayit tamamen yeni alanlarla degisir.
+      let plaintext = form.value;
+      if (isStructuredSecretType(type)) {
+        const touched = Object.values(form.fields).some((value) => value.trim().length > 0);
+        if (touched) {
+          const problem = validateStructuredSecret(type, form.fields);
+          if (problem) {
+            onError(problem);
+            return false;
+          }
+          plaintext = encodeStructuredSecret(type, form.fields);
+        } else {
+          plaintext = "";
+        }
+      }
+
       setSubmitting(true);
       try {
-        const encryptedValue = form.value
-          ? await encryptForActiveProject(form.value, false)
+        const encryptedValue = plaintext
+          ? await encryptForActiveProject(plaintext, false)
           : undefined;
         await updateProjectSecret({
           secretId: secret.id,

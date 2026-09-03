@@ -187,3 +187,24 @@ def normalize_secret_name(name: Optional[str], key_name: str) -> str:
     if trimmed:
         return trimmed
     return humanize_key_name(key_name) if key_name else ""
+
+
+# Cok alanli tipler (Kapsam genisletme plani Adim 1). Web/CLI tarafindaki
+# `packages/crypto/src/secretFields.ts` semalari ile ayni adlar; sunucu icerigi
+# gormez, yalnizca tip etiketini dogrular.
+STRUCTURED_SECRET_TYPES = ("ssh", "database", "login")
+
+_SECRET_TYPE_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+
+
+def normalize_secret_type(raw: str) -> str:
+    """`SSH ` -> `ssh`; tip serbesttir ama slug bicimi zorunludur."""
+    trimmed = fold_to_ascii(str(raw or "").strip()).lower()
+    trimmed = re.sub(r"[\s]+", "-", trimmed)
+    if not trimmed:
+        raise ValueError("type must not be empty")
+    if len(trimmed) > 100:
+        raise ValueError("type must be at most 100 characters")
+    if not _SECRET_TYPE_PATTERN.match(trimmed):
+        raise ValueError("type may contain only letters, digits, '-' and '_'")
+    return trimmed

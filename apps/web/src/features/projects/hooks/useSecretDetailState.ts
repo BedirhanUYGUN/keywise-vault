@@ -50,6 +50,9 @@ export function useSecretDetailState({
       type: selectedSecret.type,
       keyName: selectedSecret.keyName,
       value: "",
+      // Cok alanli kayitlarda da bos baslar: doldurulmazsa mevcut deger korunur
+      // (varsayilanlarla doldurmak sessizce degeri ezerdi).
+      fields: {},
       tags: selectedSecret.tags.join(", "),
       notes: selectedSecret.notes,
     });

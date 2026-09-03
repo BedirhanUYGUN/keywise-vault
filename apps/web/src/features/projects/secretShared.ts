@@ -5,6 +5,8 @@
  * ortak ihtiyaci buraya alindi; davranis degismedi.
  */
 
+import { decodeSecretValue, structuredSecretPrimaryValue } from "@core/secrets/secretFields";
+
 export type SortKey = "name" | "provider" | "type" | "environment" | "updatedAt";
 export type SortDir = "asc" | "desc";
 export type SecretModalMode = "detail" | "edit";
@@ -32,8 +34,19 @@ export function getSecretReadErrorMessage(error: unknown) {
   return message || "Secret değeri okunamadı.";
 }
 
-/** Secret degerini kopyalama formatina sarar. */
+/**
+ * Secret degerini kopyalama formatina sarar.
+ *
+ * Cok alanli kayitlarda (ssh/database/login) JSON zarfi oldugu gibi
+ * kopyalanmaz: JSON formatinda alanlar duz nesne olur, digerlerinde semanin
+ * birincil alani (parola) kullanilir.
+ */
 export function formatSecretSnippet(keyName: string, value: string, mode: CopyMode) {
+  const decoded = decodeSecretValue(value);
+  if (decoded.kind === "fields") {
+    if (mode === "json") return JSON.stringify(decoded.fields, null, 2);
+    return formatSecretSnippet(keyName, structuredSecretPrimaryValue(decoded), mode);
+  }
   if (mode === "env") return `${keyName}=${value}`;
   if (mode === "json") return JSON.stringify({ [keyName]: value }, null, 2);
   if (mode === "python") return `${keyName} = "${value}"`;

@@ -11,3 +11,4 @@ export * from "./vaultCrypto.js";
 export * from "./secretTransfer.js";
 export * from "./detectProvider.js";
 export * from "./normalize.js";
+export * from "./secretFields.js";

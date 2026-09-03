@@ -1,6 +1,11 @@
 import { FileText, Tag } from "lucide-react";
 import type { SecretType } from "@core/types";
 import { normalizeKeyName, normalizeProvider } from "@core/secrets/normalize";
+import {
+  emptyStructuredFields,
+  getStructuredSecretSchema,
+  type SecretFieldSpec,
+} from "@core/secrets/secretFields";
 import { Input } from "@core/ui/Input";
 import { Label } from "@core/ui/Label";
 import { Select } from "@core/ui/Select";
@@ -12,6 +17,8 @@ export type SecretFormState = {
   type: SecretType;
   keyName: string;
   value: string;
+  /** Cok alanli tiplerde (ssh/database/login) alan degerleri; digerlerinde bos. */
+  fields: Record<string, string>;
   tags: string;
   notes: string;
 };
@@ -25,6 +32,7 @@ export const emptyForm: SecretFormState = {
   type: "",
   keyName: "",
   value: "",
+  fields: {},
   tags: "",
   notes: "",
 };
@@ -40,6 +48,15 @@ export function SecretFormFields({
   isEdit?: boolean;
   secretTypes: string[];
 }) {
+  // Cok alanli tipte tek "deger" kutusu yerine sema alanlari gosterilir.
+  const schema = getStructuredSecretSchema(form.type);
+
+  const changeType = (next: string) => {
+    // Tip degisince alan kumesi yeni semanin varsayilanlariyla sifirlanir;
+    // aksi halde onceki tipin alanlari zarfa sizardi.
+    onChange({ type: next as SecretType, fields: emptyStructuredFields(next), value: "" });
+  };
+
   return (
     <div className="grid grid-cols-1 gap-4">
       <div className="grid grid-cols-2 gap-4">
@@ -69,7 +86,7 @@ export function SecretFormFields({
         <Select
           id="field-type"
           value={form.type}
-          onChange={(event) => onChange({ type: event.target.value as SecretType })}
+          onChange={(event) => changeType(event.target.value)}
         >
           <option value="" disabled>Tip seçin</option>
           {secretTypes.map((type) => (
@@ -89,19 +106,46 @@ export function SecretFormFields({
           />
           <NormalizePreview raw={form.keyName} normalized={normalizeKeyName(form.keyName)} />
         </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="field-value">
-            {isEdit ? "Yeni Gizli Değer" : "Gizli Anahtar Değeri"}
-          </Label>
-          <Input
-            id="field-value"
-            type="password"
-            placeholder={isEdit ? "Boş bırakırsanız mevcut değer korunur" : "Gizli anahtar değeri"}
-            value={form.value}
-            onChange={(event) => onChange({ value: event.target.value })}
-          />
-        </div>
+        {!schema && (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="field-value">
+              {isEdit ? "Yeni Gizli Değer" : "Gizli Anahtar Değeri"}
+            </Label>
+            <Input
+              id="field-value"
+              type="password"
+              placeholder={isEdit ? "Boş bırakırsanız mevcut değer korunur" : "Gizli anahtar değeri"}
+              value={form.value}
+              onChange={(event) => onChange({ value: event.target.value })}
+            />
+          </div>
+        )}
       </div>
+
+      {schema && (
+        <div className="border-t border-[var(--border)] pt-4 flex flex-col gap-4">
+          <div className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-[var(--foreground)]">
+              {schema.label} bilgileri
+            </span>
+            <p className="text-xs text-[var(--muted-foreground)]">
+              {isEdit
+                ? "Alanları boş bırakırsanız mevcut değer korunur; birini doldurursanız kayıt tamamen bu alanlarla değiştirilir."
+                : "Tüm alanlar tek bir şifreli kayıt içinde saklanır."}
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            {schema.fields.map((field) => (
+              <StructuredField
+                key={field.key}
+                spec={field}
+                value={form.fields[field.key] ?? ""}
+                onChange={(next) => onChange({ fields: { ...form.fields, [field.key]: next } })}
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="border-t border-[var(--border)] pt-4 grid grid-cols-1 gap-4">
         <div className="flex flex-col gap-1.5">
@@ -134,6 +178,53 @@ export function SecretFormFields({
           />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Sema alanlarindan tek bir giris kutusu; cok satirli alanlar tam genislik kaplar. */
+function StructuredField({
+  spec,
+  value,
+  onChange,
+}: {
+  spec: SecretFieldSpec;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const id = `field-secret-${spec.key}`;
+  const label = (
+    <Label htmlFor={id}>
+      {spec.label}
+      {spec.required && <span className="text-[var(--destructive-text)]"> *</span>}
+    </Label>
+  );
+
+  if (spec.kind === "multiline") {
+    return (
+      <div className="col-span-2 flex flex-col gap-1.5">
+        {label}
+        <Textarea
+          id={id}
+          rows={3}
+          placeholder={spec.placeholder}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      {label}
+      <Input
+        id={id}
+        type={spec.kind === "password" ? "password" : spec.kind === "number" ? "number" : "text"}
+        placeholder={spec.placeholder}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
     </div>
   );
 }

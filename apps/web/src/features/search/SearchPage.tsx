@@ -12,7 +12,16 @@ import { Select } from "@core/ui/Select";
 import { Spinner } from "@core/ui/Spinner";
 
 const environments: Array<Environment | "all"> = ["all", "local", "dev", "prod"];
-const secretTypes: Array<SecretType | "all"> = ["all", "key", "token", "endpoint"];
+const secretTypes: Array<SecretType | "all"> = [
+  "all",
+  "key",
+  "token",
+  "endpoint",
+  // Cok alanli tipler (Kapsam genisletme plani Adim 1).
+  "ssh",
+  "database",
+  "login",
+];
 const SEARCH_PAGE_SIZE = 20;
 
 type SearchCriteria = {

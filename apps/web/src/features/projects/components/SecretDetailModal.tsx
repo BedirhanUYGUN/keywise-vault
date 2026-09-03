@@ -15,6 +15,11 @@ import {
 } from "lucide-react";
 
 import { formatDateTimeTr } from "@core/format";
+import {
+  decodeSecretValue,
+  getStructuredSecretSchema,
+  listStructuredSecretFields,
+} from "@core/secrets/secretFields";
 import type { Secret, SecretVersion } from "@core/types";
 import { Badge } from "@core/ui/Badge";
 import { Button } from "@core/ui/Button";
@@ -52,6 +57,7 @@ export function SecretDetailModal({
   onModeChange,
   onToggleReveal,
   onCopy,
+  onCopyField,
   onUpgrade,
   onSubmitEdit,
   onDelete,
@@ -80,6 +86,8 @@ export function SecretDetailModal({
   onModeChange: (mode: SecretModalMode) => void;
   onToggleReveal: () => void;
   onCopy: () => void;
+  /** Cok alanli kayitta tek bir alani panoya kopyalar. */
+  onCopyField: (label: string, value: string) => void;
   onUpgrade: () => void;
   onSubmitEdit: () => void;
   onDelete: () => void;
@@ -95,6 +103,17 @@ export function SecretDetailModal({
   }, [open]);
 
   const snippetText = secret ? formatSecretPreview(secret.keyName, secret.valueMasked, snippetFormat) : "";
+
+  // Cok alanli kayitlar (ssh/database/login) tek satir yerine alan alan gosterilir.
+  const structuredSchema = secret ? getStructuredSecretSchema(secret.type) : null;
+  const decodedValue = showPlainValue && revealedValue ? decodeSecretValue(revealedValue) : null;
+  const structuredRows =
+    decodedValue?.kind === "fields"
+      ? listStructuredSecretFields(decodedValue.type, decodedValue.fields)
+      : null;
+  // Deger acilmadan once alan adlari maskeli gosterilir; tipi sonradan cok
+  // alanliya cevrilmis eski tek degerli kayitlar ise duz satirda kalir.
+  const showMaskedFieldList = Boolean(structuredSchema) && !showPlainValue;
 
   return (
     <Modal
@@ -146,10 +165,51 @@ export function SecretDetailModal({
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="pt-0 flex flex-col gap-3">
+                  {structuredRows ? (
+                    <div className="flex flex-col divide-y divide-[var(--border)] rounded-md border border-[var(--border)] bg-[var(--muted)]">
+                      {structuredRows.map(({ spec, value }) => (
+                        <div key={spec.key} className="flex items-center gap-3 px-4 py-2.5">
+                          <span className="w-32 shrink-0 text-xs text-[var(--muted-foreground)]">
+                            {spec.label}
+                          </span>
+                          <code className="flex-1 font-mono text-sm text-[var(--foreground)] break-all whitespace-pre-wrap">
+                            {value}
+                          </code>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => onCopyField(spec.label, value)}
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                            Kopyala
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    showMaskedFieldList && (
+                      <div className="flex flex-col divide-y divide-[var(--border)] rounded-md border border-[var(--border)] bg-[var(--muted)]">
+                        {structuredSchema?.fields.map((spec) => (
+                          <div key={spec.key} className="flex items-center gap-3 px-4 py-2.5">
+                            <span className="w-32 shrink-0 text-xs text-[var(--muted-foreground)]">
+                              {spec.label}
+                            </span>
+                            <code className="flex-1 font-mono text-sm text-[var(--muted-foreground)]">
+                              ••••••••
+                            </code>
+                          </div>
+                        ))}
+                      </div>
+                    )
+                  )}
                   <div className="flex items-center gap-3 rounded-md border border-[var(--border)] bg-[var(--muted)] px-4 py-3">
-                    <code className="flex-1 font-mono text-sm text-[var(--foreground)] break-all">
-                      {showPlainValue && revealedValue ? revealedValue : "••••••••••••••••"}
-                    </code>
+                    {structuredRows || showMaskedFieldList ? (
+                      <span className="flex-1" />
+                    ) : (
+                      <code className="flex-1 font-mono text-sm text-[var(--foreground)] break-all">
+                        {showPlainValue && revealedValue ? revealedValue : "••••••••••••••••"}
+                      </code>
+                    )}
                     <Button size="sm" variant="outline" onClick={onToggleReveal} disabled={isRevealing}>
                       {isRevealing ? (
                         "Yükleniyor..."

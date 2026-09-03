@@ -9,6 +9,7 @@ import {
 import { encryptSecretValue } from "@core/crypto/vaultCrypto";
 import { getProjectVaultKey } from "@core/crypto/vaultSession";
 import { formatSecretExport, type ImportSecretPair, type SecretExportRow } from "@core/crypto/secretTransfer";
+import { decodeSecretValue } from "@core/secrets/secretFields";
 import type { ProjectSummary } from "@core/api/client";
 import type { Environment } from "@core/types";
 
@@ -112,6 +113,9 @@ export function useProjectTransfer({
       const environments = params.scope === "all" ? ALL_ENVIRONMENTS : [params.env];
       const rows: SecretExportRow[] = [];
       const skippedKeys: string[] = [];
+      // Cok alanli kayitlar (ssh/database/login) tek satirlik ENV/JSON ciktisina
+      // sigmaz; sessizce duzlestirmek yerine atlanip kullaniciya bildirilir.
+      const structuredKeys: string[] = [];
 
       for (const env of environments) {
         let offset = 0;
@@ -127,6 +131,10 @@ export function useProjectTransfer({
           for (const secret of page.items) {
             try {
               const value = await readSecretValue(secret.id);
+              if (decodeSecretValue(value).kind === "fields") {
+                structuredKeys.push(secret.keyName);
+                continue;
+              }
               rows.push({
                 keyName: secret.keyName,
                 environment: secret.environment,
@@ -149,6 +157,15 @@ export function useProjectTransfer({
         const suffix = skippedKeys.length > 5 ? "…" : "";
         showToast(
           `${skippedKeys.length} anahtar dışa aktarılamadı (eski/bozuk format): ${preview}${suffix}`,
+          "warning",
+        );
+      }
+
+      if (structuredKeys.length > 0) {
+        const preview = structuredKeys.slice(0, 5).join(", ");
+        const suffix = structuredKeys.length > 5 ? "…" : "";
+        showToast(
+          `${structuredKeys.length} çok alanlı kayıt dışa aktarılmadı (SSH/veritabanı/panel girişi): ${preview}${suffix}`,
           "warning",
         );
       }
