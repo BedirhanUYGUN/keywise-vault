@@ -19,6 +19,8 @@ import {
   listStructuredSecretFields,
   MAX_FILE_SECRET_BYTES,
   normalizeSecretMetadata,
+  publicStructuredFields,
+  secretFieldKeys,
   STRUCTURED_SECRET_SCHEMAS,
   validateStructuredSecret,
   type Environment,
@@ -162,6 +164,13 @@ export type SecretDescription = {
   file?: { name: string; mime: string; size: number };
   /** "Nerede kullaniliyor" isaretcisi. */
   sourceRef?: string | null;
+  /**
+   * Gizli OLMAYAN alan degerleri (host, port, user, url, database…).
+   * Baglanti baglami; runbook dosyalarinda zaten acik oldugu icin donulebilir.
+   */
+  publicFields: Record<string, string>;
+  /** Gizli alanlarin yalnizca ADLARI; degerleri asla donmez. */
+  secretFields: string[];
 };
 
 /**
@@ -177,12 +186,21 @@ export async function describeSecret(secret: SecretMeta): Promise<SecretDescript
     sourceRef: secret.sourceRef ?? null,
   };
   if (decoded.kind === "single") {
-    return { ...base, type: secret.type, structured: false, fields: [] };
+    return { ...base, type: secret.type, structured: false, fields: [], publicFields: {}, secretFields: [] };
   }
   if (decoded.kind === "file") {
     const { name, mime, size } = decoded.file;
-    return { ...base, type: FILE_SECRET_TYPE, structured: false, fields: [], file: { name, mime, size } };
+    return {
+      ...base,
+      type: FILE_SECRET_TYPE,
+      structured: false,
+      fields: [],
+      publicFields: {},
+      secretFields: [],
+      file: { name, mime, size },
+    };
   }
+  const secretKeys = new Set(secretFieldKeys(decoded.type));
   return {
     ...base,
     type: decoded.type || secret.type,
@@ -191,6 +209,8 @@ export async function describeSecret(secret: SecretMeta): Promise<SecretDescript
       key: spec.key,
       label: spec.label,
     })),
+    publicFields: publicStructuredFields(decoded.type, decoded.fields),
+    secretFields: Object.keys(decoded.fields).filter((key) => secretKeys.has(key)),
   };
 }
 
@@ -420,12 +440,21 @@ export type SshSessionResult = {
   /** Parola panoya verildiyse kullaniciya soylenecek sure. */
   clipboardSeconds: number;
   exitCode: number;
+  /** capture:true ise uzak komutun ciktisi (secret degil). */
+  output?: string;
 };
 
 /** SSH kaydiyla baglanti kurar; parola/anahtar surec disina sizmaz. */
 export async function openSshSession(
   secret: SecretMeta,
-  opts: { extraArgs?: string[]; clipboardSeconds?: number } = {},
+  opts: {
+    extraArgs?: string[];
+    clipboardSeconds?: number;
+    /** Uzak sunucuda calistirilacak komut; verilirse oturum etkilesimli olmaz. */
+    remoteCommand?: string[];
+    /** Ciktiyi yakala (etkilesimli terminal yerine). */
+    capture?: boolean;
+  } = {},
 ): Promise<SshSessionResult> {
   const fields = await readStructuredFields(secret, "ssh");
   const host = fields.host?.trim();
@@ -445,22 +474,37 @@ export async function openSshSession(
     fs.writeFileSync(keyFile, `${fields.privateKey.trimEnd()}\n`, { mode: 0o600 });
     args.push("-i", keyFile, "-o", "IdentitiesOnly=yes");
   } else if (fields.password?.trim()) {
-    // Parolayi argv/env'e koymak baska sureclere gorunur olurdu; panoya verip
-    // ssh'in kendi istemine biraktik.
+    // Parola ssh'e otomatik verilemez (sshpass yok, argv/env'e konmaz):
+    // etkilesimli oturumda panoya verilir, otomasyonda ise desteklenmez.
+    if (opts.capture || opts.remoteCommand?.length) {
+      throw new Error(
+        `${secret.keyName}: yalnizca parola var; parola ile otomatik komut calistirilamaz. ` +
+          "Ozel anahtar ekleyin ya da terminalde `kw ssh` ile baglanin.",
+      );
+    }
     await writeClipboard(fields.password, clipboardSeconds);
   } else {
     throw new Error(`${secret.keyName}: ne parola ne ozel anahtar dolu.`);
   }
 
-  args.push(...(opts.extraArgs ?? []), target);
+  // ssh secenekleri -> hedef -> uzak komut. Hedeften sonrasi uzak kabuga gider.
+  args.push(...(opts.extraArgs ?? []), target, ...(opts.remoteCommand ?? []));
 
   try {
+    let output = "";
     const exitCode = await new Promise<number>((resolve, reject) => {
-      const child = spawn("ssh", args, { stdio: "inherit" });
+      const child = spawn("ssh", args, {
+        stdio: opts.capture ? ["ignore", "pipe", "pipe"] : "inherit",
+      });
+      const onData = (chunk: Buffer) => {
+        if (output.length < 20_000) output += chunk.toString("utf8").slice(0, 20_000 - output.length);
+      };
+      child.stdout?.on("data", onData);
+      child.stderr?.on("data", onData);
       child.on("error", reject);
       child.on("close", (code) => resolve(code ?? -1));
     });
-    return { target, auth, clipboardSeconds, exitCode };
+    return { target, auth, clipboardSeconds, exitCode, output };
   } finally {
     if (keyFile) fs.rmSync(path.dirname(keyFile), { recursive: true, force: true });
   }
@@ -634,9 +678,7 @@ export async function addStructuredSecret(params: {
   }
 
   // Gizli alanlar arguman olarak gelemez; gelirse yok sayilir ve bildirilir.
-  const secretKeys = new Set(
-    schema.fields.filter((f) => f.kind === "password" || f.key === "privateKey").map((f) => f.key),
-  );
+  const secretKeys = new Set(secretFieldKeys(schema.type));
   const fields: Record<string, string> = {};
   const ignored: string[] = [];
   for (const [key, value] of Object.entries(params.fields)) {

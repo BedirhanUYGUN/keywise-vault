@@ -43,8 +43,19 @@
 
 <div class="card a">
   <b>Tek cümlelik kural:</b> Gizli değer <u>hiçbir zaman</u> sohbete yazılmaz. MCP araçları değeri
-  ya <b>panodan</b> alır ya <b>diskten</b> okur; geri verirken de panoya, diske ya da ortam
-  değişkenine koyar. Claude yalnızca <i>ad, tip, alan adı, boyut, yol</i> görür.
+  ya <b>panodan</b> alır ya <b>diskten</b> okur; geri verirken de panoya, diske, ortam değişkenine
+  ya da doğrudan komuta koyar. Claude <i>bağlantı bilgisini</i> (host, port, kullanıcı, adres,
+  veritabanı adı) görür — bunlar zaten runbook dosyalarında açıktır; <i>parola ve özel anahtarı</i>
+  hiç görmez.
+</div>
+
+<div class="card p">
+  <b>Keywise ne yapar, ne yapmaz:</b> Keywise bağlantıyı <i>kurmaz</i>, bağlantı için gerekeni
+  <i>verir</i>. Claude "AcmeHub sunucusuna bağlan" dediğinde önce <code>keywise_describe_key</code>
+  ile <b>nereye</b> bağlanacağını öğrenir (host/port/kullanıcı), sonra gizli kısmı görmeden
+  kullanır: uzak komut için <code>keywise_ssh_run</code>, ortam değişkeni için
+  <code>keywise_run</code>, senin elinle yapıştıracaksan <code>keywise_copy_to_clipboard</code>.
+  <code>kw ssh</code> ise <b>senin terminalin</b> için: etkileşimli oturum açar.
 </div>
 
 <h2>1. Beş kayıt türü</h2>
@@ -210,7 +221,44 @@ kw get ANALYTICS_DB -f password</pre>
   <p class="small">Web arayüzünde: kaydı aç → <b>Göster</b> → <b>İndir</b>.</p>
 </div>
 
-<h2>7. "Bu neyin şeyiydi?" — sonradan bulmak</h2>
+<h2>7. Claude bir yere bağlanacağında akış</h2>
+
+<div class="card a">
+  <div class="say">"AcmeHub prod sunucusunda <code>docker ps</code> çalıştır."</div>
+  <p><b>1. Bilgiyi çeker</b> — nereye bağlanacağını öğrenir, parolayı görmez:</p>
+<pre><b>keywise_describe_key</b>(query="ACMEHUB_PROD_SSH")
+
+ACMEHUB_PROD_SSH [acmehub/prod] · tip: ssh
+Bağlantı bilgileri:
+  host = 203.0.113.10
+  port = 22
+  user = root
+Gizli alanlar (değer dönmez): privateKey</pre>
+  <p><b>2. Gizli kısmı görmeden kullanır</b> — özel anahtar geçici dosyaya yazılır, iş bitince silinir:</p>
+<pre><b>keywise_ssh_run</b>(query="ACMEHUB_PROD_SSH", command="docker ps")
+→ yalnızca komutun çıktısı döner</pre>
+</div>
+
+<div class="tw">
+<table>
+  <tr><th>Gizli değer nasıl kullanılır</th><th>Araç</th><th>Şartı</th></tr>
+  <tr><td>Uzak sunucuda komut çalıştır</td><td><code>keywise_ssh_run</code></td><td>Kayıtta <b>özel anahtar</b> olmalı</td></tr>
+  <tr><td>Komutu ortam değişkenleriyle çalıştır</td><td><code>keywise_run</code></td><td>—</td></tr>
+  <tr><td><code>.env</code> dosyasına yaz</td><td><code>keywise_write_env</code></td><td>—</td></tr>
+  <tr><td>Dosyayı diske yaz</td><td><code>keywise_write_secret_file</code></td><td>Dosya sırrı</td></tr>
+  <tr><td>Senin yapıştırman için panoya koy</td><td><code>keywise_copy_to_clipboard</code></td><td>—</td></tr>
+</table>
+</div>
+
+<div class="card y">
+  <b>Sınır — dürüst olalım:</b> Kayıtta yalnızca <b>parola</b> varsa (özel anahtar yoksa) SSH
+  otomatikleştirilemez; <code>ssh</code> parolayı komut satırından kabul etmez ve parolayı argv/env'e
+  koymak onu makinedeki diğer süreçlere görünür yapardı. Bu durumda <code>keywise_ssh_run</code>
+  hata verir; ya kayda özel anahtar eklersin ya da terminalde <code>kw ssh</code> ile bağlanırsın
+  (parola panoya gelir, ssh sorar, yapıştırırsın).
+</div>
+
+<h2>8. "Bu neyin şeyiydi?" — sonradan bulmak</h2>
 
 <div class="grid2">
   <div class="card">
@@ -225,10 +273,11 @@ kw ls -p acmehub -e prod</pre>
     <h3>Bu kayıtta ne var?</h3>
 <pre>kw describe PROD_SSH</pre>
 <pre>PROD_SSH [acmehub/prod] · tip: ssh
-  host        Sunucu
-  user        Kullanıcı
-  password    Parola</pre>
-    <p class="small">Değerler <b>görünmez</b>; yalnızca hangi alanların dolu olduğu listelenir.
+  host	203.0.113.10
+  port	22
+  user	root
+Gizli alanlar (değer gösterilmez): password</pre>
+    <p class="small">Bağlantı bilgisi görünür, <b>parola görünmez</b>.
     → <code>keywise_describe_key</code></p>
   </div>
 </div>
@@ -244,7 +293,7 @@ kw ls -p acmehub -e prod</pre>
   </ul>
 </div>
 
-<h2>8. Neyin nereye gittiği — tek tablo</h2>
+<h2>9. Neyin nereye gittiği — tek tablo</h2>
 
 <div class="tw">
 <table>
@@ -256,7 +305,8 @@ kw ls -p acmehub -e prod</pre>
   <tr><td><code>keywise_write_secret_file</code></td><td>—</td><td>yol, dosya adı, boyut</td></tr>
   <tr><td><code>keywise_write_env</code></td><td>—</td><td>yazılan anahtar adları, dosya yolu</td></tr>
   <tr><td><code>keywise_run</code></td><td>—</td><td>komutun kendi çıktısı</td></tr>
-  <tr><td><code>keywise_describe_key</code></td><td>—</td><td>tip + alan adları</td></tr>
+  <tr><td><code>keywise_describe_key</code></td><td>—</td><td>tip + <b>bağlantı bilgileri</b> + gizli alan adları</td></tr>
+  <tr><td><code>keywise_ssh_run</code></td><td>Kayıttaki özel anahtar (süreç içinde)</td><td>uzak komutun çıktısı</td></tr>
 </table>
 </div>
 

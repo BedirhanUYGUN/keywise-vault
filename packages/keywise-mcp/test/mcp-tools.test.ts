@@ -44,6 +44,7 @@ describe("MCP zero-visibility", () => {
         "keywise_add_structured_key_from_clipboard",
         "keywise_add_file_secret",
         "keywise_write_secret_file",
+        "keywise_ssh_run",
       ]),
     );
   });
@@ -78,6 +79,29 @@ describe("MCP zero-visibility", () => {
     // Gizli alan argumanlari sunucu tarafinda da suzulur.
     expect(secrets).toMatch(/allowSecretFields/);
     expect(secrets).toMatch(/secretKeys\.has\(key\) && !params\.allowSecretFields/);
+  });
+
+  it("describe exposes only schema-public fields, never secret values", () => {
+    const mcp = src("mcp.ts");
+    const block = mcp.slice(mcp.indexOf('"keywise_describe_key"'));
+    const body = block.slice(0, block.indexOf('server.registerTool', 10));
+    // Gizli/gizli-olmayan ayrimi semadan gelir; burada ham `fields` kullanilmaz.
+    expect(body).toMatch(/publicFields/);
+    expect(body).toMatch(/secretFields/);
+    expect(body).not.toMatch(/d\.fields/);
+
+    const secrets = src("secrets.ts");
+    expect(secrets).toMatch(/publicStructuredFields\(/);
+  });
+
+  it("ssh_run returns only the remote command output", () => {
+    const mcp = src("mcp.ts");
+    const block = mcp.slice(mcp.indexOf('"keywise_ssh_run"'));
+    const body = block.slice(0, block.indexOf('server.registerTool', 10));
+    expect(body).toMatch(/openSshSession\(/);
+    expect(body).toMatch(/capture: true/);
+    // Anahtar/parola alanlarina bu katmanda hic dokunulmaz.
+    expect(body).not.toMatch(/privateKey|password/);
   });
 
   it("file tools return only path and size, never content", () => {

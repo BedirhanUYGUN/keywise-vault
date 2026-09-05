@@ -166,22 +166,23 @@ program
     if (d.sourceRef) console.log(`Nerede kullaniliyor: ${d.sourceRef}`);
     if (d.file) console.log(`Dosya: ${d.file.name} (${d.file.size} bayt, ${d.file.mime})`);
     if (!d.structured) {
-      console.log("Tek degerli kayit.");
+      if (!d.file) console.log("Tek degerli kayit.");
       return;
     }
-    for (const f of d.fields) console.log(`  ${f.key}	${f.label}`);
+    for (const [key, value] of Object.entries(d.publicFields)) console.log(`  ${key}	${value}`);
+    if (d.secretFields.length) console.log(`Gizli alanlar (deger gosterilmez): ${d.secretFields.join(", ")}`);
   });
 
 program
   .command("ssh <query>")
-  .description("SSH kaydiyla baglan (parola panoya verilir, ozel anahtar gecici dosyaya)")
+  .description("SSH kaydiyla baglan; `--` sonrasi uzak sunucuda komut olarak calisir")
   .option("-p, --project <project>")
   .option("-e, --env <env>")
   .allowUnknownOption()
-  .argument("[extra...]", "ssh'e iletilecek ek argumanlar")
-  .action(async (query: string, extra: string[], opts: { project?: string; env?: string }) => {
+  .argument("[remote...]", "uzak sunucuda calistirilacak komut (bossa etkilesimli oturum)")
+  .action(async (query: string, remote: string[], opts: { project?: string; env?: string }) => {
     const s = await locate(query, opts);
-    const r = await openSshSession(s, { extraArgs: extra });
+    const r = await openSshSession(s, { remoteCommand: remote });
     if (r.auth === "password") {
       console.error(`Parola panoya kopyalandi (${r.clipboardSeconds} sn); ssh sorunca yapistirin.`);
     }

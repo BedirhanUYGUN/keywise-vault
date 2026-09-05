@@ -17,6 +17,12 @@ export type SecretFieldSpec = {
   kind: SecretFieldKind;
   /** Kayit olustururken zorunlu mu. */
   required?: boolean;
+  /**
+   * Bu alan gizli mi. Gizli alanlar modele hicbir zaman donmez; gizli
+   * OLMAYANLAR (host, port, user, url, database) baglanti baglami sayilir ve
+   * okunabilir — bu ayrimin tek kaynagi burasidir.
+   */
+  secret?: boolean;
   placeholder?: string;
   /** Varsayilan deger (ornegin SSH portu 22). */
   defaultValue?: string;
@@ -59,11 +65,12 @@ export const STRUCTURED_SECRET_SCHEMAS: StructuredSecretSchema[] = [
       },
       { key: "port", label: "Port", kind: "number", defaultValue: "22", placeholder: "22" },
       { key: "user", label: "Kullanıcı", kind: "text", required: true, placeholder: "root" },
-      { key: "password", label: "Parola", kind: "password", eitherGroup: "auth" },
+      { key: "password", label: "Parola", kind: "password", secret: true, eitherGroup: "auth" },
       {
         key: "privateKey",
         label: "Özel anahtar",
         kind: "multiline",
+        secret: true,
         eitherGroup: "auth",
         placeholder: "-----BEGIN OPENSSH PRIVATE KEY-----",
       },
@@ -84,7 +91,7 @@ export const STRUCTURED_SECRET_SCHEMAS: StructuredSecretSchema[] = [
       },
       { key: "port", label: "Port", kind: "number", defaultValue: "5432", placeholder: "5432" },
       { key: "user", label: "Kullanıcı", kind: "text", required: true },
-      { key: "password", label: "Parola", kind: "password", required: true },
+      { key: "password", label: "Parola", kind: "password", secret: true, required: true },
       { key: "database", label: "Veritabanı adı", kind: "text", required: true },
       { key: "sslmode", label: "SSL modu", kind: "text", placeholder: "require" },
     ],
@@ -102,8 +109,8 @@ export const STRUCTURED_SECRET_SCHEMAS: StructuredSecretSchema[] = [
         placeholder: "https://panel.example.com",
       },
       { key: "username", label: "Kullanıcı adı", kind: "text", required: true },
-      { key: "password", label: "Parola", kind: "password", required: true },
-      { key: "totp", label: "TOTP anahtarı", kind: "password" },
+      { key: "password", label: "Parola", kind: "password", secret: true, required: true },
+      { key: "totp", label: "TOTP anahtarı", kind: "password", secret: true },
     ],
   },
 ];
@@ -231,6 +238,32 @@ export function decodeSecretValue(plaintext: string): DecodedSecretValue {
 
 /** Dosya sirlarinin boyut siniri (duz metin, bayt). Sunucu tarafiyla ayni. */
 export const MAX_FILE_SECRET_BYTES = 512 * 1024;
+
+/** Semada gizli isaretli alan adlari (password, privateKey, totp…). */
+export function secretFieldKeys(type: string): string[] {
+  const schema = getStructuredSecretSchema(type);
+  return (schema?.fields ?? []).filter((field) => field.secret).map((field) => field.key);
+}
+
+/**
+ * Gizli OLMAYAN alanlar: baglanti baglami (host, port, user, url, database).
+ * Bunlar zaten runbook/not dosyalarinda aciktir; modele donmesi guvenlidir.
+ * Semada tanimsiz alanlar guvenli tarafta kalmak icin gizli sayilir.
+ */
+export function publicStructuredFields(
+  type: string,
+  fields: Record<string, string>,
+): Record<string, string> {
+  const schema = getStructuredSecretSchema(type);
+  if (!schema) return {};
+  const out: Record<string, string> = {};
+  for (const spec of schema.fields) {
+    if (spec.secret) continue;
+    const value = (fields[spec.key] ?? "").trim();
+    if (value) out[spec.key] = value;
+  }
+  return out;
+}
 
 /** Tek deger beklenen yerlerde (ENV/Python/Node cikti) kullanilacak alan. */
 export function structuredSecretPrimaryValue(decoded: DecodedSecretValue): string {

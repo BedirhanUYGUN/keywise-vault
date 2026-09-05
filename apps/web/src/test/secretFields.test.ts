@@ -8,6 +8,8 @@ import {
   getStructuredSecretSchema,
   isStructuredSecretType,
   listStructuredSecretFields,
+  publicStructuredFields,
+  secretFieldKeys,
   structuredSecretPrimaryValue,
   validateStructuredSecret,
 } from "@core/secrets/secretFields";
@@ -103,6 +105,43 @@ describe("secretFields", () => {
   it("semada olmayan alanlari sona ekler", () => {
     const rows = listStructuredSecretFields("ssh", { host: "h", ekstra: "x" });
     expect(rows.map((row) => row.spec.key)).toEqual(["host", "ekstra"]);
+  });
+});
+
+describe("gizli / gizli olmayan alan ayrimi", () => {
+  const sshFields = {
+    host: "1.2.3.4",
+    port: "22",
+    user: "root",
+    password: "gizli",
+    privateKey: "-----BEGIN-----",
+    knownHosts: "1.2.3.4 ssh-ed25519 AAA",
+  };
+
+  it("baglanti bilgilerini verir, parolayi ve ozel anahtari vermez", () => {
+    expect(publicStructuredFields("ssh", sshFields)).toEqual({
+      host: "1.2.3.4",
+      port: "22",
+      user: "root",
+      knownHosts: "1.2.3.4 ssh-ed25519 AAA",
+    });
+  });
+
+  it("her semada gizli alanlar disarida kalir", () => {
+    for (const type of ["ssh", "database", "login"]) {
+      const all = Object.fromEntries(
+        (getStructuredSecretSchema(type)?.fields ?? []).map((f) => [f.key, `deger-${f.key}`]),
+      );
+      const shown = publicStructuredFields(type, all);
+      for (const key of secretFieldKeys(type)) {
+        expect(shown[key]).toBeUndefined();
+      }
+      expect(secretFieldKeys(type).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("bilinmeyen tipte hicbir sey acilmaz", () => {
+    expect(publicStructuredFields("key", { a: "b" })).toEqual({});
   });
 });
 

@@ -19,7 +19,8 @@ env / pano) akar. Modele donen tek sey: adlar, sayilar, yollar, durum. `get_valu
 | `keywise_write_env` | Ortamin tum anahtarlarini `.env`'e yazar | yazilan adlar, dosya yolu, .gitignore uyarisi |
 | `keywise_run` | Komutu anahtarlar env'e enjekte edilmis calistirir | komut ciktisi (secret degil) |
 | `keywise_copy_to_clipboard` | Tek anahtari (cok alanlida `field` ile tek alani) panoya kopyalar (30 sn) | ad, alan adi |
-| `keywise_describe_key` | Kaydin tipini ve dolu alan adlarini soyler | tip, alan adlari |
+| `keywise_describe_key` | Baglanti bilgilerini verir (host/port/user…), gizli alanlarin yalnizca adini | tip, gizli olmayan alan degerleri, gizli alan adlari |
+| `keywise_ssh_run` | SSH kaydiyla uzak sunucuda komut calistirir (ozel anahtar sart) | komutun ciktisi |
 | `keywise_add_key_from_clipboard` | Panodaki degeri yeni anahtar olarak kaydeder | ad, saglayici |
 | `keywise_add_structured_key_from_clipboard` | Cok alanli kayit acar; gizli alan panodan gelir | ad, tip, alan adlari |
 | `keywise_add_file_secret` | Yerel dosyayi sir olarak kaydeder | ad, dosya adi, boyut |
@@ -67,8 +68,9 @@ kw run -p tbr -e dev -- npm run dev
 ### Cok alanli kayitlar (ssh / database / login)
 
 ```bash
-kw ssh PROD_SSH                     # SSH kaydiyla baglanir
-kw ssh PROD_SSH -- -A -t            # ek argumanlari ssh'e iletir
+kw describe PROD_SSH                # baglanti bilgileri (parola gosterilmez)
+kw ssh PROD_SSH                     # etkilesimli oturum (senin terminalin icin)
+kw ssh PROD_SSH -- docker ps        # uzak komut (ozel anahtar varsa otomatik)
 kw dsn ANALYTICS_DB                 # baglanti dizesini panoya kopyalar
 kw dsn ANALYTICS_DB -s mysql        # postgres|mysql|mariadb|mssql|mongodb
 ```
@@ -88,6 +90,12 @@ runbook'un kendisi Keywise'a tasinmaz.
 
 `kw ssh` ozel anahtari gecici bir dosyaya `600` izniyle yazip is bitince siler; yalnizca parola
 varsa parolayi **panoya** verir (argv/env'e konmaz) ve ssh kendi istemiyle sorar.
+
+**Keywise baglantiyi kurmaz, baglanti icin gerekeni verir.** Claude once `keywise_describe_key`
+ile *nereye* baglanacagini ogrenir (host/port/user — bunlar gizli degil), sonra gizli kismi
+gormeden kullanir: uzak komut icin `keywise_ssh_run`, ortam degiskeni icin `keywise_run`,
+kullanicinin yapistirmasi icin `keywise_copy_to_clipboard`. Yalnizca parola olan kayitlarda
+otomatik komut calistirilamaz (ssh parolayi argv'den almaz); ozel anahtar gerekir.
 
 `kw env pull` cok alanli kayitlari `KEY_ALAN` seklinde acar: `PROD_SSH_HOST`, `PROD_SSH_USER`,
 `PROD_SSH_PRIVATE_KEY` …

@@ -16,6 +16,7 @@ import {
   addStructuredSecret,
   copySecretToClipboard,
   describeSecret,
+  openSshSession,
   findOne,
   listSecrets,
   readClipboard,
@@ -168,26 +169,63 @@ export async function startMcpServer(): Promise<void> {
     "keywise_describe_key",
     {
       description:
-        "Bir kaydin TIPINI ve dolu ALAN ADLARINI dondurur (orn. ssh -> host, port, user, password). " +
-        "Deger icermez; \"bu kayitta ne var\" sorusunu degeri gormeden yanitlamak icin.",
+        "Bir kayittan BAGLANTI BILGILERINI okur: gizli olmayan alan degerleri (host, port, user, " +
+        "url, database) doner, gizli alanlarin (parola, ozel anahtar) yalnizca ADI gorunur. " +
+        "\"Nereye baglanacagim\" sorusunun cevabi buradadir; parolayi gormeden komutu kurabilirsin.",
       inputSchema: { query: z.string().describe("Anahtar adi / ad / saglayici"), project: projectSchema, env: envSchema },
     },
     async ({ query, project, env }) => {
       try {
         const s = await findOne(query, { project: project ? (await resolveProject(project)).id : undefined, env: env ? resolveEnv(env) : undefined });
         const d = await describeSecret(s);
-        const source = d.sourceRef ? `
-Nerede kullaniliyor: ${d.sourceRef}` : "";
+        const nl = String.fromCharCode(10);
+        const source = d.sourceRef ? nl + "Nerede kullaniliyor: " + d.sourceRef : "";
         if (!d.structured) {
           const file = d.file ? ` · dosya: ${d.file.name} (${d.file.size} bayt)` : " · tek degerli kayit";
           return text(`${d.keyName} [${d.projectId}/${d.environment}] · tip: ${d.type}${file}.${source}`);
         }
-        const fields = d.fields.map((f) => `${f.key} (${f.label})`).join(", ");
+        const publicLines = Object.entries(d.publicFields).map(([k, v]) => `  ${k} = ${v}`);
+        const hidden = d.secretFields.length ? d.secretFields.join(", ") : "yok";
         return text(
-          `${d.keyName} [${d.projectId}/${d.environment}] · tip: ${d.type} · dolu alanlar: ${fields}${source}
-` +
-            "Deger icin keywise_copy_to_clipboard(field=...) kullanin.",
+          [
+            `${d.keyName} [${d.projectId}/${d.environment}] · tip: ${d.type}${source}`,
+            "Baglanti bilgileri:",
+            publicLines.length ? publicLines.join(nl) : "  (yok)",
+            `Gizli alanlar (deger donmez): ${hidden}`,
+            "Gizli degeri kullanmak icin: keywise_copy_to_clipboard(field=...) ya da keywise_ssh_run.",
+          ].join(nl),
         );
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "keywise_ssh_run",
+    {
+      description:
+        "SSH kaydiyla uzak sunucuda komut calistirir. Ozel anahtar bu surecte gecici bir dosyaya " +
+        "yazilir, is bitince silinir; anahtar/parola modele DONMEZ. Yalnizca komutun ciktisi doner. " +
+        "Kayitta ozel anahtar yoksa (sadece parola varsa) otomatiklestirilemez ve hata doner.",
+      inputSchema: {
+        query: z.string().describe("SSH kaydinin adi, orn. ACMEHUB_PROD_SSH"),
+        command: z.string().describe("Uzak sunucuda calistirilacak komut, orn. \"docker ps\""),
+        project: projectSchema,
+        env: envSchema,
+      },
+    },
+    async ({ query, command, project, env }) => {
+      try {
+        const s = await findOne(query, { project: project ? (await resolveProject(project)).id : undefined, env: env ? resolveEnv(env) : undefined });
+        const r = await openSshSession(s, {
+          remoteCommand: [command],
+          capture: true,
+          extraArgs: ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15"],
+        });
+        return text(`${r.target} · exit=${r.exitCode}
+--- cikti ---
+${r.output ?? ""}`);
       } catch (err) {
         return fail(err);
       }
