@@ -49,6 +49,14 @@ services:
     build: *api-build
     image: secret-dashboard-api:local
     restart: unless-stopped
+    # Ayni sunucuda baska bir compose projesi de `api` adli bir servis
+    # calistirabilir; paylasilan `edge` agina bagli olan web container'i o
+    # zaman yanlis `api`ye cozer (2026-09-06'da yasandi, /api 502 verdi).
+    # Nginx bu benzersiz takma adi kullanir.
+    networks:
+      default:
+        aliases:
+          - keywise-api
     depends_on:
       db:
         condition: service_healthy
