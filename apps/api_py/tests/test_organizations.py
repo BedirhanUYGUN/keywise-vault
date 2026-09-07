@@ -1,6 +1,6 @@
 from sqlalchemy import select
 
-from app.db.models import ProjectInvite, ProjectMember, RoleEnum
+from app.db.models import AccountTypeEnum, ProjectInvite, ProjectMember, RoleEnum
 
 from .conftest import (
     _assign_member,
@@ -363,3 +363,54 @@ class TestInviteByEmail:
             headers=_auth_header(token),
         )
         assert resp.status_code == 503, resp.text
+
+
+class TestCompanyUpgrade:
+    """Bireysel hesabın ekip hesabına yükseltilmesi (Faz 2)."""
+
+    def test_bireysel_hesap_ekip_hesabina_gecer(self, client, db):
+        _make_user(db, email="tek@kisi.com")
+        token = _login(client, "tek@kisi.com")
+
+        onceki = client.get("/me", headers=_auth_header(token)).json()
+        assert onceki["accountType"] == "personal"
+
+        resp = client.post("/me/account-type/company", headers=_auth_header(token))
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["accountType"] == "company"
+
+        sonraki = client.get("/me", headers=_auth_header(token)).json()
+        assert sonraki["accountType"] == "company"
+
+    def test_yukseltme_tekrarlanabilir_ve_yan_etkisizdir(self, client, db):
+        _make_user(db, email="tek@kisi.com")
+        token = _login(client, "tek@kisi.com")
+
+        for _ in range(2):
+            resp = client.post("/me/account-type/company", headers=_auth_header(token))
+            assert resp.status_code == 200, resp.text
+            assert resp.json()["accountType"] == "company"
+
+    def test_davetle_katilan_kisi_ekip_gorunumune_gecer(self, client, db, monkeypatch):
+        """Ekibe katılan biri bireysel görünümde kalırsa ekip ekranlarını göremezdi."""
+        sahip = _make_user(db, email="owner@test.com")
+        project = _make_project(db, slug="nova", name="Nova", created_by=str(sahip.id))
+        _assign_member(db, project_id=project.id, user_id=sahip.id, role=RoleEnum.admin)
+        kod = client.post(
+            "/organizations/nova/invites",
+            json={"expiresInHours": 24, "maxUses": 5},
+            headers=_auth_header(_login(client, "owner@test.com")),
+        ).json()["code"]
+
+        katilan = _make_user(db, email="bireysel@kisi.com")
+        assert katilan.account_type == AccountTypeEnum.personal
+
+        resp = client.post(
+            "/organizations/invites/accept",
+            json={"code": kod},
+            headers=_auth_header(_login(client, "bireysel@kisi.com")),
+        )
+        assert resp.status_code == 200, resp.text
+
+        db.refresh(katilan)
+        assert katilan.account_type == AccountTypeEnum.company

@@ -48,6 +48,7 @@ export {
   fetchMe,
   updatePreferences,
   updateProfile,
+  upgradeAccountToCompany,
   fetchSessions,
   revokeSession,
   revokeAllSessions,

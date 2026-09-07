@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models import (
+    AccountTypeEnum,
     Environment,
     EnvironmentAccess,
     Project,
@@ -262,6 +263,9 @@ def join_project_by_invite(db: Session, *, user: User, code: str) -> Project:
                 "ayrı bir hesap açın."
             )
         user.organization_id = project.organization_id
+        # Bir ekibe katilan kisi bireysel gorunumde kalmasin; ekip ekranlarini
+        # gormeli. Geri donusu yok, ekip uyeligi kalicidir.
+        user.account_type = AccountTypeEnum.company
         db.add(user)
         db.flush()
 

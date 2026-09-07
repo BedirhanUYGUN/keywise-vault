@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Eye, EyeOff, KeyRound, Lock, Monitor, Save, Settings2, Shield, User } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Lock, Monitor, Save, Settings2, Shield, User, Users } from "lucide-react";
 import {
   changeCredentials,
   fetchSessions,
@@ -9,6 +9,7 @@ import {
   revokeSession,
   updatePreferences,
   updateProfile,
+  upgradeAccountToCompany,
 } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
 import { validatePasswordStrength } from "@core/auth/passwordRules";
@@ -34,6 +35,20 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@core/ui/Tabs";
 
 export function SettingsPage() {
   const { user, refreshUser, vaultStatus, lockVaultNow } = useAuth();
+  const [upgradingAccount, setUpgradingAccount] = useState(false);
+
+  const handleUpgradeToCompany = async () => {
+    setUpgradingAccount(true);
+    try {
+      await upgradeAccountToCompany();
+      await refreshUser();
+      showToast("Ekip hesabına geçildi; Ekip & Erişim menüsü artık açık.", "success");
+    } catch (error) {
+      if (error instanceof Error) showToast(error.message, "error");
+    } finally {
+      setUpgradingAccount(false);
+    }
+  };
   const { clipboardSeconds, setClipboardSeconds, showToast, confirm } = useAppUi();
 
   const [activeTab, setActiveTab] = useState("profil");
@@ -311,7 +326,36 @@ export function SettingsPage() {
         </TabsList>
 
         {/* Profil Tab */}
-        <TabsContent value="profil">
+        <TabsContent value="profil" className="space-y-4">
+          {user?.accountType !== "company" && (
+            <Card className="border-brand-500/30">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Users className="h-4 w-4" />
+                  Ekiple çalışmaya başla
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-sm text-[var(--muted-foreground)]">
+                  Hesabınız şu an yalnızca size ait. Ekip arkadaşlarınızı davet edip
+                  projelerinizi paylaşmak için ekip hesabına geçin. Mevcut projeleriniz
+                  ve anahtarlarınız olduğu gibi kalır; kimse otomatik olarak erişim
+                  kazanmaz, kimi davet edeceğinize siz karar verirsiniz.
+                </p>
+                <p className="text-sm text-[var(--muted-foreground)]">
+                  Bu geçiş geri alınamaz.
+                </p>
+                <Button
+                  disabled={upgradingAccount}
+                  onClick={() => void handleUpgradeToCompany()}
+                >
+                  <Users className="h-4 w-4" />
+                  {upgradingAccount ? "Geçiliyor…" : "Ekip hesabına geç"}
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">

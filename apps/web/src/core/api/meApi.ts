@@ -109,3 +109,15 @@ export function fetchRecentActivity(params: { limit?: number; since?: string } =
   // http.ts'teki tekil (single-flight) refresh sayesinde refresh firtinasi olmaz.
   return request<RecentActivityEvent[]>("/me/activity", { query });
 }
+
+/**
+ * Bireysel hesabi ekip hesabina yukseltir (tek yonlu).
+ *
+ * Bireysel gorunumde ekip ekranlari gizlidir; kullanici birilerini davet etmek
+ * istediginde bu gecisi yapar.
+ */
+export async function upgradeAccountToCompany(): Promise<User> {
+  return mapMeResponse(
+    await request<MeResponse>("/me/account-type/company", { method: "POST" }),
+  );
+}

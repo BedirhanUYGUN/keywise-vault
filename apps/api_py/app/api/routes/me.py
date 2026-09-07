@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_session, user_profile_response
 from app.core.config import get_settings
+from app.db.models.enums import AccountTypeEnum
 from app.core.security import get_password_hash, hash_token, verify_password
 from app.db.repositories.audit_repo import (
     add_audit_event,
@@ -127,6 +128,36 @@ def update_profile(
 
     user.display_name = display_name
     db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user_profile_response(user, db)
+
+
+@router.post("/account-type/company")
+def upgrade_to_company_account(
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    """Bireysel hesabı ekip hesabına yükseltir.
+
+    Bireysel hesapta ekip ekranları gizlidir; kullanıcı ekip arkadaşı davet
+    etmek istediğinde bu tek yönlü geçişi yapar. Geri alma yok: ekip kurulduktan
+    sonra "bireysele dön" demek başkalarının erişimini sessizce kaldırırdı.
+    """
+    if user.account_type == AccountTypeEnum.company:
+        return user_profile_response(user, db)
+
+    user.account_type = AccountTypeEnum.company
+    db.add(user)
+    add_audit_event(
+        db,
+        actor_user_id=str(user.id),
+        project_slug=None,
+        action="account_upgraded_to_company",
+        target_type="user",
+        target_id=str(user.id),
+        metadata={},
+    )
     db.commit()
     db.refresh(user)
     return user_profile_response(user, db)
