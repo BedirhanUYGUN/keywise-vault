@@ -83,6 +83,7 @@ class TestProjectManageCRUD:
     def test_admin_projeyi_gunceller(self, client, db):
         admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
         project = _make_project(db, slug="proj", name="Eski", created_by=str(admin.id))
+        _assign_member(db, project_id=project.id, user_id=admin.id, role=RoleEnum.admin)
         token = _login(client, "admin@test.com")
 
         resp = client.patch(
@@ -104,6 +105,7 @@ class TestProjectManageCRUD:
         project = _make_project(
             db, slug="silinecek", name="Silinecek", created_by=str(admin.id)
         )
+        _assign_member(db, project_id=project.id, user_id=admin.id, role=RoleEnum.admin)
         token = _login(client, "admin@test.com")
 
         resp = client.delete(
@@ -189,6 +191,7 @@ class TestProjectMembers:
         admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
         member = _make_user(db, email="member@test.com", role=RoleEnum.member)
         project = _make_project(db, slug="proj", name="Test", created_by=str(admin.id))
+        _assign_member(db, project_id=project.id, user_id=admin.id, role=RoleEnum.admin)
         token = _login(client, "admin@test.com")
 
         # Uye ekle
@@ -221,6 +224,7 @@ class TestProjectMembers:
         admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
         member = _make_user(db, email="member@test.com", role=RoleEnum.member)
         project = _make_project(db, slug="proj", name="Test", created_by=str(admin.id))
+        _assign_member(db, project_id=project.id, user_id=admin.id, role=RoleEnum.admin)
         _assign_member(db, project_id=project.id, user_id=member.id, role=RoleEnum.member)
         token = _login(client, "admin@test.com")
 

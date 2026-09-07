@@ -182,8 +182,24 @@ def _user_to_dict(user: User) -> Dict:
     }
 
 
-def list_users(db: Session) -> List[Dict]:
-    rows = db.execute(select(User).order_by(User.display_name.asc())).scalars().all()
+def list_users(db: Session, *, organization_id) -> List[Dict]:
+    """Yalnizca verilen organizasyonun kullanicilari.
+
+    `organization_id` zorunludur: filtresiz cagri capraz kiraci sizintisiydi
+    (bir kiracinin uyesi tum sistemin e-postalarini goruyordu). Org'u olmayan
+    bir kullanici icin bos liste doner; asla "hepsi" anlamina gelmez.
+    """
+    if organization_id is None:
+        return []
+    rows = (
+        db.execute(
+            select(User)
+            .where(User.organization_id == organization_id)
+            .order_by(User.display_name.asc())
+        )
+        .scalars()
+        .all()
+    )
     return [_user_to_dict(u) for u in rows]
 
 
@@ -194,6 +210,7 @@ def create_user(
     display_name: str,
     role: Union[str, RoleEnum],
     password: str,
+    organization_id=None,
 ) -> Dict:
     existing = get_user_by_email(db, email)
     if existing:
@@ -206,6 +223,7 @@ def create_user(
         display_name=display_name,
         role=cast(RoleEnum, RoleEnum(role)),
         account_type=AccountTypeEnum.company,
+        organization_id=organization_id,
         password_hash=get_password_hash(password),
         is_active=True,
     )

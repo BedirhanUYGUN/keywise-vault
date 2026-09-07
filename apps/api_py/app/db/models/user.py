@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Dict
 
-from sqlalchemy import Boolean, DateTime, Enum, String, func
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, String, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -18,6 +18,12 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[RoleEnum] = mapped_column(
         Enum(RoleEnum, name="role_type", native_enum=False), nullable=False
+    )
+    # Kiraci siniri: her kullanici tam olarak bir organizasyona aittir.
+    # Migration backfill'i tamamlanana kadar nullable; uygulama kodu her zaman
+    # dolu bekler (kayit akisi kullaniciyla birlikte org olusturur).
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=True, index=True
     )
     account_type: Mapped[AccountTypeEnum] = mapped_column(
         Enum(AccountTypeEnum, name="account_type", native_enum=False),

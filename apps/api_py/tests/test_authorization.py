@@ -6,6 +6,7 @@ from tests.conftest import (
     _login,
     _make_project,
     _make_user,
+    _org_of,
 )
 
 from app.db.models.enums import RoleEnum
@@ -87,6 +88,10 @@ class TestViewerKisitlamalari:
         viewer = _make_user(db, email="viewer@test.com", role=RoleEnum.viewer)
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
+        # Viewer projenin GERCEK uyesi: yetki karari proje rolunden gelmeli.
+        _assign_member(
+            db, project_id=project.id, user_id=viewer.id, role=RoleEnum.viewer
+        )
 
         admin_token = _login(client, "admin@test.com")
         resp = client.post(
@@ -111,21 +116,96 @@ class TestViewerKisitlamalari:
         )
         assert resp2.status_code == 403
 
-    def test_viewer_kullanici_yonetemez(self, client, db):
-        _make_user(db, email="viewer@test.com", role=RoleEnum.viewer)
+    def test_viewer_surum_geri_yukleyemez(self, client, db):
+        """Geri yukleme bir YAZMA islemidir; proje viewer'i yapamamali.
+
+        Bu kontrol daha once rota katmanindaki global rol kapisi sayesinde
+        dolayli calisiyordu. Kapi kalkinca `restore_secret_version` icine
+        proje rolu kontrolu eklendi; bu test onu korur.
+        """
+        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        viewer = _make_user(db, email="viewer@test.com", role=RoleEnum.viewer)
+        project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
+        _assign_member(db, project_id=project.id, user_id=admin.id)
+        _assign_member(
+            db, project_id=project.id, user_id=viewer.id, role=RoleEnum.viewer
+        )
+
+        admin_token = _login(client, "admin@test.com")
+        created = client.post(
+            "/projects/proj/secrets",
+            json={
+                "name": "Key",
+                "provider": "AWS",
+                "type": "key",
+                "environment": "dev",
+                "keyName": "K",
+                "encryptedValue": _encrypted_value("restore-v1"),
+                "tags": [],
+                "notes": "",
+            },
+            headers=_auth_header(admin_token),
+        )
+        secret_id = created.json()["id"]
+
+        # Ikinci surum olustur ki geri yuklenecek bir gecmis olsun.
+        client.patch(
+            f"/secrets/{secret_id}",
+            json={"encryptedValue": _encrypted_value("restore-v2")},
+            headers=_auth_header(admin_token),
+        )
+
+        viewer_token = _login(client, "viewer@test.com")
+        resp = client.post(
+            f"/secrets/{secret_id}/versions/1/restore",
+            headers=_auth_header(viewer_token),
+        )
+        assert resp.status_code == 403, resp.text
+
+    def test_viewer_kullanici_olusturamaz(self, client, db):
+        """Kullanici ACMA org sahibine ozeldir; LISTELEME herkese acik (kendi org'u)."""
+        sahip = _make_user(db, email="owner@test.com", role=RoleEnum.admin)
+        _make_user(
+            db,
+            email="viewer@test.com",
+            role=RoleEnum.viewer,
+            organization=_org_of(db, sahip),
+        )
         token = _login(client, "viewer@test.com")
 
-        resp = client.get("/users", headers=_auth_header(token))
+        resp = client.post(
+            "/users",
+            json={
+                "email": "yeni@test.com",
+                "displayName": "Yeni",
+                "role": "member",
+                "password": "Sifre123!",
+            },
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 403
 
-    def test_viewer_proje_yonetemez(self, client, db):
-        _make_user(db, email="viewer@test.com", role=RoleEnum.viewer)
+    def test_viewer_yonetilen_proje_goremez(self, client, db):
+        """Yonetim listesi artik role gore degil, UYELIGE gore filtreleniyor.
+
+        Viewer'in yonettigi proje olmadigi icin liste bos doner; 403 yerine
+        bos 200 dondurmek dogru davranistir (sizacak veri yok).
+        """
+        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        viewer = _make_user(db, email="viewer@test.com", role=RoleEnum.viewer)
+        project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
+        _assign_member(db, project_id=project.id, user_id=admin.id)
+        _assign_member(
+            db, project_id=project.id, user_id=viewer.id, role=RoleEnum.viewer
+        )
         token = _login(client, "viewer@test.com")
 
         resp = client.get("/projects/manage", headers=_auth_header(token))
-        assert resp.status_code == 403
+        assert resp.status_code == 200, resp.text
+        assert resp.json() == []
 
-    def test_viewer_import_yapamaz(self, client, db):
+    def test_import_ucu_herkese_kapali(self, client, db):
+        """Plaintext import backend'de devre disi: rol ne olursa olsun 410."""
         _make_user(db, email="viewer@test.com", role=RoleEnum.viewer)
         token = _login(client, "viewer@test.com")
 
@@ -134,7 +214,7 @@ class TestViewerKisitlamalari:
             json={"content": "KEY=val"},
             headers=_auth_header(token),
         )
-        assert resp.status_code == 403
+        assert resp.status_code == 410, resp.text
 
 
 class TestMemberKisitlamalari:
@@ -199,7 +279,14 @@ class TestMemberKisitlamalari:
         assert resp2.status_code == 403
 
     def test_member_kullanici_yonetemez(self, client, db):
-        _make_user(db, email="member@test.com", role=RoleEnum.member)
+        """Org uyesi ekibi gorur ama yeni kullanici acamaz (bu org sahibinin isi)."""
+        sahip = _make_user(db, email="owner@test.com", role=RoleEnum.admin)
+        _make_user(
+            db,
+            email="member@test.com",
+            role=RoleEnum.member,
+            organization=_org_of(db, sahip),
+        )
         token = _login(client, "member@test.com")
 
         resp = client.get("/users", headers=_auth_header(token))
@@ -211,7 +298,7 @@ class TestMemberKisitlamalari:
                 "email": "new-user@test.com",
                 "displayName": "Yeni",
                 "role": "member",
-                "password": "testpass123",
+                "password": "Sifre123!",
             },
             headers=_auth_header(token),
         )

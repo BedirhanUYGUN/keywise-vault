@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 from app.core.config import get_settings
 from app.core.security import get_password_hash
+from app.db.repositories.organization_repo import ensure_organization_for_user
 from app.db.models import (
     AccountTypeEnum,
     AuditEvent,
@@ -117,6 +118,7 @@ def _create_project_with_owner(
         name=project_name,
         description=description,
         created_by=user.id,
+        organization_id=ensure_organization_for_user(db, user).id,
     )
     db.add(project)
     db.flush()
@@ -146,6 +148,19 @@ def _create_project_invite(db: Session, *, project_id, created_by) -> str:
         )
     )
     return code
+
+
+def _move_user_to_project_organization(db: Session, user: User, project: Project) -> None:
+    """Davetle katilan kisiyi, katildigi projenin organizasyonuna tasir.
+
+    Faz 1'de bir kullanici tam olarak bir organizasyona aittir; davet kabul
+    etmek onu davet edenin kiracisina gecirir. Kayit sirasinda acilmis olan
+    tek kisilik org sahipsiz kalir ve kullanilmaz.
+    """
+    if project.organization_id and user.organization_id != project.organization_id:
+        user.organization_id = project.organization_id
+        db.add(user)
+        db.flush()
 
 
 def _join_project_by_invite(db: Session, *, user: User, invite_code: str) -> Project:
@@ -197,6 +212,7 @@ def _join_project_by_invite(db: Session, *, user: User, invite_code: str) -> Pro
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Project not found",
             )
+        _move_user_to_project_organization(db, user, project)
         return project
 
     db.add(
@@ -213,6 +229,7 @@ def _join_project_by_invite(db: Session, *, user: User, invite_code: str) -> Pro
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project not found",
         )
+    _move_user_to_project_organization(db, user, project)
     return project
 
 
@@ -302,6 +319,11 @@ def register_with_profile(
         )
         db.add(user)
         db.flush()
+
+    # Her kullanici bir organizasyona ait olmali. Davetle katilan kullanici
+    # asagida davet edenin organizasyonuna tasinir; simdilik kendi org'unu alir
+    # ki hicbir noktada org'suz kullanici olusmasin.
+    ensure_organization_for_user(db, user)
 
     invite_code = None
     membership_role = RoleEnum.admin

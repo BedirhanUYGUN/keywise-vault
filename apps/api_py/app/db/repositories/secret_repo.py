@@ -398,6 +398,14 @@ def restore_secret_version(
     if not secret:
         return None
 
+    # Geri yukleme bir YAZMA islemidir; `get_secret_for_user` yalnizca uyelik
+    # kontrolu yapar, proje rolune bakmaz. Rota katmanindaki global rol kapisi
+    # kaldirildiginda bu kontrol olmazsa `viewer` surum geri yukleyebilirdi.
+    project_slug = resolve_project_slug(db, secret.project_id)
+    project_role = get_project_member_role(db, user_id, project_slug)
+    if project_role not in (RoleEnum.admin, RoleEnum.member):
+        raise PermissionError("Forbidden")
+
     if version == secret.key_version:
         raise ValueError("Current version is already active")
 

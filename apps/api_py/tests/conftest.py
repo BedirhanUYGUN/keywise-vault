@@ -40,6 +40,7 @@ from app.db.models import (  # noqa: E402
     Environment,
     EnvironmentAccess,
     EnvironmentEnum,
+    Organization,
     Project,
     ProjectMember,
     RoleEnum,
@@ -238,7 +239,14 @@ def _make_user(
     password: str = "testpass123",
     is_active: bool = True,
     email_verified: bool = True,
+    organization: "Organization | None" = None,
 ) -> User:
+    """Test kullanicisi olusturur.
+
+    Gercek kayit akisi gibi, `organization` verilmezse kullaniciya kendi tek
+    kisilik organizasyonu acilir. Ayni kiraciya birden cok kullanici koymak
+    icin ilk kullanicinin `.organization` nesnesini gecir.
+    """
     user = User(
         email=email,
         display_name=display_name,
@@ -248,11 +256,30 @@ def _make_user(
         email_verified=email_verified,
         email_verified_at=datetime.now(timezone.utc) if email_verified else None,
         preferences={},
+        organization_id=organization.id if organization is not None else None,
     )
     db.add(user)
+    db.flush()
+
+    if organization is None:
+        org = Organization(
+            name=display_name,
+            slug=f"{email.split('@')[0]}-{str(user.id)[:8]}",
+            owner_user_id=user.id,
+        )
+        db.add(org)
+        db.flush()
+        user.organization_id = org.id
+        db.add(user)
+
     db.commit()
     db.refresh(user)
     return user
+
+
+def _org_of(db: Session, user: User) -> Organization:
+    """Kullanicinin organizasyonu (ayni kiraciya ikinci kullanici eklemek icin)."""
+    return db.get(Organization, user.organization_id)
 
 
 def _make_project(
@@ -265,9 +292,17 @@ def _make_project(
     """created_by: UUID nesnesi veya string kabul eder."""
     import uuid as _uuid
 
+    from sqlalchemy import select
+
     if isinstance(created_by, str):
         created_by = _uuid.UUID(created_by)
-    project = Project(slug=slug, name=name, created_by=created_by)
+    # Gercek `create_project` gibi: proje, olusturanin organizasyonuna ait olur.
+    organization_id = db.scalar(
+        select(User.organization_id).where(User.id == created_by)
+    )
+    project = Project(
+        slug=slug, name=name, created_by=created_by, organization_id=organization_id
+    )
     db.add(project)
     db.flush()
 

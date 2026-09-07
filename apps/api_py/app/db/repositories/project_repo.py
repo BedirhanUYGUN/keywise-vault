@@ -219,10 +219,8 @@ def can_manage_project(db: Session, user_id: str, project_id: str) -> bool:
     except ValueError:
         return False
 
-    user_role = db.scalar(select(User.role).where(User.id == _to_uuid(user_id)))
-    if user_role == RoleEnum.admin:
-        return True
-
+    # Global rol kestirmesi kaldirildi: `users.role == admin` olan bir hesabi
+    # BASKA bir kiracinin projesine yonetici yapiyordu. Tek olcut proje uyeligi.
     role = db.scalar(
         select(ProjectMember.role).where(
             ProjectMember.project_id == project_uuid,
@@ -247,11 +245,15 @@ def create_project(
 
     creator_uuid = _to_uuid(created_by)
 
+    # Proje, olusturanin organizasyonuna aittir; kiraci siniri burada baslar.
+    organization_id = db.scalar(select(User.organization_id).where(User.id == creator_uuid))
+
     project = Project(
         slug=slug,
         name=name,
         description=description,
         created_by=creator_uuid,
+        organization_id=organization_id,
     )
     db.add(project)
     db.flush()

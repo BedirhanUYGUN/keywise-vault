@@ -35,7 +35,8 @@ class TestImportPreview:
         )
         assert resp.status_code == 410
 
-    def test_preview_viewer_erisemez(self, client, db):
+    def test_preview_viewer_icin_de_devre_disi(self, client, db):
+        """Uc herkese kapali (410); rol bazli 403 beklentisi kalkti."""
         _make_user(db, email="viewer@test.com", role=RoleEnum.viewer)
         token = _login(client, "viewer@test.com")
 
@@ -44,7 +45,7 @@ class TestImportPreview:
             json={"content": "KEY=val"},
             headers=_auth_header(token),
         )
-        assert resp.status_code == 403
+        assert resp.status_code == 410, resp.text
 
 
 class TestImportCommit:

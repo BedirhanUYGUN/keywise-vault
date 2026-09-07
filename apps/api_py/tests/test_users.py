@@ -1,38 +1,62 @@
 """Kullanici CRUD testleri."""
 
-from tests.conftest import _auth_header, _login, _make_user
+from tests.conftest import _auth_header, _login, _make_user, _org_of
 
 from app.db.models import AuditEvent
 from app.db.models.enums import RoleEnum
 
 
 class TestUserList:
-    def test_admin_kullanicilari_listeler(self, client, db):
-        _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+    """Kullanici listesi ORGANIZASYON kapsamlidir; global rolle ilgisi yoktur."""
+
+    def test_ayni_organizasyonun_kullanicilari_listelenir(self, client, db):
+        sahip = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
         _make_user(
-            db, email="user2@test.com", display_name="Ikinci", role=RoleEnum.member
+            db,
+            email="user2@test.com",
+            display_name="Ikinci",
+            role=RoleEnum.member,
+            organization=_org_of(db, sahip),
         )
         token = _login(client, "admin@test.com")
 
         resp = client.get("/users", headers=_auth_header(token))
         assert resp.status_code == 200
-        data = resp.json()
-        assert len(data) == 2
+        assert {u["email"] for u in resp.json()} == {"admin@test.com", "user2@test.com"}
 
-    def test_member_kullanicilari_listeleyebilir(self, client, db):
+    def test_baska_organizasyonun_kullanicisi_gorunmez(self, client, db):
+        """Onceden bu davranis TERSI test edilirdi (member herkesi gorurdu).
+
+        Capraz kiraci sizintisiydi; artik yalnizca kendi organizasyonu gorunur.
+        """
         _make_user(db, email="member@test.com", role=RoleEnum.member)
+        _make_user(db, email="yabanci@baska.com", role=RoleEnum.admin)
         token = _login(client, "member@test.com")
 
         resp = client.get("/users", headers=_auth_header(token))
         assert resp.status_code == 200
-        assert len(resp.json()) == 1
+        emails = {u["email"] for u in resp.json()}
+        assert emails == {"member@test.com"}
+        assert "yabanci@baska.com" not in emails
 
-    def test_viewer_kullanicilari_listeleyemez(self, client, db):
-        _make_user(db, email="viewer@test.com", role=RoleEnum.viewer)
+    def test_viewer_kendi_organizasyonunu_gorebilir(self, client, db):
+        """Listeleme artik role degil uyelige bagli: viewer da ekip arkadasini gorur.
+
+        Projeye uye eklerken kime ekleyecegini gormek herkesin ihtiyaci; sizacak
+        veri yok cunku kapsam zaten kendi organizasyonu.
+        """
+        sahip = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        _make_user(
+            db,
+            email="viewer@test.com",
+            role=RoleEnum.viewer,
+            organization=_org_of(db, sahip),
+        )
         token = _login(client, "viewer@test.com")
 
         resp = client.get("/users", headers=_auth_header(token))
-        assert resp.status_code == 403
+        assert resp.status_code == 200
+        assert {u["email"] for u in resp.json()} == {"admin@test.com", "viewer@test.com"}
 
 
 class TestUserCreate:
@@ -83,9 +107,13 @@ class TestUserCreate:
 
 class TestUserUpdate:
     def test_admin_kullanici_gunceller(self, client, db):
-        _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        sahip = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
         target = _make_user(
-            db, email="target@test.com", display_name="Eski Ad", role=RoleEnum.member
+            db,
+            email="target@test.com",
+            display_name="Eski Ad",
+            role=RoleEnum.member,
+            organization=_org_of(db, sahip),
         )
         token = _login(client, "admin@test.com")
 
@@ -116,8 +144,13 @@ class TestUserUpdate:
         assert resp.status_code == 404
 
     def test_kullanici_deaktif_edilir(self, client, db):
-        _make_user(db, email="admin@test.com", role=RoleEnum.admin)
-        target = _make_user(db, email="target@test.com", role=RoleEnum.member)
+        sahip = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        target = _make_user(
+            db,
+            email="target@test.com",
+            role=RoleEnum.member,
+            organization=_org_of(db, sahip),
+        )
         token = _login(client, "admin@test.com")
 
         resp = client.patch(

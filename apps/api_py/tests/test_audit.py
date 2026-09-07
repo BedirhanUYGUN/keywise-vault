@@ -6,6 +6,7 @@ from tests.conftest import (
     _login,
     _make_project,
     _make_user,
+    _org_of,
 )
 
 from app.db.models import AuditEvent
@@ -114,8 +115,19 @@ class TestAuditList:
         assert len(events) >= 1
         assert events[0]["action"] == "secret_created"
 
-    def test_member_audit_erisemez(self, client, db):
-        _make_user(db, email="member@test.com", role=RoleEnum.member)
+    def test_org_sahibi_olmayan_audit_erisemez(self, client, db):
+        """Denetim kaydi tum organizasyonu gosterir: yalnizca org sahibine acik.
+
+        Eskiden olcut global `admin` roluydu; o rol kiraci tanimadigi icin bir
+        kiracinin admin'i digerinin denetim kaydini goruyordu.
+        """
+        sahip = _make_user(db, email="owner@test.com", role=RoleEnum.admin)
+        _make_user(
+            db,
+            email="member@test.com",
+            role=RoleEnum.member,
+            organization=_org_of(db, sahip),
+        )
         token = _login(client, "member@test.com")
 
         resp = client.get("/audit", headers=_auth_header(token))

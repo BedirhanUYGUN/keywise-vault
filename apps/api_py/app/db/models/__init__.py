@@ -8,6 +8,7 @@ from app.db.models.project import (
     ProjectMember,
     ProjectTag,
 )
+from app.db.models.organization import Organization
 from app.db.models.email_verification_token import EmailVerificationToken
 from app.db.models.password_reset_token import PasswordResetToken
 from app.db.models.refresh_token import RefreshToken
@@ -23,6 +24,7 @@ __all__ = [
     "Environment",
     "EnvironmentAccess",
     "EnvironmentEnum",
+    "Organization",
     "Project",
     "ProjectInvite",
     "ProjectMember",

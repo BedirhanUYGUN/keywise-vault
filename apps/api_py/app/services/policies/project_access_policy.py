@@ -28,10 +28,11 @@ class ProjectAccessPolicy:
     def __init__(self, db: Session):
         self.db = db
 
-    # ---- Project management (admin or project-admin) -------------------
+    # ---- Project management (yalnizca proje admin'i) --------------------
     def can_manage(self, actor, project_id: str) -> bool:
-        if actor.role.value == "admin":
-            return True
+        # Global rol kestirmesi (`actor.role == admin` -> her projeye erisim)
+        # kaldirildi: cok kiracili kurulumda bir kiracinin admin'ini digerinin
+        # projesine sokuyordu. Tek yetki kaynagi proje uyeligidir.
         return can_manage_project(self.db, str(actor.id), project_id)
 
     def assert_can_manage(self, actor, project_id: str) -> None:

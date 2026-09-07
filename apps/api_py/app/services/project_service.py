@@ -33,8 +33,8 @@ class ProjectService:
 
     # ---- Listing -------------------------------------------------------
     def list_visible(self, *, actor) -> List[Dict]:
-        if actor.role.value == "admin":
-            return list_all_projects(self.db)
+        # Global admin'in TUM projeleri gormesi kaldirildi (capraz kiraci
+        # sizintisiydi); herkes yalnizca yonettigi projeleri gorur.
         return list_managed_projects_for_user(self.db, str(actor.id))
 
     # ---- Authorization helper -----------------------------------------
