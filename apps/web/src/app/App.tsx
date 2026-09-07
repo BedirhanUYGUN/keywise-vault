@@ -17,6 +17,7 @@ import { VaultGate } from "@core/vault/VaultGate";
 import { LoginPage } from "@features/auth/LoginPage";
 import { ResetPasswordPage } from "@features/auth/ResetPasswordPage";
 import { RegisterPage } from "@features/auth/RegisterPage";
+import { JoinPage } from "@features/auth/JoinPage";
 import { VerifyEmailPage } from "@features/auth/VerifyEmailPage";
 
 const ActivityPage = lazy(() => import("@features/activity/ActivityPage").then((module) => ({ default: module.ActivityPage })));
@@ -57,6 +58,8 @@ function App() {
               <Route path="/register" element={<RegisterPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
               <Route path="/verify-email" element={<VerifyEmailPage />} />
+              {/* Davet baglantisi: oturum acikken kabul eder, degilse kodu koruyarak yonlendirir. */}
+              <Route path="/join" element={<JoinPage />} />
 
               <Route element={<RequireAuth />}>
                 <Route element={<ProtectedLayout />}>

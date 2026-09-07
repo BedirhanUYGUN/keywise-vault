@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, requestPasswordReset, resendEmailVerification } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
 import { Button } from "@core/ui/Button";
@@ -10,7 +10,13 @@ import { FolderKey, Loader2 } from "lucide-react";
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { login, loading, isAuthenticated } = useAuth();
+
+  // Davet baglantisi gibi akislar giristen sonra kaldiklari yere donebilsin.
+  // Yalnizca uygulama ici yollar kabul edilir; disari yonlendirme yapilmaz.
+  const nextParam = searchParams.get("next") ?? "";
+  const redirectTo = nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : "/";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
@@ -23,9 +29,9 @@ export function LoginPage() {
 
   useEffect(() => {
     if (isAuthenticated) {
-      navigate("/", { replace: true });
+      navigate(redirectTo, { replace: true });
     }
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, navigate, redirectTo]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -40,7 +46,7 @@ export function LoginPage() {
 
     try {
       await login(email.trim(), password);
-      navigate("/", { replace: true });
+      navigate(redirectTo, { replace: true });
     } catch (error) {
       if (error instanceof ApiError && error.code === "email_not_verified") {
         const detail = error.detail as { email?: string } | undefined;

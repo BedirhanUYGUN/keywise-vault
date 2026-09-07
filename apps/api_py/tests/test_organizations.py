@@ -276,3 +276,90 @@ class TestInviteAccept:
             .all()
         )
         assert len(uyelikler) == 1
+
+
+class TestInviteByEmail:
+    """Davet bağlantısının e-posta ile gönderilmesi (Faz 2)."""
+
+    def _kur(self, client, db, slug="nova"):
+        sahip = _make_user(db, email="owner@test.com", display_name="Org Sahibi")
+        project = _make_project(db, slug=slug, name="Nova Ekibi", created_by=str(sahip.id))
+        _assign_member(db, project_id=project.id, user_id=sahip.id, role=RoleEnum.admin)
+        return sahip, project, _login(client, "owner@test.com")
+
+    def test_davet_e_postasi_tek_kullanimlik_kod_uretir(self, client, db, monkeypatch):
+        gonderilenler = []
+        monkeypatch.setattr(
+            "app.api.routes.organizations.send_project_invite_email",
+            lambda email, **kw: gonderilenler.append({"email": email, **kw}),
+        )
+        _, project, token = self._kur(client, db)
+
+        resp = client.post(
+            "/organizations/nova/invites/email",
+            json={"email": "yeni@uye.com", "expiresInHours": 48},
+            headers=_auth_header(token),
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json() == {"sent": True, "email": "yeni@uye.com"}
+
+        invite = db.scalar(select(ProjectInvite).where(ProjectInvite.project_id == project.id))
+        assert invite is not None
+        # E-postayla giden davet ileri gonderilse bile ikinci kisiyi ice almamali.
+        assert invite.max_uses == 1
+
+        assert len(gonderilenler) == 1
+        assert gonderilenler[0]["email"] == "yeni@uye.com"
+        assert gonderilenler[0]["project_name"] == "Nova Ekibi"
+        assert gonderilenler[0]["inviter_name"] == "Org Sahibi"
+        assert len(gonderilenler[0]["invite_code"]) == 12
+
+    def test_gonderilen_kod_katilmak_icin_gecerlidir(self, client, db, monkeypatch):
+        yakalanan = {}
+        monkeypatch.setattr(
+            "app.api.routes.organizations.send_project_invite_email",
+            lambda email, **kw: yakalanan.update(kw),
+        )
+        sahip, project, token = self._kur(client, db)
+        client.post(
+            "/organizations/nova/invites/email",
+            json={"email": "yeni@uye.com"},
+            headers=_auth_header(token),
+        )
+
+        katilan = _make_user(db, email="yeni@uye.com", organization=_org_of(db, sahip))
+        katilan_token = _login(client, "yeni@uye.com")
+        resp = client.post(
+            "/organizations/invites/accept",
+            json={"code": yakalanan["invite_code"]},
+            headers=_auth_header(katilan_token),
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["projectId"] == "nova"
+
+    def test_proje_yoneticisi_olmayan_davet_gonderemez(self, client, db, monkeypatch):
+        monkeypatch.setattr(
+            "app.api.routes.organizations.send_project_invite_email",
+            lambda *a, **k: None,
+        )
+        sahip, project, _ = self._kur(client, db)
+        uye = _make_user(db, email="uye@test.com", organization=_org_of(db, sahip))
+        _assign_member(db, project_id=project.id, user_id=uye.id, role=RoleEnum.member)
+
+        resp = client.post(
+            "/organizations/nova/invites/email",
+            json={"email": "davetli@test.com"},
+            headers=_auth_header(_login(client, "uye@test.com")),
+        )
+        assert resp.status_code == 403, resp.text
+
+    def test_e_posta_yapilandirilmamissa_acik_hata_doner(self, client, db, monkeypatch):
+        monkeypatch.setattr("app.api.routes.organizations.is_email_configured", lambda: False)
+        _, _, token = self._kur(client, db)
+
+        resp = client.post(
+            "/organizations/nova/invites/email",
+            json={"email": "yeni@uye.com"},
+            headers=_auth_header(token),
+        )
+        assert resp.status_code == 503, resp.text

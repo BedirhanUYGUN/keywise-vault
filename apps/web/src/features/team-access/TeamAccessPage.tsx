@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, Check, Copy, ExternalLink, FolderOpen, Key, Plus, RefreshCw, Save, Trash2, Users, X } from "lucide-react";
+import { AlertCircle, Check, Copy, ExternalLink, FolderOpen, Key, Mail, Plus, RefreshCw, Save, Trash2, Users, X } from "lucide-react";
 import {
   addProjectMember,
   createServiceToken,
   createOrganizationInvite,
+  sendOrganizationInviteEmail,
   createProject,
   deleteProject,
   fetchOrganizationInvites,
@@ -88,6 +89,8 @@ export function TeamAccessPage() {
   const [latestServiceToken, setLatestServiceToken] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TeamAccessTab>("projects");
   const [invites, setInvites] = useState<Invite[]>([]);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [sendingInvite, setSendingInvite] = useState(false);
   const [expiresInHours, setExpiresInHours] = useState(720);
   const [maxUses, setMaxUses] = useState(0);
   const [latestInviteCode, setLatestInviteCode] = useState<string | null>(null);
@@ -452,6 +455,32 @@ export function TeamAccessPage() {
       await refreshInvites();
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
+    }
+  };
+
+  const handleSendInviteEmail = async () => {
+    if (!selected || !inviteEmail.trim()) return;
+    setSendingInvite(true);
+    try {
+      setErrorMessage("");
+      const sonuc = await sendOrganizationInviteEmail({
+        projectId: selected.id,
+        email: inviteEmail.trim(),
+        expiresInHours: Number.isNaN(expiresInHours) ? 72 : expiresInHours,
+      });
+      setInviteEmail("");
+      showToast(`Davet ${sonuc.email} adresine gönderildi`, "success");
+      // Liste yenilemesi basarisiz olsa bile davet gonderildi; hata bastirilmaz
+      // ama gonderim bilgisini de gizlemesin.
+      try {
+        setInvites(await fetchOrganizationInvites(selected.id));
+      } catch {
+        // Liste yenilenemedi; davet yine de gonderildi.
+      }
+    } catch (error) {
+      if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
+    } finally {
+      setSendingInvite(false);
     }
   };
 
@@ -902,6 +931,41 @@ export function TeamAccessPage() {
               </TabsContent>
 
               <TabsContent value="invites" className="space-y-4">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-sm flex items-center gap-2">
+                      <Mail className="h-4 w-4" />
+                      E-posta ile Davet Et
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <p className="text-sm text-[var(--muted-foreground)]">
+                      Davet bağlantısı doğrudan kişiye gider; kod paylaşmanız gerekmez.
+                      Bağlantı tek kullanımlıktır.
+                    </p>
+                    <div className="flex flex-wrap items-end gap-2">
+                      <div className="min-w-[220px] flex-1 space-y-1.5">
+                        <Label htmlFor="invite-email">E-posta adresi</Label>
+                        <Input
+                          id="invite-email"
+                          type="email"
+                          placeholder="ornek@sirket.com"
+                          value={inviteEmail}
+                          onChange={(event) => setInviteEmail(event.target.value)}
+                        />
+                      </div>
+                      <Button
+                        size="sm"
+                        disabled={!inviteEmail.trim() || sendingInvite}
+                        onClick={() => void handleSendInviteEmail()}
+                      >
+                        <Mail className="h-3.5 w-3.5" />
+                        {sendingInvite ? "Gönderiliyor…" : "Davet Gönder"}
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+
                 <Card>
                   <CardHeader>
                     <CardTitle className="text-sm flex items-center gap-2">

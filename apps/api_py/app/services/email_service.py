@@ -9,6 +9,7 @@ delege edilir.
 import logging
 from html import escape
 from typing import Optional
+from urllib.parse import quote
 
 from app.core.config import get_settings
 from app.services.email import EmailSendError, get_email_provider, is_email_configured
@@ -20,16 +21,18 @@ def _button(url: str, label: str) -> str:
     return (
         f'<a href="{escape(url)}" '
         'style="display:inline-block;background:#111827;color:#ffffff;'
-        'text-decoration:none;font-weight:700;border-radius:8px;'
+        "text-decoration:none;font-weight:700;border-radius:8px;"
         'padding:13px 18px;margin:8px 0 14px;">'
         f"{escape(label)}</a>"
     )
 
 
-def _build_email_html(*, title: str, intro: str, button_url: str, button_label: str, body: str) -> str:
+def _build_email_html(
+    *, title: str, intro: str, button_url: str, button_label: str, body: str
+) -> str:
     return (
         '<!doctype html><html><body style="margin:0;background:#f6f7f9;'
-        'font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif;'
+        "font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif;"
         'color:#111827;">'
         '<div style="display:none;max-height:0;overflow:hidden;color:transparent;">'
         f"{escape(intro)}</div>"
@@ -41,22 +44,22 @@ def _build_email_html(*, title: str, intro: str, button_url: str, button_label: 
         '<tr><td style="padding:22px 26px;border-bottom:1px solid #eef0f3;">'
         '<div style="font-size:14px;letter-spacing:.08em;text-transform:uppercase;'
         'color:#6b7280;font-weight:700;">Keywise</div>'
-        '</td></tr>'
+        "</td></tr>"
         '<tr><td style="padding:28px 26px 10px;">'
         f'<h1 style="font-size:24px;line-height:1.25;margin:0 0 14px;">{escape(title)}</h1>'
         f'<p style="font-size:15px;line-height:1.65;margin:0 0 18px;color:#374151;">{escape(intro)}</p>'
         f"{_button(button_url, button_label)}"
         f'<div style="font-size:14px;line-height:1.65;color:#4b5563;">{body}</div>'
-        '</td></tr>'
+        "</td></tr>"
         '<tr><td style="padding:18px 26px 26px;">'
         '<div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;'
         'padding:14px 16px;font-size:13px;line-height:1.55;color:#4b5563;">'
         '<strong style="color:#111827;">Güvenlik notu:</strong> '
-        'Keywise sizden asla şifrenizi veya key değerlerinizi e-posta ile istemez.'
-        '</div>'
+        "Keywise sizden asla şifrenizi veya key değerlerinizi e-posta ile istemez."
+        "</div>"
         '<p style="font-size:12px;line-height:1.55;color:#6b7280;margin:18px 0 0;">'
-        'Bu e-posta Keywise güvenlik bildirimleri kapsamında gönderildi.</p>'
-        '</td></tr></table></td></tr></table></body></html>'
+        "Bu e-posta Keywise güvenlik bildirimleri kapsamında gönderildi.</p>"
+        "</td></tr></table></td></tr></table></body></html>"
     )
 
 
@@ -143,6 +146,57 @@ def _build_verification_email_text(verify_link: str, expire_hours: int) -> str:
     )
 
 
+def _build_invite_email_html(
+    join_link: str, project_name: str, inviter_name: str, expire_hours: int
+) -> str:
+    body = (
+        f"<p>Bu davet <strong>{expire_hours} saat</strong> boyunca geçerlidir ve "
+        "yalnızca bir kez kullanılabilir.</p>"
+        "<p>Hesabınız yoksa bağlantı sizi kayıt ekranına götürür; hesabınız varsa "
+        "giriş yaptıktan sonra projeye katılırsınız.</p>"
+        "<p>Bu daveti beklemiyorsanız bu e-postayı yok sayabilirsiniz.</p>"
+        f'<p style="word-break:break-all;color:#6b7280;">{escape(join_link)}</p>'
+    )
+    return _build_email_html(
+        title=f"{escape(project_name)} projesine davet edildiniz",
+        intro=(
+            f"{escape(inviter_name)} sizi Keywise üzerinde "
+            f"<strong>{escape(project_name)}</strong> projesine davet etti."
+        ),
+        button_url=join_link,
+        button_label="Projeye Katıl",
+        body=body,
+    )
+
+
+def _build_invite_email_text(
+    join_link: str, project_name: str, inviter_name: str, expire_hours: int
+) -> str:
+    return (
+        "Keywise\n\n"
+        f"{project_name} projesine davet edildiniz\n\n"
+        f"{inviter_name} sizi Keywise uzerinde {project_name} projesine davet etti.\n"
+        f"Baglanti: {join_link}\n\n"
+        f"Bu davet {expire_hours} saat boyunca gecerlidir ve yalnizca bir kez"
+        f" kullanilabilir.\n"
+        "Bu daveti beklemiyorsaniz bu e-postayi yok sayabilirsiniz.\n\n"
+        "Guvenlik notu: Keywise sizden asla sifrenizi veya key degerlerinizi"
+        " e-posta ile istemez."
+    )
+
+
+def send_project_invite_email(
+    email: str, *, invite_code: str, project_name: str, inviter_name: str, expire_hours: int
+) -> None:
+    """Proje davet baglantisini gonderir. Basarisizlikta EmailSendError firlatir."""
+    settings = get_settings()
+    join_link = f"{settings.FRONTEND_URL.rstrip('/')}/join?code={quote(invite_code, safe='')}"
+    subject = f"{project_name} projesine davet edildiniz"
+    html = _build_invite_email_html(join_link, project_name, inviter_name, expire_hours)
+    text = _build_invite_email_text(join_link, project_name, inviter_name, expire_hours)
+    send_email(email, subject, html, text)
+
+
 def send_email(to: str, subject: str, html: str, text: Optional[str] = None) -> None:
     """Send an email using the configured provider. Raises EmailSendError on failure."""
     provider = get_email_provider()
@@ -153,9 +207,7 @@ def send_email(to: str, subject: str, html: str, text: Optional[str] = None) -> 
 def send_email_verification(email: str, verification_token: str) -> None:
     """Send email verification mail. Raises EmailSendError if sending fails."""
     settings = get_settings()
-    verify_link = (
-        f"{settings.FRONTEND_URL.rstrip('/')}/verify-email?token={verification_token}"
-    )
+    verify_link = f"{settings.FRONTEND_URL.rstrip('/')}/verify-email?token={verification_token}"
     expire_hours = max(1, settings.EMAIL_VERIFICATION_TOKEN_EXPIRE_MINUTES // 60)
     subject = "E-posta Adresinizi Dogrulayin"
     html = _build_verification_email_html(verify_link, expire_hours)
@@ -188,6 +240,7 @@ __all__ = [
     "is_email_configured",
     "send_email",
     "send_email_verification",
+    "send_project_invite_email",
     "send_password_reset_email",
     "send_password_changed_email",
 ]

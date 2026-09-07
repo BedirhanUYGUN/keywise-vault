@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
 from app.db.models.enums import EnvironmentEnum, RoleEnum
 
@@ -90,6 +90,16 @@ class InviteOut(BaseModel):
     lastUsedAt: Optional[datetime] = None
     createdAt: datetime
     codePreview: str
+
+
+class InviteEmailRequest(BaseModel):
+    email: EmailStr
+    expiresInHours: int = 72
+
+
+class InviteEmailOut(BaseModel):
+    sent: bool
+    email: EmailStr
 
 
 class InviteAcceptRequest(BaseModel):

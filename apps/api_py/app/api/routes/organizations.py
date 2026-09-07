@@ -1,6 +1,7 @@
+import logging
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_session
@@ -11,17 +12,26 @@ from app.db.repositories.invite_repo import (
     revoke_project_invite_for_admin,
     rotate_project_invite_for_admin,
 )
+from app.db.models import Project
+from app.db.repositories.domain_repo import resolve_project_id
 from app.db.repositories.project_repo import list_managed_organizations_for_user
 from app.schemas.projects import (
     InviteAcceptOut,
     InviteAcceptRequest,
     InviteCreateOut,
     InviteCreateRequest,
+    InviteEmailOut,
+    InviteEmailRequest,
     InviteOut,
     OrganizationSummaryOut,
 )
 from app.services.project_service import ProjectService
 from app.core.rate_limit import check_rate_limit
+from app.services.email import EmailSendError
+from app.services.email_service import is_email_configured, send_project_invite_email
+
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
@@ -114,6 +124,93 @@ def create_invite(
     )
     db.commit()
     return result
+
+
+@router.post("/{project_id}/invites/email", response_model=InviteEmailOut)
+def invite_by_email(
+    project_id: str,
+    payload: InviteEmailRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    """Davet baglantisini e-posta ile gonderir.
+
+    Kod yapistirmak yerine link: alan kisi hesabi varsa giris yapip katilir,
+    yoksa kayit ekranina yonlenir. Davet tek kullanimlik uretilir.
+    """
+    if not is_email_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="E-posta gönderimi yapılandırılmamış; davet kodunu elle paylaşın.",
+        )
+
+    client_ip = request.client.host if request.client else "unknown"
+    if not check_rate_limit(
+        key=f"invite-email:{project_id}:{client_ip}",
+        limit=10,
+        window_seconds=300,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Çok fazla davet gönderildi, lütfen biraz sonra tekrar deneyin.",
+        )
+
+    created = create_project_invite_for_admin(
+        db,
+        user_id=str(user.id),
+        project_slug=project_id,
+        expires_in_hours=payload.expiresInHours,
+        # E-postayla giden davet tek kisiye aittir; tek kullanimlik uretilir ki
+        # ileri gonderilse bile ikinci bir kisiyi ice almasin.
+        max_uses=1,
+    )
+    if created is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+
+    project_name = _project_display_name(db, project_id)
+    add_audit_event(
+        db,
+        actor_user_id=str(user.id),
+        project_slug=project_id,
+        action="invite_created",
+        target_type="project_invite",
+        metadata={
+            "secretName": "Invite",
+            "channel": "email",
+            "invitee": payload.email,
+            "expiresInHours": payload.expiresInHours,
+        },
+    )
+    db.commit()
+
+    # Gonderim arka planda: SMTP yavasligi daveti olusturmayi bloke etmesin.
+    background_tasks.add_task(
+        _send_invite_email_safely,
+        email=payload.email,
+        invite_code=created["code"],
+        project_name=project_name,
+        inviter_name=user.display_name or user.email,
+        expire_hours=payload.expiresInHours,
+    )
+    return {"sent": True, "email": payload.email}
+
+
+def _project_display_name(db: Session, project_slug: str) -> str:
+    """Davet e-postasinda gosterilecek proje adi (slug'a duserse slug)."""
+    project_id = resolve_project_id(db, project_slug)
+    if project_id is None:
+        return project_slug
+    project = db.get(Project, project_id)
+    return project.name if project else project_slug
+
+
+def _send_invite_email_safely(**kwargs) -> None:
+    try:
+        send_project_invite_email(kwargs.pop("email"), **kwargs)
+    except EmailSendError:
+        logger.exception("Davet e-postasi gonderilemedi")
 
 
 @router.post("/{project_id}/invites/rotate", response_model=InviteCreateOut)

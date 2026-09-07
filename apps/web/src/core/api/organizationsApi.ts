@@ -42,3 +42,32 @@ export function revokeOrganizationInvite(params: { projectId: string; inviteId: 
     method: "DELETE",
   });
 }
+
+export type InviteAcceptResult = {
+  projectId: string;
+  projectName: string;
+  role: string;
+};
+
+/** Mevcut hesapla davet kabul et (kayit olmadan, oturum acikken). */
+export function acceptOrganizationInvite(code: string) {
+  return request<InviteAcceptResult>("/organizations/invites/accept", {
+    method: "POST",
+    body: { code },
+  });
+}
+
+/** Davet baglantisini e-posta ile gonder; kod elle paylasilmaz. */
+export function sendOrganizationInviteEmail(params: {
+  projectId: string;
+  email: string;
+  expiresInHours?: number;
+}) {
+  return request<{ sent: boolean; email: string }>(
+    `/organizations/${params.projectId}/invites/email`,
+    {
+      method: "POST",
+      body: { email: params.email, expiresInHours: params.expiresInHours },
+    },
+  );
+}

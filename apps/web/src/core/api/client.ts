@@ -111,7 +111,10 @@ export {
   createOrganizationInvite,
   rotateOrganizationInvite,
   revokeOrganizationInvite,
+  acceptOrganizationInvite,
+  sendOrganizationInviteEmail,
 } from "./organizationsApi";
+export type { InviteAcceptResult } from "./organizationsApi";
 
 
 export { reportClientError } from "./errorReporting";
