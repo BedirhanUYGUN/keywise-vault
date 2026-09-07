@@ -28,6 +28,8 @@ Mevcut belge kategorileri:
 ## Kilavuzlar
 
 - [`guides/api-quickstart.md`](guides/api-quickstart.md) — Temel API kullanim kilavuzu (login, secret CRUD, vault flow)
+- [`guides/kayit-turleri-ve-mcp.html`](guides/kayit-turleri-ve-mcp.html) — Kayit turleri (tek deger / ssh / database / login / dosya) ve `kw` CLI + MCP kullanimi
+- [`../packages/keywise-mcp/README.md`](../packages/keywise-mcp/README.md) — `kw` CLI komutlari, MCP arac tablosu, sifir-gorunurluk kurali
 
 ## Operasyon ve Runbook'lar
 
