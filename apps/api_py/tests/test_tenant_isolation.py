@@ -17,12 +17,7 @@ Ikisi arasinda hicbir ortak proje, uyelik veya davet yoktur.
 
 from typing import Dict
 
-from tests.conftest import (
-    _assign_member,
-    _auth_header,
-    _login,
-    _make_project,
-    _make_user)
+from tests.conftest import _assign_member, _auth_header, _login, _make_project, _make_user
 
 from app.db.models.enums import RoleEnum
 
@@ -40,14 +35,7 @@ def _encrypted_value(label: str) -> Dict:
     }
 
 
-def _seed_tenant(
-    db,
-    client,
-    *,
-    email: str,
-    display_name: str,
-    slug: str,
-    key_name: str) -> Dict:
+def _seed_tenant(db, client, *, email: str, display_name: str, slug: str, key_name: str) -> Dict:
     """Tek bir kiraci kurar: sahibi + projesi + bir sirri.
 
     Sahip kendi organizasyonunun sahibi ve projesinin admin uyesidir; gercek
@@ -70,7 +58,8 @@ def _seed_tenant(
             "tags": [],
             "notes": "",
         },
-        headers=_auth_header(token))
+        headers=_auth_header(token),
+    )
     assert resp.status_code == 200, resp.text
 
     return {
@@ -111,21 +100,21 @@ class TestCaprazKiraciVeriErisimi:
             email="ali@alfa-corp.com",
             display_name="Ali",
             slug="alfa-api",
-            key_name="ALFA_DB_PASSWORD")
+            key_name="ALFA_DB_PASSWORD",
+        )
         b = _seed_tenant(
             db,
             client,
             email="beril@beta-corp.com",
             display_name="Beril",
             slug="beta-api",
-            key_name="BETA_DB_PASSWORD")
+            key_name="BETA_DB_PASSWORD",
+        )
         return a, b
 
     def test_baska_kiracinin_sirlarini_listeleyemez(self, client, db):
         a, b = self._kiracilar(db, client)
-        resp = client.get(
-            f"/projects/{b['slug']}/secrets", headers=_auth_header(a["token"])
-        )
+        resp = client.get(f"/projects/{b['slug']}/secrets", headers=_auth_header(a["token"]))
         assert resp.status_code in (403, 404), resp.text
         _assert_beta_izi_yok(resp, "GET /projects/{id}/secrets")
 
@@ -143,14 +132,13 @@ class TestCaprazKiraciVeriErisimi:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(a["token"]))
+            headers=_auth_header(a["token"]),
+        )
         assert resp.status_code in (403, 404), resp.text
 
     def test_baska_kiracinin_sirrini_okuyamaz(self, client, db):
         a, b = self._kiracilar(db, client)
-        resp = client.get(
-            f"/secrets/{b['secret_id']}/reveal", headers=_auth_header(a["token"])
-        )
+        resp = client.get(f"/secrets/{b['secret_id']}/reveal", headers=_auth_header(a["token"]))
         assert resp.status_code in (403, 404), resp.text
         _assert_beta_izi_yok(resp, "GET /secrets/{id}/reveal")
 
@@ -159,28 +147,25 @@ class TestCaprazKiraciVeriErisimi:
         resp = client.patch(
             f"/secrets/{b['secret_id']}",
             json={"notes": "ele gecirildi"},
-            headers=_auth_header(a["token"]))
+            headers=_auth_header(a["token"]),
+        )
         assert resp.status_code in (403, 404), resp.text
 
     def test_baska_kiracinin_sirrini_silemez(self, client, db):
         a, b = self._kiracilar(db, client)
-        resp = client.delete(
-            f"/secrets/{b['secret_id']}", headers=_auth_header(a["token"])
-        )
+        resp = client.delete(f"/secrets/{b['secret_id']}", headers=_auth_header(a["token"]))
         assert resp.status_code in (403, 404), resp.text
 
     def test_baska_kiracinin_surumlerini_goremez(self, client, db):
         a, b = self._kiracilar(db, client)
-        resp = client.get(
-            f"/secrets/{b['secret_id']}/versions", headers=_auth_header(a["token"])
-        )
+        resp = client.get(f"/secrets/{b['secret_id']}/versions", headers=_auth_header(a["token"]))
         assert resp.status_code in (403, 404) or resp.json() == [], resp.text
 
     def test_baska_kiracinin_surumunu_geri_yukleyemez(self, client, db):
         a, b = self._kiracilar(db, client)
         resp = client.post(
-            f"/secrets/{b['secret_id']}/versions/1/restore",
-            headers=_auth_header(a["token"]))
+            f"/secrets/{b['secret_id']}/versions/1/restore", headers=_auth_header(a["token"])
+        )
         assert resp.status_code in (403, 404), resp.text
 
     def test_arama_baska_kiracinin_sirlarini_dondurmez(self, client, db):
@@ -205,27 +190,26 @@ class TestCaprazKiraciVeriErisimi:
             (
                 "POST",
                 f"/projects/manage/{proje_id}/members",
-                {"userId": str(a["owner"].id), "role": "admin"}),
+                {"userId": str(a["owner"].id), "role": "admin"},
+            ),
         ]
         for method, yol, govde in uclar:
-            resp = client.request(
-                method, yol, json=govde, headers=_auth_header(a["token"])
-            )
+            resp = client.request(method, yol, json=govde, headers=_auth_header(a["token"]))
             assert resp.status_code in (403, 404), f"{method} {yol} -> {resp.text}"
 
     def test_baska_kiracinin_kasa_uyelerini_goremez(self, client, db):
         a, b = self._kiracilar(db, client)
         resp = client.get(
-            f"/projects/manage/{b['project'].id}/vault-members",
-            headers=_auth_header(a["token"]))
+            f"/projects/manage/{b['project'].id}/vault-members", headers=_auth_header(a["token"])
+        )
         assert resp.status_code in (403, 404), resp.text
         _assert_beta_izi_yok(resp, "GET /projects/manage/{id}/vault-members")
 
     def test_baska_kiracinin_servis_tokenlarini_goremez(self, client, db):
         a, b = self._kiracilar(db, client)
         resp = client.get(
-            f"/projects/manage/{b['project'].id}/service-tokens",
-            headers=_auth_header(a["token"]))
+            f"/projects/manage/{b['project'].id}/service-tokens", headers=_auth_header(a["token"])
+        )
         assert resp.status_code in (403, 404), resp.text
 
 
@@ -244,14 +228,16 @@ class TestCaprazKiraciDizini:
             email="ali@alfa-corp.com",
             display_name="Ali",
             slug="alfa-api",
-            key_name="ALFA_DB_PASSWORD")
+            key_name="ALFA_DB_PASSWORD",
+        )
         b = _seed_tenant(
             db,
             client,
             email="beril@beta-corp.com",
             display_name="Beril",
             slug="beta-api",
-            key_name="BETA_DB_PASSWORD")
+            key_name="BETA_DB_PASSWORD",
+        )
         return a, b
 
     def test_kullanici_listesi_baska_kiraciyi_icermez(self, client, db):
@@ -263,9 +249,8 @@ class TestCaprazKiraciDizini:
     def test_baska_kiracinin_kullanicisini_degistiremez(self, client, db):
         a, b = self._kiracilar(db, client)
         resp = client.patch(
-            f"/users/{b['owner'].id}",
-            json={"isActive": False},
-            headers=_auth_header(a["token"]))
+            f"/users/{b['owner'].id}", json={"isActive": False}, headers=_auth_header(a["token"])
+        )
         assert resp.status_code in (403, 404), resp.text
 
 
@@ -288,14 +273,16 @@ class TestKiraciSiniriYonetimUclarinda:
             email="ali@alfa-corp.com",
             display_name="Ali",
             slug="alfa-api",
-            key_name="ALFA_DB_PASSWORD")
+            key_name="ALFA_DB_PASSWORD",
+        )
         b = _seed_tenant(
             db,
             client,
             email="beril@beta-corp.com",
             display_name="Beril",
             slug="beta-api",
-            key_name="BETA_DB_PASSWORD")
+            key_name="BETA_DB_PASSWORD",
+        )
         return a, b
 
     def test_denetim_kaydi_baska_kiraciyi_icermez(self, client, db):
@@ -321,13 +308,14 @@ class TestKiraciSiniriYonetimUclarinda:
         resp = client.patch(
             f"/projects/manage/{b['project'].id}",
             json={"name": "ele gecirildi"},
-            headers=_auth_header(a["token"]))
+            headers=_auth_header(a["token"]),
+        )
         assert resp.status_code in (403, 404), resp.text
 
     def test_baska_kiracinin_kasa_uyelerini_goremez(self, client, db):
         a, b = self._kiracilar(db, client)
         resp = client.get(
-            f"/projects/manage/{b['project'].id}/vault-members",
-            headers=_auth_header(a["token"]))
+            f"/projects/manage/{b['project'].id}/vault-members", headers=_auth_header(a["token"])
+        )
         assert resp.status_code in (403, 404), resp.text
         _assert_beta_izi_yok(resp, "GET /projects/manage/{id}/vault-members")

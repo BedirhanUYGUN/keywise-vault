@@ -5,12 +5,7 @@ Production'daki durumu birebir kopyalar: vault profili var, hicbir uyede
 wrapped key yok, kullanici global member ama projesinin admin uyesi.
 """
 
-from tests.conftest import (
-    _assign_member,
-    _auth_header,
-    _login,
-    _make_project,
-    _make_user)
+from tests.conftest import _assign_member, _auth_header, _login, _make_project, _make_user
 
 from app.db.models.enums import RoleEnum
 
@@ -52,9 +47,7 @@ def test_global_member_proje_admini_kendi_keyini_bootstrap_edebilir(client, db):
     )
 
     # 1) Kendi key'i yok -> 404 (frontend isNotFound bunu bekler; 403 DEGIL)
-    missing = client.get(
-        f"/projects/manage/{project.slug}/vault-key", headers=_auth_header(token)
-    )
+    missing = client.get(f"/projects/manage/{project.slug}/vault-key", headers=_auth_header(token))
     assert missing.status_code == 404
 
     # 2) vault-members proje admin'ine acik olmali; kimsede key yok
@@ -70,7 +63,8 @@ def test_global_member_proje_admini_kendi_keyini_bootstrap_edebilir(client, db):
     save = client.put(
         f"/projects/manage/{project.slug}/vault-keys/{user.id}",
         json={"encryptedProjectKey": WRAPPED_KEY},
-        headers=_auth_header(token))
+        headers=_auth_header(token),
+    )
     assert save.status_code == 200
 
     # 4) Hem slug hem UUID ile okunabilmeli
@@ -87,7 +81,5 @@ def test_vault_key_olmayan_proje_404_doner(client, db):
     _make_project(db, slug="baska", name="Baska", created_by=str(user.id))
     token = _login(client, "bireysel2@test.com")
 
-    resp = client.get(
-        "/projects/manage/boyle-bir-proje-yok/vault-key", headers=_auth_header(token)
-    )
+    resp = client.get("/projects/manage/boyle-bir-proje-yok/vault-key", headers=_auth_header(token))
     assert resp.status_code == 404

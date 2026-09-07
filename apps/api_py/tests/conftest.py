@@ -44,7 +44,8 @@ from app.db.models import (  # noqa: E402
     Project,
     ProjectMember,
     RoleEnum,
-    User)
+    User,
+)
 from app.main import app  # noqa: E402
 
 # lru_cache temizle ki test settings kullanilsin
@@ -136,9 +137,8 @@ Uuid.result_processor = _patched_uuid_result_processor  # type: ignore[assignmen
 # ---------------------------------------------------------------------------
 
 TEST_ENGINE = create_engine(
-    "sqlite://",
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool)
+    "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+)
 
 
 # SQLite foreign key desteğini aktif et
@@ -196,9 +196,7 @@ def _no_network_email(monkeypatch):
     / `send_password_reset_email` gibi ust seviye fonksiyonlari ayrica
     monkeypatch'leyerek bunu override eder.
     """
-    monkeypatch.setattr(
-        "app.services.email_service.send_email",
-        lambda *args, **kwargs: None)
+    monkeypatch.setattr("app.services.email_service.send_email", lambda *args, **kwargs: None)
 
 
 @pytest.fixture()
@@ -235,7 +233,8 @@ def _make_user(
     password: str = "testpass123",
     is_active: bool = True,
     email_verified: bool = True,
-    organization: "Organization | None" = None) -> User:
+    organization: "Organization | None" = None,
+) -> User:
     """Test kullanicisi olusturur.
 
     Gercek kayit akisi gibi, `organization` verilmezse kullaniciya kendi tek
@@ -250,7 +249,8 @@ def _make_user(
         email_verified=email_verified,
         email_verified_at=datetime.now(timezone.utc) if email_verified else None,
         preferences={},
-        organization_id=organization.id if organization is not None else None)
+        organization_id=organization.id if organization is not None else None,
+    )
     db.add(user)
     db.flush()
 
@@ -258,7 +258,8 @@ def _make_user(
         org = Organization(
             name=display_name,
             slug=f"{email.split('@')[0]}-{str(user.id)[:8]}",
-            owner_user_id=user.id)
+            owner_user_id=user.id,
+        )
         db.add(org)
         db.flush()
         user.organization_id = org.id
@@ -275,11 +276,8 @@ def _org_of(db: Session, user: User) -> Organization:
 
 
 def _make_project(
-    db: Session,
-    *,
-    slug: str = "test-project",
-    name: str = "Test Project",
-    created_by) -> Project:
+    db: Session, *, slug: str = "test-project", name: str = "Test Project", created_by
+) -> Project:
     """created_by: UUID nesnesi veya string kabul eder."""
     import uuid as _uuid
 
@@ -288,21 +286,16 @@ def _make_project(
     if isinstance(created_by, str):
         created_by = _uuid.UUID(created_by)
     # Gercek `create_project` gibi: proje, olusturanin organizasyonuna ait olur.
-    organization_id = db.scalar(
-        select(User.organization_id).where(User.id == created_by)
-    )
-    project = Project(
-        slug=slug, name=name, created_by=created_by, organization_id=organization_id
-    )
+    organization_id = db.scalar(select(User.organization_id).where(User.id == created_by))
+    project = Project(slug=slug, name=name, created_by=created_by, organization_id=organization_id)
     db.add(project)
     db.flush()
 
     for env_name in EnvironmentEnum:
         db.add(
             Environment(
-                project_id=project.id,
-                name=env_name,
-                restricted=(env_name == EnvironmentEnum.prod))
+                project_id=project.id, name=env_name, restricted=(env_name == EnvironmentEnum.prod)
+            )
         )
     db.commit()
     db.refresh(project)
@@ -310,12 +303,8 @@ def _make_project(
 
 
 def _assign_member(
-    db: Session,
-    *,
-    project_id,
-    user_id,
-    role: RoleEnum = RoleEnum.admin,
-    grant_envs: bool = True) -> None:
+    db: Session, *, project_id, user_id, role: RoleEnum = RoleEnum.admin, grant_envs: bool = True
+) -> None:
     db.add(ProjectMember(project_id=project_id, user_id=user_id, role=role))
     db.flush()
 
@@ -330,17 +319,13 @@ def _assign_member(
         for env in envs:
             db.add(
                 EnvironmentAccess(
-                    environment_id=env.id,
-                    user_id=user_id,
-                    can_read=True,
-                    can_export=True)
+                    environment_id=env.id, user_id=user_id, can_read=True, can_export=True
+                )
             )
     db.commit()
 
 
-def _login(
-    client: TestClient, email: str = "admin@test.com", password: str = "testpass123"
-) -> str:
+def _login(client: TestClient, email: str = "admin@test.com", password: str = "testpass123") -> str:
     """Login yapip access token dondurur."""
     resp = client.post("/auth/login", json={"email": email, "password": password})
     assert resp.status_code == 200, resp.text
@@ -358,30 +343,23 @@ def _auth_header(token: str) -> dict:
 
 @pytest.fixture()
 def admin_user(db: Session) -> User:
-    return _make_user(
-        db, email="admin@test.com", display_name="Admin User")
+    return _make_user(db, email="admin@test.com", display_name="Admin User")
 
 
 @pytest.fixture()
 def member_user(db: Session) -> User:
-    return _make_user(
-        db, email="member@test.com", display_name="Member User")
+    return _make_user(db, email="member@test.com", display_name="Member User")
 
 
 @pytest.fixture()
 def viewer_user(db: Session) -> User:
-    return _make_user(
-        db, email="viewer@test.com", display_name="Viewer User")
+    return _make_user(db, email="viewer@test.com", display_name="Viewer User")
 
 
 @pytest.fixture()
 def project_with_admin(db: Session, admin_user: User) -> Project:
-    project = _make_project(
-        db, slug="apollo-api", name="Apollo API", created_by=str(admin_user.id)
-    )
-    _assign_member(
-        db, project_id=project.id, user_id=admin_user.id, role=RoleEnum.admin
-    )
+    project = _make_project(db, slug="apollo-api", name="Apollo API", created_by=str(admin_user.id))
+    _assign_member(db, project_id=project.id, user_id=admin_user.id, role=RoleEnum.admin)
     return project
 
 

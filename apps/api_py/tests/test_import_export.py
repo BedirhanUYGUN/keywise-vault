@@ -1,11 +1,6 @@
 """Import / Export testleri."""
 
-from tests.conftest import (
-    _assign_member,
-    _auth_header,
-    _login,
-    _make_project,
-    _make_user)
+from tests.conftest import _assign_member, _auth_header, _login, _make_project, _make_user
 
 from app.db.models.enums import RoleEnum
 
@@ -18,7 +13,8 @@ class TestImportPreview:
         resp = client.post(
             "/imports/preview",
             json={"content": "[Apollo API]\nSTRIPE_KEY=sk_xxx\nDB_HOST=localhost"},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 410
         assert "client tarafinda" in resp.json()["detail"]
 
@@ -26,10 +22,7 @@ class TestImportPreview:
         _make_user(db, email="admin@test.com")
         token = _login(client, "admin@test.com")
 
-        resp = client.post(
-            "/imports/preview",
-            json={"content": ""},
-            headers=_auth_header(token))
+        resp = client.post("/imports/preview", json={"content": ""}, headers=_auth_header(token))
         assert resp.status_code == 410
 
     def test_preview_viewer_icin_de_devre_disi(self, client, db):
@@ -38,9 +31,8 @@ class TestImportPreview:
         token = _login(client, "viewer@test.com")
 
         resp = client.post(
-            "/imports/preview",
-            json={"content": "KEY=val"},
-            headers=_auth_header(token))
+            "/imports/preview", json={"content": "KEY=val"}, headers=_auth_header(token)
+        )
         assert resp.status_code == 410, resp.text
 
 
@@ -62,7 +54,8 @@ class TestImportCommit:
                 "conflictStrategy": "skip",
                 "tags": ["imported"],
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 410
         assert "client tarafinda" in resp.json()["detail"]
 
@@ -83,7 +76,8 @@ class TestImportCommit:
                 "conflictStrategy": "skip",
                 "tags": [],
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 410
 
     def test_commit_conflict_overwrite(self, client, db):
@@ -103,7 +97,8 @@ class TestImportCommit:
                 "conflictStrategy": "overwrite",
                 "tags": [],
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 410
 
     def test_commit_new_version_stratejisi_gecersiz(self, client, db):
@@ -123,7 +118,8 @@ class TestImportCommit:
                 "conflictStrategy": "new_version",
                 "tags": [],
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 422
 
 
@@ -151,7 +147,8 @@ class TestExport:
                 "tags": ["api"],
                 "notes": "",
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         client.post(
             "/projects/proj/secrets",
             json={
@@ -169,15 +166,16 @@ class TestExport:
                 "tags": ["api"],
                 "notes": "",
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         return token
 
     def test_export_env_formati_backend_tarafinda_devre_disi(self, client, db):
         token = self._seed_secrets(client, db)
 
         resp = client.get(
-            "/exports/proj?env=dev&format=env&reason=automation-export",
-            headers=_auth_header(token))
+            "/exports/proj?env=dev&format=env&reason=automation-export", headers=_auth_header(token)
+        )
         assert resp.status_code == 410
         assert "client tarafinda" in resp.json()["detail"]
 
@@ -186,15 +184,16 @@ class TestExport:
 
         resp = client.get(
             "/exports/proj?env=dev&format=json&reason=automation-export",
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 410
 
     def test_export_all_envs(self, client, db):
         token = self._seed_secrets(client, db)
 
         resp = client.get(
-            "/exports/proj/all?format=json&reason=automation-export",
-            headers=_auth_header(token))
+            "/exports/proj/all?format=json&reason=automation-export", headers=_auth_header(token)
+        )
         assert resp.status_code == 410
 
     def test_export_ucu_proje_uyesine_de_kapali(self, client, db):
@@ -206,14 +205,12 @@ class TestExport:
         admin = _make_user(db, email="admin@test.com")
         viewer = _make_user(db, email="viewer@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
-        _assign_member(
-            db, project_id=project.id, user_id=viewer.id, role=RoleEnum.viewer
-        )
+        _assign_member(db, project_id=project.id, user_id=viewer.id, role=RoleEnum.viewer)
         token = _login(client, "viewer@test.com")
 
         resp = client.get(
-            "/exports/proj?env=dev&format=env&reason=automation-export",
-            headers=_auth_header(token))
+            "/exports/proj?env=dev&format=env&reason=automation-export", headers=_auth_header(token)
+        )
         assert resp.status_code == 410, resp.text
 
     def test_export_tag_filtresi(self, client, db):
@@ -221,7 +218,8 @@ class TestExport:
 
         resp = client.get(
             "/exports/proj?env=dev&format=json&tag=api&reason=automation-export",
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 410
 
     def test_export_olmayan_tag(self, client, db):
@@ -229,5 +227,6 @@ class TestExport:
 
         resp = client.get(
             "/exports/proj?env=dev&format=json&tag=nonexistent&reason=automation-export",
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 410

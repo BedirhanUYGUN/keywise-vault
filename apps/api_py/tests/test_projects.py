@@ -2,12 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 
-from tests.conftest import (
-    _assign_member,
-    _auth_header,
-    _login,
-    _make_project,
-    _make_user)
+from tests.conftest import _assign_member, _auth_header, _login, _make_project, _make_user
 
 from app.db.models import AuditEvent, ServiceToken
 from app.db.models.enums import RoleEnum
@@ -16,9 +11,7 @@ from app.db.models.enums import RoleEnum
 class TestProjectList:
     def test_kullaniciya_atanmis_projeleri_listeler(self, client, db):
         admin = _make_user(db, email="admin@test.com")
-        project = _make_project(
-            db, slug="proj-1", name="Proje 1", created_by=str(admin.id)
-        )
+        project = _make_project(db, slug="proj-1", name="Proje 1", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
 
@@ -53,7 +46,8 @@ class TestProjectManageCRUD:
                 "description": "Aciklama",
                 "tags": ["api", "web"],
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 201
         data = resp.json()
         assert data["name"] == "Yeni Proje"
@@ -74,7 +68,8 @@ class TestProjectManageCRUD:
         resp = client.post(
             "/projects/manage",
             json={"name": "Tekrar", "slug": "mevcut"},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 409
 
     def test_admin_projeyi_gunceller(self, client, db):
@@ -86,7 +81,8 @@ class TestProjectManageCRUD:
         resp = client.patch(
             f"/projects/manage/{project.id}",
             json={"name": "Yeni Ad", "tags": ["updated"]},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 200
         assert resp.json()["name"] == "Yeni Ad"
         assert "updated" in resp.json()["tags"]
@@ -98,15 +94,11 @@ class TestProjectManageCRUD:
 
     def test_admin_projeyi_siler(self, client, db):
         admin = _make_user(db, email="admin@test.com")
-        project = _make_project(
-            db, slug="silinecek", name="Silinecek", created_by=str(admin.id)
-        )
+        project = _make_project(db, slug="silinecek", name="Silinecek", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id, role=RoleEnum.admin)
         token = _login(client, "admin@test.com")
 
-        resp = client.delete(
-            f"/projects/manage/{project.id}", headers=_auth_header(token)
-        )
+        resp = client.delete(f"/projects/manage/{project.id}", headers=_auth_header(token))
         assert resp.status_code == 204
 
         event = db.query(AuditEvent).filter_by(action="project_deleted").one()
@@ -141,7 +133,8 @@ class TestProjectManageCRUD:
         update_resp = client.patch(
             f"/projects/manage/{project.id}",
             json={"description": "Updated by member-admin"},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert update_resp.status_code == 200
         assert update_resp.json()["description"] == "Updated by member-admin"
 
@@ -153,9 +146,8 @@ class TestProjectManageCRUD:
         token = _login(client, "member@test.com")
 
         resp = client.patch(
-            f"/projects/manage/{project.id}",
-            json={"name": "Hack"},
-            headers=_auth_header(token))
+            f"/projects/manage/{project.id}", json={"name": "Hack"}, headers=_auth_header(token)
+        )
         assert resp.status_code == 403
 
     def test_member_proje_olusturunca_kendisi_admin_olarak_eklenir(self, client, db):
@@ -170,7 +162,8 @@ class TestProjectManageCRUD:
                 "description": "Member created",
                 "tags": [],
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert create_resp.status_code == 201
         created = create_resp.json()
 
@@ -191,7 +184,8 @@ class TestProjectMembers:
         resp = client.post(
             f"/projects/manage/{project.id}/members",
             json={"userId": str(member.id), "role": "member"},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 200
         assert resp.json()["email"] == "member@test.com"
 
@@ -203,8 +197,8 @@ class TestProjectMembers:
 
         # Uye cikar
         resp2 = client.delete(
-            f"/projects/manage/{project.id}/members/{member.id}",
-            headers=_auth_header(token))
+            f"/projects/manage/{project.id}/members/{member.id}", headers=_auth_header(token)
+        )
         assert resp2.status_code == 204
 
         removed_event = db.query(AuditEvent).filter_by(action="member_removed").one()
@@ -222,7 +216,8 @@ class TestProjectMembers:
         resp = client.patch(
             f"/projects/manage/{project.id}/members/{member.id}",
             json={"role": "admin"},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 200
 
         event = db.query(AuditEvent).filter_by(action="member_role_changed").one()
@@ -245,7 +240,8 @@ class TestProjectMembers:
                 "canRead": True,
                 "canExport": False,
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 200
 
         event = db.query(AuditEvent).filter_by(action="env_access_changed").one()
@@ -266,7 +262,8 @@ class TestServiceTokens:
         create_resp = client.post(
             f"/projects/manage/{project.id}/service-tokens",
             json={"name": "GitHub Actions"},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert create_resp.status_code == 201
         created = create_resp.json()
         assert created["token"].startswith("srv_")
@@ -278,15 +275,16 @@ class TestServiceTokens:
         assert created_event.meta["name"] == "GitHub Actions"
 
         list_resp = client.get(
-            f"/projects/manage/{project.id}/service-tokens",
-            headers=_auth_header(token))
+            f"/projects/manage/{project.id}/service-tokens", headers=_auth_header(token)
+        )
         assert list_resp.status_code == 200
         assert len(list_resp.json()) == 1
         assert list_resp.json()[0]["name"] == "GitHub Actions"
 
         revoke_resp = client.delete(
             f"/projects/manage/{project.id}/service-tokens/{created['id']}",
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert revoke_resp.status_code == 204
 
         revoked_event = db.query(AuditEvent).filter_by(action="service_token_revoked").one()
@@ -316,18 +314,21 @@ class TestServiceTokens:
                 "tags": ["api"],
                 "notes": "test",
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert secret_resp.status_code == 200
 
         create_resp = client.post(
             f"/projects/manage/{project.id}/service-tokens",
             json={"name": "CI Export"},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         service_token = create_resp.json()["token"]
 
         export_resp = client.get(
             "/service-access/projects/proj/exports?env=dev&format=env",
-            headers={"X-Service-Token": service_token})
+            headers={"X-Service-Token": service_token},
+        )
         assert export_resp.status_code == 410
         assert "client tarafinda" in export_resp.json()["detail"]
 
@@ -342,12 +343,14 @@ class TestServiceTokens:
         create_resp = client.post(
             f"/projects/manage/{project_a.id}/service-tokens",
             json={"name": "CI Export"},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         service_token = create_resp.json()["token"]
 
         export_resp = client.get(
             "/service-access/projects/proj-b/exports?env=dev&format=env",
-            headers={"X-Service-Token": service_token})
+            headers={"X-Service-Token": service_token},
+        )
 
         assert export_resp.status_code == 401
 
@@ -360,7 +363,8 @@ class TestServiceTokens:
         create_resp = client.post(
             f"/projects/manage/{project.id}/service-tokens",
             json={"name": "CI Export"},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         service_token = create_resp.json()["token"]
         row = db.query(ServiceToken).one()
         row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
@@ -369,6 +373,7 @@ class TestServiceTokens:
 
         export_resp = client.get(
             "/service-access/projects/proj/exports?env=dev&format=env",
-            headers={"X-Service-Token": service_token})
+            headers={"X-Service-Token": service_token},
+        )
 
         assert export_resp.status_code == 401

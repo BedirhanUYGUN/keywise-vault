@@ -15,7 +15,8 @@ from app.core.normalize import (
     humanize_key_name,
     normalize_key_name,
     normalize_provider,
-    normalize_secret_name)
+    normalize_secret_name,
+)
 from app.db.models.enums import RoleEnum
 from tests.conftest import _assign_member, _auth_header, _login, _make_project, _make_user
 
@@ -43,7 +44,8 @@ ENCRYPTED_VALUE = {
         ("v2 token", "V2_TOKEN"),
         ("", ""),
         ("___", ""),
-    ])
+    ],
+)
 def test_normalize_key_name(raw, expected):
     assert normalize_key_name(raw) == expected
 
@@ -61,7 +63,8 @@ def test_normalize_key_name(raw, expected):
         ("postgres", "PostgreSQL"),
         ("hugging face", "Hugging Face"),
         ("  stripe  ", "Stripe"),
-    ])
+    ],
+)
 def test_normalize_provider(raw, expected):
     assert normalize_provider(raw) == expected
 
@@ -82,11 +85,7 @@ def test_fold_to_ascii_ve_humanize():
 def test_python_katalogu_detect_provider_ile_ayni_saglayicilari_kapsar():
     """detectProvider.ts'e yeni saglayici eklenirse Python katalogu da guncellenmeli."""
     source = (
-        Path(__file__).resolve().parents[3]
-        / "packages"
-        / "crypto"
-        / "src"
-        / "detectProvider.ts"
+        Path(__file__).resolve().parents[3] / "packages" / "crypto" / "src" / "detectProvider.ts"
     ).read_text(encoding="utf-8")
     ts_providers = set(re.findall(r'provider: "([^"]+)"', source))
     assert ts_providers, "detectProvider.ts icinden saglayici adi okunamadi"
@@ -139,7 +138,8 @@ class TestSecretMetadataNormalization:
         resp = client.patch(
             f"/secrets/{secret_id}",
             json={"name": "", "keyName": "yeni anahtar"},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
 
         assert resp.status_code == 200
         assert resp.json()["name"] == "Yeni Anahtar"
@@ -167,7 +167,8 @@ class TestSecretMetadataNormalization:
         resp = client.patch(
             f"/secrets/{secret_id}",
             json={"keyName": "yeni  anahtar", "provider": "GITHUB"},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
 
         assert resp.status_code == 200
         assert resp.json()["keyName"] == "YENI_ANAHTAR"
@@ -180,8 +181,7 @@ class TestSecretMetadataNormalization:
         secret_id = second.json()["id"]
 
         resp = client.patch(
-            f"/secrets/{secret_id}",
-            json={"keyName": "first key"},
-            headers=_auth_header(token))
+            f"/secrets/{secret_id}", json={"keyName": "first key"}, headers=_auth_header(token)
+        )
 
         assert resp.status_code == 409

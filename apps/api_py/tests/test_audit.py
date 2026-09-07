@@ -1,12 +1,6 @@
 """Audit log testleri."""
 
-from tests.conftest import (
-    _assign_member,
-    _auth_header,
-    _login,
-    _make_project,
-    _make_user,
-    _org_of)
+from tests.conftest import _assign_member, _auth_header, _login, _make_project, _make_user, _org_of
 
 from app.db.models import AuditEvent
 from app.db.models.enums import RoleEnum
@@ -41,14 +35,16 @@ class TestAuditCopy:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         secret_id = create_resp.json()["id"]
 
         # Copy event gonder
         resp = client.post(
             "/audit/copy",
             json={"projectId": "proj", "secretId": secret_id},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 200
         assert resp.json()["ok"] is True
         event = db.query(AuditEvent).filter(AuditEvent.action == "secret_copied").one()
@@ -61,7 +57,8 @@ class TestAuditCopy:
         resp = client.post(
             "/audit/copy",
             json={"secretId": "00000000-0000-0000-0000-000000000001"},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
 
         assert resp.status_code == 400
 
@@ -69,15 +66,14 @@ class TestAuditCopy:
         _make_user(db, email="admin@test.com")
         member = _make_user(db, email="member@test.com")
         admin = _make_user(db, email="admin2@test.com")
-        project = _make_project(
-            db, slug="gizli", name="Gizli", created_by=str(admin.id)
-        )
+        project = _make_project(db, slug="gizli", name="Gizli", created_by=str(admin.id))
         token = _login(client, "member@test.com")
 
         resp = client.post(
             "/audit/copy",
             json={"projectId": "gizli", "secretId": "fake-id"},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 403
 
 
@@ -101,7 +97,8 @@ class TestAuditList:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
 
         resp = client.get("/audit", headers=_auth_header(token))
         assert resp.status_code == 200
@@ -116,10 +113,7 @@ class TestAuditList:
         kiracinin admin'i digerinin denetim kaydini goruyordu.
         """
         sahip = _make_user(db, email="owner@test.com")
-        _make_user(
-            db,
-            email="member@test.com",
-            organization=_org_of(db, sahip))
+        _make_user(db, email="member@test.com", organization=_org_of(db, sahip))
         token = _login(client, "member@test.com")
 
         resp = client.get("/audit", headers=_auth_header(token))
@@ -144,7 +138,8 @@ class TestAuditList:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
 
         # Action filtresi
         resp = client.get("/audit?action=secret_created", headers=_auth_header(token))
@@ -155,6 +150,7 @@ class TestAuditList:
         resp2 = client.get("/audit?action=nonexistent", headers=_auth_header(token))
         assert resp2.status_code == 200
         assert len(resp2.json()) == 0
+
 
 class TestMyActivity:
     def test_activity_kullanicinin_kendi_event_lerini_doner(self, client, db):
@@ -176,7 +172,8 @@ class TestMyActivity:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
 
         resp = client.get("/me/activity", headers=_auth_header(token))
         assert resp.status_code == 200
@@ -207,7 +204,8 @@ class TestMyActivity:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(other_token))
+            headers=_auth_header(other_token),
+        )
 
         # member 'gizli'ye uye degil; o event'i gormemeli
         member_token = _login(client, "member@test.com")
@@ -235,22 +233,20 @@ class TestMyActivity:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
 
         baseline = client.get("/me/activity", headers=_auth_header(token))
         first_event_ts = baseline.json()[0]["occurredAt"]
 
         # Ayni timestamp ile since gecip yeni event olmadigini dogrula
-        resp = client.get(
-            f"/me/activity?since={first_event_ts}",
-            headers=_auth_header(token))
+        resp = client.get(f"/me/activity?since={first_event_ts}", headers=_auth_header(token))
         assert resp.status_code == 200
         assert resp.json() == []
 
     def test_activity_anonim_kullanici_401(self, client):
         resp = client.get("/me/activity")
         assert resp.status_code in (401, 403)
-
 
     def test_secret_silme_eventi_secret_deleted_olarak_kaydedilir(self, client, db):
         admin = _make_user(db, email="admin@test.com")
@@ -270,7 +266,8 @@ class TestMyActivity:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         secret_id = create_resp.json()["id"]
 
         delete_resp = client.delete(f"/secrets/{secret_id}", headers=_auth_header(token))

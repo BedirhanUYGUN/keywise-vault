@@ -30,7 +30,8 @@ class TestNormalizeSecretType:
             ("key", "key"),
             ("api key", "api-key"),
             ("Şifre", "sifre"),
-        ])
+        ],
+    )
     def test_slug_bicimine_getirir(self, raw, expected):
         assert normalize_secret_type(raw) == expected
 
@@ -64,7 +65,8 @@ class TestSecretTypeApi:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
 
     def test_cok_alanli_tip_kabul_edilir(self, client, db):
         token = self._setup(client, db)
@@ -99,7 +101,8 @@ class TestFileSecretSize:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
 
     def test_eski_4096_sinirindan_buyuk_kayit_kabul_edilir(self, client, db):
         token = self._setup(client, db)
@@ -108,7 +111,9 @@ class TestFileSecretSize:
 
     def test_ust_sinirin_uzerindeki_kayit_422_doner(self, client, db):
         token = self._setup(client, db)
-        resp = self._create(client, token, "a" * (MAX_SECRET_CIPHERTEXT_CHARS + 1), key_name="COK_BUYUK")
+        resp = self._create(
+            client, token, "a" * (MAX_SECRET_CIPHERTEXT_CHARS + 1), key_name="COK_BUYUK"
+        )
         assert resp.status_code == 422
 
     def test_vault_zarfi_dar_sinirda_kalir(self, client, db):
@@ -121,7 +126,7 @@ class TestFileSecretSize:
 
 
 class TestSecretSourceRef:
-    """"Nerede kullaniliyor" isaretcisi (Adim 4): runbook'a baglanti, sir degil."""
+    """ "Nerede kullaniliyor" isaretcisi (Adim 4): runbook'a baglanti, sir degil."""
 
     def _setup(self, client, db):
         admin = _make_user(db, email="kaynak@test.com")
@@ -161,7 +166,8 @@ class TestSecretSourceRef:
         resp = client.patch(
             f"/secrets/{secret_id}",
             json={"sourceRef": "secrets/seckin-banyo.md#vps"},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 200
         assert resp.json()["sourceRef"] == "secrets/seckin-banyo.md#vps"
 
@@ -197,13 +203,15 @@ class TestVersionRetention:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token)).json()["id"]
+            headers=_auth_header(token),
+        ).json()["id"]
 
     def _rotate(self, client, token, secret_id, ciphertext):
         return client.patch(
             f"/secrets/{secret_id}",
             json={"encryptedValue": {**ENCRYPTED_VALUE, "ciphertext": ciphertext}},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
 
     def _versions(self, client, token, secret_id):
         return client.get(f"/secrets/{secret_id}/versions", headers=_auth_header(token)).json()

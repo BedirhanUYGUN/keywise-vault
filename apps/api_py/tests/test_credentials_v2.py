@@ -84,7 +84,8 @@ class TestAuthKeyLogin:
                 "email": "ali@test.com",
                 "password": AUTH_KEY_A,
                 "purpose": "personal",
-            })
+            },
+        )
         assert resp.status_code == 201, resp.text
 
         from app.db.models import User
@@ -107,7 +108,8 @@ class TestAuthKeyLogin:
                 "email": "ali@test.com",
                 "password": "zayif",
                 "purpose": "personal",
-            })
+            },
+        )
         assert resp.status_code == 422
 
 
@@ -123,12 +125,23 @@ class TestChangeCredentials:
                 "newPassword": AUTH_KEY_A,
                 "vaultProfile": _v2_profile(),
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 200, resp.text
 
         # Eski sifre artik gecmez, authKey gecer.
-        assert client.post("/auth/login", json={"email": "u@test.com", "password": "Legacy123!"}).status_code == 401
-        assert client.post("/auth/login", json={"email": "u@test.com", "password": AUTH_KEY_A}).status_code == 200
+        assert (
+            client.post(
+                "/auth/login", json={"email": "u@test.com", "password": "Legacy123!"}
+            ).status_code
+            == 401
+        )
+        assert (
+            client.post(
+                "/auth/login", json={"email": "u@test.com", "password": AUTH_KEY_A}
+            ).status_code
+            == 200
+        )
 
         profile = db.query(UserVaultProfile).filter(UserVaultProfile.user_id == user.id).one()
         assert "zkn-v2" in profile.encrypted_private_key
@@ -149,10 +162,16 @@ class TestChangeCredentials:
                 "newPassword": AUTH_KEY_A,
                 "vaultProfile": _v2_profile(),
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 400
         assert db.query(UserVaultProfile).filter(UserVaultProfile.user_id == user.id).count() == 0
-        assert client.post("/auth/login", json={"email": "u@test.com", "password": "Legacy123!"}).status_code == 200
+        assert (
+            client.post(
+                "/auth/login", json={"email": "u@test.com", "password": "Legacy123!"}
+            ).status_code
+            == 200
+        )
 
     def test_mevcut_oturum_korunur_digerleri_iptal_edilir(self, client, db):
         _make_user(db, email="u@test.com", password="Legacy123!")
@@ -173,12 +192,15 @@ class TestChangeCredentials:
                 "newPassword": AUTH_KEY_A,
                 "vaultProfile": _v2_profile(),
             },
-            headers=_auth_header(current_access))
+            headers=_auth_header(current_access),
+        )
         assert resp.status_code == 200, resp.text
 
         client.cookies.clear()
         assert client.post("/auth/refresh", json={"refreshToken": other_refresh}).status_code == 401
-        assert client.post("/auth/refresh", json={"refreshToken": current_refresh}).status_code == 200
+        assert (
+            client.post("/auth/refresh", json={"refreshToken": current_refresh}).status_code == 200
+        )
 
     def test_v2_vaultlu_hesapta_eski_password_endpointi_reddedilir(self, client, db):
         _make_user(db, email="u@test.com", password="Legacy123!")
@@ -188,7 +210,8 @@ class TestChangeCredentials:
         resp = client.patch(
             "/me/password",
             json={"currentPassword": "Legacy123!", "newPassword": "Another123!"},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 409
 
 
@@ -197,7 +220,8 @@ class TestPasswordResetV2:
         tokens = []
         monkeypatch.setattr(
             "app.services.email_service.send_password_reset_email",
-            lambda _email, token: tokens.append(token))
+            lambda _email, token: tokens.append(token),
+        )
         monkeypatch.setattr(
             "app.services.email_service.send_password_changed_email", lambda _email: None
         )
@@ -220,8 +244,13 @@ class TestPasswordResetV2:
         assert body["vaultProfile"]["recoveryEnvelope"]["scheme"] == "zkn-v2"
 
         # Ikinci prepare de calisir: token tuketilmedi.
-        assert client.post("/auth/reset-password/prepare", json={"token": reset_token}).status_code == 200
-        assert client.post("/auth/reset-password/prepare", json={"token": "bogus"}).status_code == 400
+        assert (
+            client.post("/auth/reset-password/prepare", json={"token": reset_token}).status_code
+            == 200
+        )
+        assert (
+            client.post("/auth/reset-password/prepare", json={"token": "bogus"}).status_code == 400
+        )
 
     def test_kurtarma_ile_yeniden_sarilmis_profil_kaydedilir(self, client, db, monkeypatch):
         user = _make_user(db, email="r@test.com", password="Legacy123!")
@@ -234,12 +263,18 @@ class TestPasswordResetV2:
         rewrapped["encryptedPrivateKey"]["ciphertext"] = "rewrapped-with-new-vault-key"
         resp = client.post(
             "/auth/reset-password",
-            json={"token": reset_token, "newPassword": AUTH_KEY_B, "vaultProfile": rewrapped})
+            json={"token": reset_token, "newPassword": AUTH_KEY_B, "vaultProfile": rewrapped},
+        )
         assert resp.status_code == 200, resp.text
 
         profile = db.query(UserVaultProfile).filter(UserVaultProfile.user_id == user.id).one()
         assert "rewrapped-with-new-vault-key" in profile.encrypted_private_key
-        assert client.post("/auth/login", json={"email": "r@test.com", "password": AUTH_KEY_B}).status_code == 200
+        assert (
+            client.post(
+                "/auth/login", json={"email": "r@test.com", "password": AUTH_KEY_B}
+            ).status_code
+            == 200
+        )
 
         audit = db.query(AuditEvent).filter(AuditEvent.action == "password_reset").one()
         assert audit.meta["vault"] == "rewrapped"
@@ -253,7 +288,12 @@ class TestPasswordResetV2:
 
         resp = client.post(
             "/auth/reset-password",
-            json={"token": reset_token, "newPassword": AUTH_KEY_B, "vaultProfile": _v2_profile(x="other-x")})
+            json={
+                "token": reset_token,
+                "newPassword": AUTH_KEY_B,
+                "vaultProfile": _v2_profile(x="other-x"),
+            },
+        )
         assert resp.status_code == 400
 
     def test_discard_vault_profili_ve_project_keyleri_siler(self, client, db, monkeypatch):
@@ -266,7 +306,8 @@ class TestPasswordResetV2:
                 project_id=project.id,
                 user_id=user.id,
                 encrypted_project_key='{"x":1}',
-                created_by=user.id)
+                created_by=user.id,
+            )
         )
         db.commit()
         client.cookies.clear()
@@ -274,7 +315,8 @@ class TestPasswordResetV2:
 
         resp = client.post(
             "/auth/reset-password",
-            json={"token": reset_token, "newPassword": AUTH_KEY_B, "discardVault": True})
+            json={"token": reset_token, "newPassword": AUTH_KEY_B, "discardVault": True},
+        )
         assert resp.status_code == 200, resp.text
         assert db.query(UserVaultProfile).filter(UserVaultProfile.user_id == user.id).count() == 0
         assert db.query(ProjectVaultKey).filter(ProjectVaultKey.user_id == user.id).count() == 0
@@ -287,8 +329,8 @@ class TestPasswordResetV2:
         reset_token = self._request_reset(client, monkeypatch, "r@test.com")
 
         resp = client.post(
-            "/auth/reset-password",
-            json={"token": reset_token, "newPassword": AUTH_KEY_B})
+            "/auth/reset-password", json={"token": reset_token, "newPassword": AUTH_KEY_B}
+        )
         assert resp.status_code == 400
 
     def test_vaultsuz_hesap_sadece_sifre_degistirir(self, client, db, monkeypatch):
@@ -296,7 +338,12 @@ class TestPasswordResetV2:
         reset_token = self._request_reset(client, monkeypatch, "r@test.com")
 
         resp = client.post(
-            "/auth/reset-password",
-            json={"token": reset_token, "newPassword": AUTH_KEY_B})
+            "/auth/reset-password", json={"token": reset_token, "newPassword": AUTH_KEY_B}
+        )
         assert resp.status_code == 200, resp.text
-        assert client.post("/auth/login", json={"email": "r@test.com", "password": AUTH_KEY_B}).status_code == 200
+        assert (
+            client.post(
+                "/auth/login", json={"email": "r@test.com", "password": AUTH_KEY_B}
+            ).status_code
+            == 200
+        )

@@ -12,16 +12,14 @@ from app.db.models import EmailVerificationToken, PasswordResetToken
 class TestLogin:
     def test_client_ip_guvenilmeyen_x_forwarded_for_basligini_yoksayar(self):
         request = SimpleNamespace(
-            headers={"x-forwarded-for": "203.0.113.1"},
-            client=SimpleNamespace(host="10.0.0.5"))
+            headers={"x-forwarded-for": "203.0.113.1"}, client=SimpleNamespace(host="10.0.0.5")
+        )
 
         assert _resolve_client_ip(request) == "10.0.0.5"
 
     def test_login_basarili(self, client, db):
         _make_user(db, email="user@test.com", password="pass123")
-        resp = client.post(
-            "/auth/login", json={"email": "user@test.com", "password": "pass123"}
-        )
+        resp = client.post("/auth/login", json={"email": "user@test.com", "password": "pass123"})
         assert resp.status_code == 200
         data = resp.json()
         assert "accessToken" in data
@@ -30,23 +28,15 @@ class TestLogin:
 
     def test_login_yanlis_sifre(self, client, db):
         _make_user(db, email="user@test.com", password="dogru_sifre")
-        resp = client.post(
-            "/auth/login", json={"email": "user@test.com", "password": "yanlis"}
-        )
+        resp = client.post("/auth/login", json={"email": "user@test.com", "password": "yanlis"})
         assert resp.status_code == 401
 
     def test_login_olmayan_kullanici(self, client):
-        resp = client.post(
-            "/auth/login", json={"email": "yok@test.com", "password": "pass"}
-        )
+        resp = client.post("/auth/login", json={"email": "yok@test.com", "password": "pass"})
         assert resp.status_code == 401
 
     def test_login_deaktif_kullanici(self, client, db):
-        _make_user(
-            db,
-            email="inactive@test.com",
-            password="pass123",
-            is_active=False)
+        _make_user(db, email="inactive@test.com", password="pass123", is_active=False)
         resp = client.post(
             "/auth/login", json={"email": "inactive@test.com", "password": "pass123"}
         )
@@ -78,20 +68,14 @@ class TestRefresh:
         )
         old_refresh_token = login_resp.json()["refreshToken"]
 
-        refresh_resp = client.post(
-            "/auth/refresh", json={"refreshToken": old_refresh_token}
-        )
+        refresh_resp = client.post("/auth/refresh", json={"refreshToken": old_refresh_token})
         assert refresh_resp.status_code == 200
         new_refresh_token = refresh_resp.json()["refreshToken"]
 
-        replay_resp = client.post(
-            "/auth/refresh", json={"refreshToken": old_refresh_token}
-        )
+        replay_resp = client.post("/auth/refresh", json={"refreshToken": old_refresh_token})
         assert replay_resp.status_code == 401
 
-        family_resp = client.post(
-            "/auth/refresh", json={"refreshToken": new_refresh_token}
-        )
+        family_resp = client.post("/auth/refresh", json={"refreshToken": new_refresh_token})
         assert family_resp.status_code == 401
 
 
@@ -105,14 +89,14 @@ class TestPasswordReset:
 
         monkeypatch.setattr(
             "app.services.email_service.send_password_reset_email",
-            lambda email, token: reset_tokens.append(token))
+            lambda email, token: reset_tokens.append(token),
+        )
         monkeypatch.setattr(
             "app.services.email_service.send_password_changed_email",
-            lambda email: changed_notifications.append(email))
+            lambda email: changed_notifications.append(email),
+        )
 
-        request_resp = client.post(
-            "/auth/forgot-password",
-            json={"email": "reset@test.com"})
+        request_resp = client.post("/auth/forgot-password", json={"email": "reset@test.com"})
         assert request_resp.status_code == 200
         assert len(reset_tokens) == 1
         db_token = db.query(PasswordResetToken).one()
@@ -120,8 +104,8 @@ class TestPasswordReset:
         assert db_token.used_at is None
 
         resp = client.post(
-            "/auth/reset-password",
-            json={"token": reset_tokens[0], "newPassword": "Newpass123!"})
+            "/auth/reset-password", json={"token": reset_tokens[0], "newPassword": "Newpass123!"}
+        )
 
         assert resp.status_code == 200
         db.refresh(db_token)
@@ -134,20 +118,21 @@ class TestPasswordReset:
 
         monkeypatch.setattr(
             "app.services.email_service.send_password_reset_email",
-            lambda email, token: reset_tokens.append(token))
+            lambda email, token: reset_tokens.append(token),
+        )
         monkeypatch.setattr(
-            "app.services.email_service.send_password_changed_email",
-            lambda email: None)
+            "app.services.email_service.send_password_changed_email", lambda email: None
+        )
 
         client.post("/auth/forgot-password", json={"email": "reset@test.com"})
         token = reset_tokens[0]
 
         first = client.post(
-            "/auth/reset-password",
-            json={"token": token, "newPassword": "Newpass123!"})
+            "/auth/reset-password", json={"token": token, "newPassword": "Newpass123!"}
+        )
         second = client.post(
-            "/auth/reset-password",
-            json={"token": token, "newPassword": "Anotherpass123!"})
+            "/auth/reset-password", json={"token": token, "newPassword": "Anotherpass123!"}
+        )
 
         assert first.status_code == 200
         assert second.status_code == 400
@@ -155,14 +140,10 @@ class TestPasswordReset:
 
 class TestEmailVerification:
     def test_login_dogrulanmamis_kullanici_icin_403_doner(self, client, db):
-        _make_user(
-            db,
-            email="unverified@test.com",
-            password="pass123",
-            email_verified=False)
+        _make_user(db, email="unverified@test.com", password="pass123", email_verified=False)
         resp = client.post(
-            "/auth/login",
-            json={"email": "unverified@test.com", "password": "pass123"})
+            "/auth/login", json={"email": "unverified@test.com", "password": "pass123"}
+        )
         assert resp.status_code == 403
         detail = resp.json()["detail"]
         assert detail["code"] == "email_not_verified"
@@ -174,7 +155,8 @@ class TestEmailVerification:
         captured = []
         monkeypatch.setattr(
             "app.services.email_service.send_email_verification",
-            lambda email, token: captured.append((email, token)))
+            lambda email, token: captured.append((email, token)),
+        )
 
         resp = client.post(
             "/auth/register",
@@ -184,7 +166,8 @@ class TestEmailVerification:
                 "email": "fresh@test.com",
                 "password": "Strong1!a",
                 "purpose": "personal",
-            })
+            },
+        )
         assert resp.status_code == 201
         assert len(captured) == 1
         sent_email, token = captured[0]
@@ -192,8 +175,8 @@ class TestEmailVerification:
         assert token
 
         login_resp = client.post(
-            "/auth/login",
-            json={"email": "fresh@test.com", "password": "Strong1!a"})
+            "/auth/login", json={"email": "fresh@test.com", "password": "Strong1!a"}
+        )
         assert login_resp.status_code == 403
         assert login_resp.json()["detail"]["code"] == "email_not_verified"
 
@@ -201,7 +184,8 @@ class TestEmailVerification:
         captured = []
         monkeypatch.setattr(
             "app.services.email_service.send_email_verification",
-            lambda email, token: captured.append(token))
+            lambda email, token: captured.append(token),
+        )
         client.post(
             "/auth/register",
             json={
@@ -210,15 +194,16 @@ class TestEmailVerification:
                 "email": "verify@test.com",
                 "password": "Strong1!a",
                 "purpose": "personal",
-            })
+            },
+        )
         token = captured[0]
 
         resp = client.post("/auth/verify-email", json={"token": token})
         assert resp.status_code == 200
 
         login_resp = client.post(
-            "/auth/login",
-            json={"email": "verify@test.com", "password": "Strong1!a"})
+            "/auth/login", json={"email": "verify@test.com", "password": "Strong1!a"}
+        )
         assert login_resp.status_code == 200
 
     def test_verify_email_idempotent_dogrulanmis_kullanici_icin_200_doner(
@@ -227,7 +212,8 @@ class TestEmailVerification:
         captured = []
         monkeypatch.setattr(
             "app.services.email_service.send_email_verification",
-            lambda email, token: captured.append(token))
+            lambda email, token: captured.append(token),
+        )
         client.post(
             "/auth/register",
             json={
@@ -236,7 +222,8 @@ class TestEmailVerification:
                 "email": "twice@test.com",
                 "password": "Strong1!a",
                 "purpose": "personal",
-            })
+            },
+        )
         token = captured[0]
 
         first = client.post("/auth/verify-email", json={"token": token})
@@ -250,19 +237,14 @@ class TestEmailVerification:
         assert resp.status_code == 400
 
     def test_resend_verification_mail_atar(self, client, db, monkeypatch):
-        _make_user(
-            db,
-            email="resend@test.com",
-            password="Strong1!a",
-            email_verified=False)
+        _make_user(db, email="resend@test.com", password="Strong1!a", email_verified=False)
         sent = []
         monkeypatch.setattr(
             "app.services.email_service.send_email_verification",
-            lambda email, token: sent.append((email, token)))
-
-        resp = client.post(
-            "/auth/resend-verification", json={"email": "resend@test.com"}
+            lambda email, token: sent.append((email, token)),
         )
+
+        resp = client.post("/auth/resend-verification", json={"email": "resend@test.com"})
         assert resp.status_code == 200
         assert len(sent) == 1
         assert sent[0][0] == "resend@test.com"
@@ -270,19 +252,14 @@ class TestEmailVerification:
     def test_resend_verification_dogrulanmis_kullanici_icin_silent_doner(
         self, client, db, monkeypatch
     ):
-        _make_user(
-            db,
-            email="already@test.com",
-            password="Strong1!a",
-            email_verified=True)
+        _make_user(db, email="already@test.com", password="Strong1!a", email_verified=True)
         sent = []
         monkeypatch.setattr(
             "app.services.email_service.send_email_verification",
-            lambda email, token: sent.append((email, token)))
-
-        resp = client.post(
-            "/auth/resend-verification", json={"email": "already@test.com"}
+            lambda email, token: sent.append((email, token)),
         )
+
+        resp = client.post("/auth/resend-verification", json={"email": "already@test.com"})
         assert resp.status_code == 200
         assert sent == []
 
@@ -295,10 +272,7 @@ class TestBootstrap:
         assert resp.json() == {"authenticated": False, "user": None, "tokens": None}
 
     def test_bootstrap_access_token_ile_kullanici_doner(self, client, db):
-        _make_user(
-            db,
-            email="admin@test.com",
-            display_name="Admin")
+        _make_user(db, email="admin@test.com", display_name="Admin")
         token = _login(client, "admin@test.com")
 
         resp = client.post("/auth/bootstrap", headers=_auth_header(token))
@@ -351,8 +325,7 @@ class TestLogout:
 
 class TestMe:
     def test_me_basarili(self, client, db):
-        _make_user(
-            db, email="admin@test.com", display_name="Admin")
+        _make_user(db, email="admin@test.com", display_name="Admin")
         token = _login(client, "admin@test.com")
 
         resp = client.get("/me", headers=_auth_header(token))
@@ -372,7 +345,8 @@ class TestMe:
         resp = client.patch(
             "/me/preferences",
             json={"maskValues": False, "clipboardSeconds": 60},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 200
         data = resp.json()
         assert data["preferences"]["maskValues"] is False
@@ -383,9 +357,8 @@ class TestMe:
         token = _login(client, "user@test.com")
 
         resp = client.patch(
-            "/me/profile",
-            json={"displayName": "Yeni Ad"},
-            headers=_auth_header(token))
+            "/me/profile", json={"displayName": "Yeni Ad"}, headers=_auth_header(token)
+        )
 
         assert resp.status_code == 200
         assert resp.json()["name"] == "Yeni Ad"

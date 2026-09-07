@@ -37,7 +37,8 @@ class TestOrganizationsInvites:
         create_resp = client.post(
             "/organizations/nova/invites",
             json={"expiresInHours": 24, "maxUses": 3},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert create_resp.status_code == 200
         created = create_resp.json()
         assert len(created["code"]) == 12
@@ -58,7 +59,8 @@ class TestOrganizationsInvites:
         resp = client.post(
             "/organizations/nova/invites",
             json={"expiresInHours": 24, "maxUses": 1},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 403
 
     def test_rotate_eski_aktif_keyleri_pasif_yapar(self, client, db):
@@ -71,13 +73,15 @@ class TestOrganizationsInvites:
         first = client.post(
             "/organizations/nova/invites",
             json={"expiresInHours": 24, "maxUses": 0},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert first.status_code == 200
 
         rotate = client.post(
             "/organizations/nova/invites/rotate",
             json={"expiresInHours": 48, "maxUses": 5},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert rotate.status_code == 200
         assert rotate.json()["code"] != first.json()["code"]
 
@@ -99,11 +103,12 @@ class TestOrganizationsInvites:
         created = client.post(
             "/organizations/nova/invites",
             json={"expiresInHours": 24, "maxUses": 0},
-            headers=_auth_header(token)).json()
+            headers=_auth_header(token),
+        ).json()
 
         revoke = client.delete(
-            f"/organizations/nova/invites/{created['id']}",
-            headers=_auth_header(token))
+            f"/organizations/nova/invites/{created['id']}", headers=_auth_header(token)
+        )
         assert revoke.status_code == 204
 
         invite = db.scalar(select(ProjectInvite).where(ProjectInvite.id == created["id"]))
@@ -117,12 +122,11 @@ class TestOrganizationsInvites:
         _assign_member(db, project_id=project.id, user_id=admin.id, role=RoleEnum.admin)
         token = _login(client, "admin@test.com")
 
-        monkeypatch.setattr(
-            "app.api.routes.organizations.check_rate_limit",
-            lambda **kwargs: False)
+        monkeypatch.setattr("app.api.routes.organizations.check_rate_limit", lambda **kwargs: False)
 
         resp = client.post(
             "/organizations/nova/invites",
             json={"expiresInHours": 24, "maxUses": 0},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 429

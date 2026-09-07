@@ -23,7 +23,8 @@ def _app_error_route():
     raise ConflictAppError(
         code="TEST_CONFLICT",
         public_message="Test conflict",
-        log_context={"password": "super-secret", "safe": "context"})
+        log_context={"password": "super-secret", "safe": "context"},
+    )
 
 
 def test_request_id_header_is_returned(client):
@@ -112,7 +113,8 @@ def test_client_errors_endpoint_logs_safe_payload(caplog):
                 "requestId": "req_existing",
                 "componentStack": "Component > Child",
                 "metadata": {"password": "should-not-leak", "safe": "ok"},
-            })
+            },
+        )
 
     assert response.status_code == 202
     assert response.json()["ok"] is True
@@ -125,9 +127,7 @@ def test_client_errors_endpoint_logs_safe_payload(caplog):
 def test_authenticated_request_log_includes_user_id(caplog, client, admin_user, admin_token):
     caplog.set_level(logging.INFO)
 
-    response = client.get(
-        "/me",
-        headers={"Authorization": f"Bearer {admin_token}"})
+    response = client.get("/me", headers={"Authorization": f"Bearer {admin_token}"})
 
     assert response.status_code == 200
     messages = "\n".join(record.getMessage() for record in caplog.records)

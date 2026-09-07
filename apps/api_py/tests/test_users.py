@@ -12,10 +12,8 @@ class TestUserList:
     def test_ayni_organizasyonun_kullanicilari_listelenir(self, client, db):
         sahip = _make_user(db, email="admin@test.com")
         _make_user(
-            db,
-            email="user2@test.com",
-            display_name="Ikinci",
-            organization=_org_of(db, sahip))
+            db, email="user2@test.com", display_name="Ikinci", organization=_org_of(db, sahip)
+        )
         token = _login(client, "admin@test.com")
 
         resp = client.get("/users", headers=_auth_header(token))
@@ -44,10 +42,7 @@ class TestUserList:
         veri yok cunku kapsam zaten kendi organizasyonu.
         """
         sahip = _make_user(db, email="admin@test.com")
-        _make_user(
-            db,
-            email="viewer@test.com",
-            organization=_org_of(db, sahip))
+        _make_user(db, email="viewer@test.com", organization=_org_of(db, sahip))
         token = _login(client, "viewer@test.com")
 
         resp = client.get("/users", headers=_auth_header(token))
@@ -67,7 +62,8 @@ class TestUserCreate:
                 "displayName": "Yeni Kullanici",
                 "password": "Sifre123!",
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 201
         data = resp.json()
         assert data["email"] == "new@test.com"
@@ -91,7 +87,8 @@ class TestUserCreate:
                 "displayName": "Tekrar",
                 "password": "Sifre123!",
             },
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 409
 
 
@@ -99,16 +96,13 @@ class TestUserUpdate:
     def test_admin_kullanici_gunceller(self, client, db):
         sahip = _make_user(db, email="admin@test.com")
         target = _make_user(
-            db,
-            email="target@test.com",
-            display_name="Eski Ad",
-            organization=_org_of(db, sahip))
+            db, email="target@test.com", display_name="Eski Ad", organization=_org_of(db, sahip)
+        )
         token = _login(client, "admin@test.com")
 
         resp = client.patch(
-            f"/users/{target.id}",
-            json={"displayName": "Yeni Ad"},
-            headers=_auth_header(token))
+            f"/users/{target.id}", json={"displayName": "Yeni Ad"}, headers=_auth_header(token)
+        )
         assert resp.status_code == 200
         data = resp.json()
         assert data["displayName"] == "Yeni Ad"
@@ -125,21 +119,18 @@ class TestUserUpdate:
         resp = client.patch(
             "/users/00000000-0000-0000-0000-000000000000",
             json={"displayName": "Yok"},
-            headers=_auth_header(token))
+            headers=_auth_header(token),
+        )
         assert resp.status_code == 404
 
     def test_kullanici_deaktif_edilir(self, client, db):
         sahip = _make_user(db, email="admin@test.com")
-        target = _make_user(
-            db,
-            email="target@test.com",
-            organization=_org_of(db, sahip))
+        target = _make_user(db, email="target@test.com", organization=_org_of(db, sahip))
         token = _login(client, "admin@test.com")
 
         resp = client.patch(
-            f"/users/{target.id}",
-            json={"isActive": False},
-            headers=_auth_header(token))
+            f"/users/{target.id}", json={"isActive": False}, headers=_auth_header(token)
+        )
         assert resp.status_code == 200
         assert resp.json()["isActive"] is False
 
