@@ -30,6 +30,8 @@ vi.mock("@core/api/client", () => ({
   changeCredentials: (...args: unknown[]) => mockChangeCredentials(...args),
   fetchVaultProfile: (...args: unknown[]) => mockFetchVaultProfile(...args),
   upgradeAccountToCompany: (...args: unknown[]) => mockUpgradeAccount(...args),
+  exportMyData: () => Promise.resolve({}),
+  deleteMyAccount: () => Promise.resolve({ deleted: true, projects: 0, secrets: 0 }),
   fetchQuota: () =>
     Promise.resolve({
       plan: "free",

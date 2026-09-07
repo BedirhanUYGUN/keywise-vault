@@ -135,3 +135,16 @@ export type QuotaSnapshot = {
 export function fetchQuota() {
   return request<QuotaSnapshot>("/me/quota");
 }
+
+/** Sunucunun hesap hakkinda tuttugu her sey (kayit degerleri sifreli). */
+export function exportMyData() {
+  return request<Record<string, unknown>>("/me/export");
+}
+
+/** Hesabi kalici olarak siler; sifre dogrulamasi zorunlu. */
+export function deleteMyAccount(password: string) {
+  return request<{ deleted: boolean; projects: number; secrets: number }>(
+    "/me/account",
+    { method: "DELETE", body: { password } },
+  );
+}

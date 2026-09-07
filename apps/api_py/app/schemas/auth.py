@@ -108,6 +108,12 @@ class PreferencesUpdateRequest(BaseModel):
     clipboardSeconds: Optional[int] = None
 
 
+class AccountDeleteRequest(BaseModel):
+    """Hesap silme geri alinamaz; acik kalmis bir oturumla tek tikla yapilamaz."""
+
+    password: str
+
+
 class ProfileUpdateRequest(BaseModel):
     displayName: str
 

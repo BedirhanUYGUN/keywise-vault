@@ -50,6 +50,8 @@ export {
   updateProfile,
   upgradeAccountToCompany,
   fetchQuota,
+  exportMyData,
+  deleteMyAccount,
   fetchSessions,
   revokeSession,
   revokeAllSessions,

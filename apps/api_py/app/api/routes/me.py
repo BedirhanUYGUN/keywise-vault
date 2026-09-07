@@ -13,6 +13,7 @@ from app.db.repositories.audit_repo import (
     list_user_scoped_activity,
 )
 from app.db.repositories.project_repo import list_project_ids_for_user
+from app.services.account_service import AccountService
 from app.services.policies import QuotaPolicy
 from app.services.vault_service import VaultService
 from app.db.repositories.users_repo import (
@@ -29,6 +30,7 @@ from app.schemas.auth import (
     CredentialsChangeRequest,
     PasswordChangeRequest,
     PreferencesUpdateRequest,
+    AccountDeleteRequest,
     ProfileUpdateRequest,
     SessionOut,
 )
@@ -132,6 +134,37 @@ def update_profile(
     db.commit()
     db.refresh(user)
     return user_profile_response(user, db)
+
+
+@router.get("/export")
+def export_my_data(
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    """Hesaba ait tum veriyi JSON olarak dondurur (GDPR m.20 tasinabilirlik).
+
+    Kayit degerleri sifreli cikar: sunucu onlari zaten cozemez.
+    """
+    return AccountService(db).export_data(user=user)
+
+
+@router.delete("/account")
+def delete_my_account(
+    payload: AccountDeleteRequest,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    """Hesabi kalici olarak siler (KVKK m.7 / GDPR m.17).
+
+    Sifre dogrulamasi zorunlu: geri donusu olmayan bir islem, acik kalmis bir
+    oturumla tek tikla yapilamamali.
+    """
+    if not verify_password(payload.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Şifre doğrulanamadı.",
+        )
+    return AccountService(db).delete_account(user=user)
 
 
 @router.get("/quota")
