@@ -13,11 +13,14 @@ from app.db.repositories.invite_repo import (
 )
 from app.db.repositories.project_repo import list_managed_organizations_for_user
 from app.schemas.projects import (
+    InviteAcceptOut,
+    InviteAcceptRequest,
     InviteCreateOut,
     InviteCreateRequest,
     InviteOut,
     OrganizationSummaryOut,
 )
+from app.services.project_service import ProjectService
 from app.core.rate_limit import check_rate_limit
 
 
@@ -30,6 +33,30 @@ def list_managed_organizations(
     db: Session = Depends(get_db_session),
 ):
     return list_managed_organizations_for_user(db, str(user.id))
+
+
+@router.post("/invites/accept", response_model=InviteAcceptOut)
+def accept_invite(
+    payload: InviteAcceptRequest,
+    request: Request,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    """Mevcut hesapla davet kabul et.
+
+    Onceden davet yalnizca KAYIT sirasinda kullanilabiliyordu; hesabi olan biri
+    ikinci bir projeye katilamiyordu. Kiraci siniri korunur: baska bir
+    organizasyona gecis ancak hesap bombosken mumkundur.
+    """
+    client_ip = request.client.host if request.client else "unknown"
+    if not check_rate_limit(
+        key=f"invite_accept:{user.id}:{client_ip}", limit=10, window_seconds=300
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Cok fazla deneme yapildi, lutfen biraz sonra tekrar deneyin.",
+        )
+    return ProjectService(db).accept_invite(actor=user, code=payload.code)
 
 
 @router.get("/{project_id}/invites", response_model=List[InviteOut])

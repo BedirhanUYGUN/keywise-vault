@@ -12,7 +12,15 @@ from typing import Dict, List, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import ProjectInvite
+from app.db.models import (
+    Environment,
+    EnvironmentAccess,
+    Project,
+    ProjectInvite,
+    ProjectMember,
+    RoleEnum,
+    User,
+)
 from app.db.repositories.domain_repo import (
     _to_uuid,
     resolve_project_id,
@@ -179,3 +187,113 @@ def rotate_project_invite_for_admin(
         expires_in_hours=expires_in_hours,
         max_uses=max_uses,
     )
+
+
+# ---------------------------------------------------------------------------
+# Davet kabul etme (kayit akisi ve mevcut kullanici ortak kullanir)
+# ---------------------------------------------------------------------------
+
+
+def _organization_is_empty(db: Session, organization_id, except_user_id) -> bool:
+    """Organizasyonda hic proje ve baska kullanici var mi.
+
+    Yeni acilmis tek kisilik bir hesap "bos"tur; davet kabul edip baska bir
+    organizasyona gecmesi kimseyi veri kaybina ugratmaz.
+    """
+    if organization_id is None:
+        return True
+    proje_var = db.scalar(
+        select(Project.id).where(Project.organization_id == organization_id).limit(1)
+    )
+    if proje_var:
+        return False
+    baska_kullanici = db.scalar(
+        select(User.id)
+        .where(User.organization_id == organization_id, User.id != except_user_id)
+        .limit(1)
+    )
+    return baska_kullanici is None
+
+
+def join_project_by_invite(db: Session, *, user: User, code: str) -> Project:
+    """Daveti dogrular ve kullaniciyi projeye viewer olarak ekler.
+
+    Kayit akisi ve "mevcut hesapla katil" ucu bu ayni fonksiyonu kullanir;
+    dogrulama kurallari tek yerde durur. `db.commit()` cagrilmaz.
+
+    Hatalar: gecersiz/suresi gecmis/limiti dolmus davet icin `ValueError`,
+    kiraci sinirini asan katilim icin `PermissionError`.
+    """
+    normalized = (code or "").strip()
+    if len(normalized) != INVITE_LENGTH:
+        raise ValueError("Davet kodu geçersiz")
+
+    invite = db.scalar(
+        select(ProjectInvite).where(
+            ProjectInvite.code_hash == _hash_invite_code(normalized),
+            ProjectInvite.is_active.is_(True),
+        )
+    )
+    if not invite:
+        raise ValueError("Davet kodu geçersiz")
+
+    now = datetime.now(timezone.utc)
+    if invite.expires_at:
+        expires_at = invite.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at <= now:
+            raise ValueError("Davet kodunun süresi dolmuş")
+    if invite.max_uses > 0 and invite.used_count >= invite.max_uses:
+        raise ValueError("Davet kodu kullanım sınırına ulaşmış")
+
+    project = db.get(Project, invite.project_id)
+    if not project:
+        raise ValueError("Davetin bağlı olduğu proje bulunamadı")
+
+    # Kiraci siniri: bir kullanici tam olarak bir organizasyona aittir. Baska
+    # bir organizasyona gecis, ancak mevcut hesap bombosken guvenlidir; aksi
+    # halde kendi projelerine erisimini kaybederdi.
+    if project.organization_id and project.organization_id != user.organization_id:
+        if not _organization_is_empty(db, user.organization_id, user.id):
+            raise PermissionError(
+                "Bu davet başka bir organizasyona ait. Mevcut hesabınızda projeler "
+                "veya ekip arkadaşlarınız olduğu için taşınamazsınız; bu ekip için "
+                "ayrı bir hesap açın."
+            )
+        user.organization_id = project.organization_id
+        db.add(user)
+        db.flush()
+
+    existing = db.scalar(
+        select(ProjectMember).where(
+            ProjectMember.project_id == invite.project_id,
+            ProjectMember.user_id == user.id,
+        )
+    )
+    if existing:
+        return project
+
+    db.add(ProjectMember(project_id=invite.project_id, user_id=user.id, role=RoleEnum.viewer))
+    grant_joined_viewer_access(db, invite.project_id, user.id)
+    invite.used_count += 1
+    invite.last_used_at = now
+    db.add(invite)
+    db.flush()
+    return project
+
+
+def grant_joined_viewer_access(db: Session, project_id, user_id) -> None:
+    """Davetle katilana varsayilan ortam erisimi: kisitli olmayanlari okuyabilir."""
+    envs = (
+        db.execute(select(Environment).where(Environment.project_id == project_id)).scalars().all()
+    )
+    for env in envs:
+        db.add(
+            EnvironmentAccess(
+                environment_id=env.id,
+                user_id=user_id,
+                can_read=not env.restricted,
+                can_export=False,
+            )
+        )

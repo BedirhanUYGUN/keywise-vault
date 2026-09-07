@@ -13,6 +13,10 @@ logger = logging.getLogger(__name__)
 
 from app.core.config import get_settings
 from app.core.security import get_password_hash
+from app.db.repositories.invite_repo import (
+    grant_joined_viewer_access,
+    join_project_by_invite,
+)
 from app.db.repositories.organization_repo import ensure_organization_for_user
 from app.db.models import (
     AccountTypeEnum,
@@ -74,9 +78,7 @@ def _create_default_environments(db: Session, project_id):
 
 def _grant_owner_access(db: Session, project_id, user_id):
     envs = (
-        db.execute(select(Environment).where(Environment.project_id == project_id))
-        .scalars()
-        .all()
+        db.execute(select(Environment).where(Environment.project_id == project_id)).scalars().all()
     )
     for env in envs:
         db.add(
@@ -85,23 +87,6 @@ def _grant_owner_access(db: Session, project_id, user_id):
                 user_id=user_id,
                 can_read=True,
                 can_export=True,
-            )
-        )
-
-
-def _grant_joined_viewer_access(db: Session, project_id, user_id):
-    envs = (
-        db.execute(select(Environment).where(Environment.project_id == project_id))
-        .scalars()
-        .all()
-    )
-    for env in envs:
-        db.add(
-            EnvironmentAccess(
-                environment_id=env.id,
-                user_id=user_id,
-                can_read=not env.restricted,
-                can_export=False,
             )
         )
 
@@ -150,87 +135,17 @@ def _create_project_invite(db: Session, *, project_id, created_by) -> str:
     return code
 
 
-def _move_user_to_project_organization(db: Session, user: User, project: Project) -> None:
-    """Davetle katilan kisiyi, katildigi projenin organizasyonuna tasir.
-
-    Faz 1'de bir kullanici tam olarak bir organizasyona aittir; davet kabul
-    etmek onu davet edenin kiracisina gecirir. Kayit sirasinda acilmis olan
-    tek kisilik org sahipsiz kalir ve kullanilmaz.
-    """
-    if project.organization_id and user.organization_id != project.organization_id:
-        user.organization_id = project.organization_id
-        db.add(user)
-        db.flush()
-
-
 def _join_project_by_invite(db: Session, *, user: User, invite_code: str) -> Project:
-    if len(invite_code.strip()) != INVITE_LENGTH:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invite code is invalid",
-        )
+    """Davet dogrulamasi ve katilim tek yerde: `invite_repo.join_project_by_invite`.
 
-    code_hash = _hash_invite_code(invite_code.strip())
-    invite = db.scalar(
-        select(ProjectInvite).where(
-            ProjectInvite.code_hash == code_hash,
-            ProjectInvite.is_active.is_(True),
-        )
-    )
-    if not invite:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invite code is invalid",
-        )
-
-    now = datetime.now(timezone.utc)
-    if invite.expires_at:
-        expires_at = invite.expires_at
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
-        if expires_at <= now:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invite code is expired",
-            )
-    if invite.max_uses > 0 and invite.used_count >= invite.max_uses:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invite code usage limit reached",
-        )
-
-    existing = db.scalar(
-        select(ProjectMember).where(
-            ProjectMember.project_id == invite.project_id,
-            ProjectMember.user_id == user.id,
-        )
-    )
-    if existing:
-        project = db.get(Project, invite.project_id)
-        if not project:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Project not found",
-            )
-        _move_user_to_project_organization(db, user, project)
-        return project
-
-    db.add(
-        ProjectMember(project_id=invite.project_id, user_id=user.id, role=RoleEnum.viewer)
-    )
-    _grant_joined_viewer_access(db, invite.project_id, user.id)
-    invite.used_count += 1
-    invite.last_used_at = now
-    db.add(invite)
-
-    project = db.get(Project, invite.project_id)
-    if not project:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found",
-        )
-    _move_user_to_project_organization(db, user, project)
-    return project
+    Burasi yalnizca hata turlerini bu modulun HTTP sozlesmesine cevirir.
+    """
+    try:
+        return join_project_by_invite(db, user=user, code=invite_code)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
 def register_with_profile(
@@ -251,8 +166,7 @@ def register_with_profile(
 
     settings = get_settings()
     is_join_flow = (
-        payload.purpose == RegisterPurposeEnum.organization
-        and payload.organizationMode == "join"
+        payload.purpose == RegisterPurposeEnum.organization and payload.organizationMode == "join"
     )
     # Kayit amaci kalici hesap tipine cevrilir: bireysel kullanici company
     # yuklerini (ekip & erisim, roller, davetler) hic gormez.

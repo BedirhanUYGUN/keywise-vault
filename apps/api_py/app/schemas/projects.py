@@ -87,6 +87,16 @@ class InviteOut(BaseModel):
     codePreview: str
 
 
+class InviteAcceptRequest(BaseModel):
+    code: str
+
+
+class InviteAcceptOut(BaseModel):
+    projectId: str
+    projectName: str
+    role: RoleEnum
+
+
 class InviteCreateOut(InviteOut):
     code: str
 
