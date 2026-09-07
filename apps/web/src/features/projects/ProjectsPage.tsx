@@ -18,6 +18,7 @@ import {
   SecretPagination,
 } from "./components/ProjectSecretsToolbar";
 import { SecretCreateForm } from "./components/SecretCreateForm";
+import { VaultAccessNotice } from "./components/VaultAccessNotice";
 import { SecretDetailModal } from "./components/SecretDetailModal";
 import { emptyForm, type SecretFormState } from "./components/SecretFormFields";
 import { SecretTable } from "./components/SecretTable";
@@ -256,6 +257,11 @@ export function ProjectsPage() {
 
   return (
     <div className="flex flex-col gap-6 p-6">
+      <VaultAccessNotice
+        vaultKeyReady={activeProject.vaultKeyReady !== false}
+        pendingVaultKeys={activeProject.pendingVaultKeys ?? 0}
+      />
+
       <ProjectSecretsHeader
         projectName={activeProject.name}
         secretCount={secretPage.total}

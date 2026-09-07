@@ -18,6 +18,7 @@ from app.db.models import (
     Project,
     ProjectMember,
     ProjectTag,
+    ProjectVaultKey,
     RoleEnum,
     Secret,
     User,
@@ -54,9 +55,7 @@ def list_projects_for_user(db: Session, user_id: str) -> List[Dict]:
     project_ids = [p.id for p in projects]
 
     all_tags = db.execute(
-        select(ProjectTag.project_id, ProjectTag.tag).where(
-            ProjectTag.project_id.in_(project_ids)
-        )
+        select(ProjectTag.project_id, ProjectTag.tag).where(ProjectTag.project_id.in_(project_ids))
     ).all()
     tags_map: Dict = {}
     for pid, t in all_tags:
@@ -98,6 +97,49 @@ def list_projects_for_user(db: Session, user_id: str) -> List[Dict]:
         ).all()
     )
 
+    # Zero-knowledge mimaride bir uye, proje anahtari kendisi icin sarilana
+    # kadar hicbir siri COZEMEZ. Arayuz bunu sessizce bos liste olarak
+    # gostermesin diye durumu ozetle birlikte donuyoruz.
+    own_vault_project_ids = set(
+        db.execute(
+            select(ProjectVaultKey.project_id).where(
+                ProjectVaultKey.project_id.in_(project_ids),
+                ProjectVaultKey.user_id == user_uuid,
+            )
+        ).scalars()
+    )
+
+    admin_project_ids = {
+        pid
+        for pid in db.execute(
+            select(ProjectMember.project_id).where(
+                ProjectMember.project_id.in_(project_ids),
+                ProjectMember.user_id == user_uuid,
+                ProjectMember.role == RoleEnum.admin,
+            )
+        ).scalars()
+    }
+
+    # Anahtar bekleyen uye sayisi yalnizca projeyi yoneten kisiyi ilgilendirir;
+    # digerlerine 0 doner (baska uyelerin durumunu sizdirmayalim).
+    pending_map: Dict = {}
+    if admin_project_ids:
+        member_rows = db.execute(
+            select(ProjectMember.project_id, ProjectMember.user_id).where(
+                ProjectMember.project_id.in_(admin_project_ids)
+            )
+        ).all()
+        key_rows = set(
+            db.execute(
+                select(ProjectVaultKey.project_id, ProjectVaultKey.user_id).where(
+                    ProjectVaultKey.project_id.in_(admin_project_ids)
+                )
+            ).all()
+        )
+        for pid, uid in member_rows:
+            if (pid, uid) not in key_rows:
+                pending_map[pid] = pending_map.get(pid, 0) + 1
+
     output: List[Dict] = []
     for project in projects:
         prod_env_id = prod_env_map.get(project.id)
@@ -110,6 +152,8 @@ def list_projects_for_user(db: Session, user_id: str) -> List[Dict]:
                 "tags": tags_map.get(project.id, []),
                 "keyCount": key_count_map.get(project.id, 0),
                 "prodAccess": prod_access,
+                "vaultKeyReady": project.id in own_vault_project_ids,
+                "pendingVaultKeys": pending_map.get(project.id, 0),
             }
         )
 
@@ -154,9 +198,7 @@ def _batch_project_details(db: Session, projects: List[Project]) -> List[Dict]:
     project_ids = [p.id for p in projects]
 
     all_tags = db.execute(
-        select(ProjectTag.project_id, ProjectTag.tag).where(
-            ProjectTag.project_id.in_(project_ids)
-        )
+        select(ProjectTag.project_id, ProjectTag.tag).where(ProjectTag.project_id.in_(project_ids))
     ).all()
     tags_map: Dict = {}
     for pid, t in all_tags:

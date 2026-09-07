@@ -12,6 +12,11 @@ class ProjectSummaryOut(BaseModel):
     tags: List[str]
     keyCount: int
     prodAccess: bool
+    # Proje anahtari bu kullanici icin sarilmis mi. False ise kullanici
+    # projedeki hicbir siri cozemez; arayuz bunu aciklamali.
+    vaultKeyReady: bool = True
+    # Anahtar bekleyen uye sayisi. Yalnizca projeyi yoneten kisi icin dolu.
+    pendingVaultKeys: int = 0
 
 
 # ---------------------------------------------------------------------------
