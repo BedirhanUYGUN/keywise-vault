@@ -1,5 +1,10 @@
 """Plan kotalari.
 
+**Su an hicbir sinir uygulanmiyor.** Odeme entegrasyonu yok; kimse kendi kendine
+plan yukseltemedigi icin bir siniri devreye almak, urunun kendi davet akisini
+kilitlemek olurdu. Sinirlar odeme yontemi eklendiginde `PLANS` icindeki iki
+sayiyi doldurarak acilir; olcum, zorlama ve arayuz zaten yerinde.
+
 Kota sinirlari **backend'de** uygulanir; arayuzde butonu gizlemek yeterli degil
 cunku API dogrudan cagrilabilir (CLI, MCP, script).
 
@@ -31,8 +36,10 @@ class PlanLimits:
 FREE_PLAN = "free"
 TEAM_PLAN = "team"
 
+# `None` = sinirsiz. Odeme gelene kadar iki plan da sinirsiz; ayrim ileride
+# fiyatlandirma icin hazir dursun diye korunuyor.
 PLANS: Dict[str, PlanLimits] = {
-    FREE_PLAN: PlanLimits(label="Ücretsiz", max_members=1, max_secrets=25),
+    FREE_PLAN: PlanLimits(label="Ücretsiz", max_members=None, max_secrets=None),
     TEAM_PLAN: PlanLimits(label="Ekip", max_members=None, max_secrets=None),
 }
 

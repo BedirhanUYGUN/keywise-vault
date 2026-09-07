@@ -1,10 +1,16 @@
 """Plan kotasi testleri (Faz 3).
 
-Kota **backend'de** uygulanmali: arayuzde butonu gizlemek yetmez, ayni uclar
-CLI ve MCP uzerinden de cagriliyor.
+Iki ayri sey test ediliyor:
 
-Olculen iki kaynak: organizasyondaki kullanici sayisi ve organizasyonun
-projelerindeki sir sayisi.
+1. **Bugunku politika**: hicbir plan sinirli degil. Odeme entegrasyonu olmadigi
+   icin kimse kendi kendine yukseltemez; bir sinir koymak urunun kendi davet
+   akisini kilitlerdi.
+2. **Mekanizma**: sinir tanimlandiginda gercekten uygulaniyor mu. Bu testler
+   sinirlari gecici olarak doldurur; odeme geldiginde `PLANS` icindeki iki
+   sayiyi degistirmenin yeterli oldugunu bilerek yaziyoruz.
+
+Kota **backend'de** uygulanir: arayuzde butonu gizlemek yetmez, ayni uclar CLI
+ve MCP uzerinden de cagriliyor.
 """
 
 from tests.conftest import (
@@ -18,7 +24,7 @@ from tests.conftest import (
 )
 
 from app.db.models.enums import RoleEnum
-from app.services.policies.quota_policy import PLANS, FREE_PLAN, limits_for
+from app.services.policies.quota_policy import FREE_PLAN, PLANS, PlanLimits, limits_for
 
 
 def _encrypted_value(label: str):
@@ -47,16 +53,64 @@ def _create_secret(client, token, slug, key_name):
     )
 
 
+def _sinirli_plan(monkeypatch, *, uye=None, sir=None):
+    """Ucretsiz plani gecici olarak sinirlar (mekanizma testleri icin)."""
+    monkeypatch.setitem(
+        PLANS, FREE_PLAN, PlanLimits(label="Ücretsiz", max_members=uye, max_secrets=sir)
+    )
+
+
+# ---------------------------------------------------------------------------
+# 1) Bugunku politika: sinir yok
+# ---------------------------------------------------------------------------
+
+
+class TestVarsayilanPolitika:
+    def test_hicbir_plan_sinirli_degil(self):
+        """Odeme entegrasyonu gelene kadar iki plan da sinirsiz olmali.
+
+        Bu test bilincli bir urun kararini sabitler: biri yanlislikla sinir
+        koyarsa burada kirmizi yanar ve karar tekrar konusulur.
+        """
+        for plan_adi, limits in PLANS.items():
+            assert limits.max_members is None, plan_adi
+            assert limits.max_secrets is None, plan_adi
+
+    def test_ucretsiz_hesap_ekip_arkadasi_ekleyebilir(self, client, db):
+        _make_user(db, email="admin@test.com", plan="free")
+        token = _login(client, "admin@test.com")
+
+        resp = client.post(
+            "/users",
+            json={
+                "email": "ikinci@test.com",
+                "displayName": "Ikinci",
+                "password": "Sifre123!",
+            },
+            headers=_auth_header(token),
+        )
+        assert resp.status_code == 201, resp.text
+
+    def test_ucretsiz_hesap_kayit_sayisinda_sinirlanmaz(self, client, db):
+        admin = _make_user(db, email="admin@test.com", plan="free")
+        project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
+        _assign_member(db, project_id=project.id, user_id=admin.id, role=RoleEnum.admin)
+        token = _login(client, "admin@test.com")
+
+        for ad in ("BIR", "IKI", "UC", "DORT", "BES"):
+            assert _create_secret(client, token, "proj", ad).status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# 2) Mekanizma: sinir tanimlanirsa uygulaniyor mu
+# ---------------------------------------------------------------------------
+
+
 class TestPlanLimits:
     def test_bilinmeyen_plan_ucretsize_duser(self):
-        """Guvenli taraf: tanimsiz plan adi sinirsiz erisim vermemeli."""
+        """Guvenli taraf: tanimsiz plan adi kendi basina sinirsizlik vermemeli."""
         assert limits_for("boyle-bir-plan-yok") is PLANS[FREE_PLAN]
         assert limits_for(None) is PLANS[FREE_PLAN]
-
-    def test_ekip_planinda_sinir_yok(self):
-        limits = limits_for("team")
-        assert limits.max_members is None
-        assert limits.max_secrets is None
 
 
 class TestSecretQuota:
@@ -67,19 +121,19 @@ class TestSecretQuota:
         return admin, project, _login(client, "admin@test.com")
 
     def test_sinir_dolunca_yeni_kayit_reddedilir(self, client, db, monkeypatch):
-        # Sinira hizli ulasmak icin ucretsiz plan gecici olarak 2 kayda cekildi.
-        monkeypatch.setitem(PLANS, FREE_PLAN, limits_for(FREE_PLAN).__class__("Ücretsiz", 1, 2))
+        _sinirli_plan(monkeypatch, uye=1, sir=2)
         _, _, token = self._proje(client, db)
 
         assert _create_secret(client, token, "proj", "BIR").status_code == 200
         assert _create_secret(client, token, "proj", "IKI").status_code == 200
 
         resp = _create_secret(client, token, "proj", "UC")
+        # 402: kullanici yetkili ama plani yetmiyor (403 "yetkin yok" demek olurdu).
         assert resp.status_code == 402, resp.text
         assert "Ücretsiz" in resp.json()["detail"]
 
-    def test_ekip_planinda_sinir_uygulanmaz(self, client, db, monkeypatch):
-        monkeypatch.setitem(PLANS, FREE_PLAN, limits_for(FREE_PLAN).__class__("Ücretsiz", 1, 2))
+    def test_sinirsiz_planda_kontrol_devreye_girmez(self, client, db, monkeypatch):
+        _sinirli_plan(monkeypatch, uye=1, sir=2)
         _, _, token = self._proje(client, db, plan="team")
 
         for ad in ("BIR", "IKI", "UC", "DORT"):
@@ -87,8 +141,8 @@ class TestSecretQuota:
 
 
 class TestMemberQuota:
-    def test_ucretsiz_planda_ikinci_kullanici_acilamaz(self, client, db):
-        """Ücretsiz plan tek kişiliktir; ekip kurmak yükseltme gerektirir."""
+    def test_uye_siniri_dolunca_kullanici_acilamaz(self, client, db, monkeypatch):
+        _sinirli_plan(monkeypatch, uye=1)
         _make_user(db, email="admin@test.com", plan="free")
         token = _login(client, "admin@test.com")
 
@@ -103,23 +157,9 @@ class TestMemberQuota:
         )
         assert resp.status_code == 402, resp.text
 
-    def test_ekip_planinda_kullanici_acilir(self, client, db):
-        _make_user(db, email="admin@test.com", plan="team")
-        token = _login(client, "admin@test.com")
-
-        resp = client.post(
-            "/users",
-            json={
-                "email": "ikinci@test.com",
-                "displayName": "Ikinci",
-                "password": "Sifre123!",
-            },
-            headers=_auth_header(token),
-        )
-        assert resp.status_code == 201, resp.text
-
-    def test_kota_dolu_organizasyona_davetle_girilemez(self, client, db):
-        """Plan sınırı davet üzerinden sessizce aşılabilmemeli."""
+    def test_uye_siniri_davetle_asilamaz(self, client, db, monkeypatch):
+        """Sinir davet uzerinden sessizce asilabilmemeli."""
+        _sinirli_plan(monkeypatch, uye=1)
         sahip = _make_user(db, email="owner@test.com", plan="free")
         project = _make_project(db, slug="nova", name="Nova", created_by=str(sahip.id))
         _assign_member(db, project_id=project.id, user_id=sahip.id, role=RoleEnum.admin)
@@ -139,8 +179,13 @@ class TestMemberQuota:
         assert "Ücretsiz" in resp.json()["detail"]
 
 
+# ---------------------------------------------------------------------------
+# 3) Kullanim ozeti
+# ---------------------------------------------------------------------------
+
+
 class TestQuotaSnapshot:
-    def test_kullanim_ve_sinir_birlikte_doner(self, client, db):
+    def test_kullanim_sayilari_dogru_doner(self, client, db):
         admin = _make_user(db, email="admin@test.com", plan="free")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id, role=RoleEnum.admin)
@@ -151,26 +196,30 @@ class TestQuotaSnapshot:
         assert resp.status_code == 200, resp.text
         body = resp.json()
         assert body["plan"] == "free"
-        assert body["members"] == {"used": 1, "limit": 1}
-        assert body["secrets"]["used"] == 1
-        assert body["secrets"]["limit"] == 25
+        # Sinir yok ama kullanim yine de gorunur: kullanici ne kadar sey
+        # sakladigini bilmek istiyor.
+        assert body["members"] == {"used": 1, "limit": None}
+        assert body["secrets"] == {"used": 1, "limit": None}
 
-    def test_ekip_planinda_sinir_null_doner(self, client, db):
+    def test_uye_sayisi_organizasyon_kapsaminda(self, client, db):
         sahip = _make_user(db, email="owner@test.com", plan="team")
         _make_user(db, email="uye@test.com", organization=_org_of(db, sahip))
+        # Baska bir kiracinin kullanicisi sayima girmemeli.
+        _make_user(db, email="yabanci@baska.com")
         token = _login(client, "owner@test.com")
 
         body = client.get("/me/quota", headers=_auth_header(token)).json()
-        assert body["plan"] == "team"
-        assert body["members"] == {"used": 2, "limit": None}
-        assert body["secrets"]["limit"] is None
+        assert body["members"]["used"] == 2
 
-    def test_plan_degisince_sinir_da_degisir(self, client, db):
+    def test_sinir_tanimliysa_ozette_gorunur(self, client, db, monkeypatch):
+        _sinirli_plan(monkeypatch, uye=3, sir=25)
         admin = _make_user(db, email="admin@test.com", plan="free")
         token = _login(client, "admin@test.com")
-        assert client.get("/me/quota", headers=_auth_header(token)).json()["plan"] == "free"
+
+        body = client.get("/me/quota", headers=_auth_header(token)).json()
+        assert body["members"]["limit"] == 3
+        assert body["secrets"]["limit"] == 25
 
         _set_plan(db, admin, "team")
         body = client.get("/me/quota", headers=_auth_header(token)).json()
-        assert body["plan"] == "team"
         assert body["members"]["limit"] is None

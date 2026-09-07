@@ -91,7 +91,11 @@ export function PlanUsageCard() {
             </p>
             <UsageRow label="Kullanıcı" usage={quota.members} />
             <UsageRow label="Kayıt" usage={quota.secrets} />
-            {(quota.members.limit !== null || quota.secrets.limit !== null) && (
+            {quota.members.limit === null && quota.secrets.limit === null ? (
+              <p className="text-sm text-[var(--muted-foreground)]">
+                Şu an kullanıcı ve kayıt sayısında bir sınır uygulanmıyor.
+              </p>
+            ) : (
               <p className="text-sm text-[var(--muted-foreground)]">
                 Sınıra ulaştığınızda yeni kayıt ekleyemez veya ekip arkadaşı davet
                 edemezsiniz. Plan yükseltmek için bizimle iletişime geçin.

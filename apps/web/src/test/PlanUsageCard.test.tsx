@@ -44,8 +44,9 @@ describe("PlanUsageCard", () => {
     await waitFor(() => expect(screen.getByText("Ekip")).toBeInTheDocument());
     expect(screen.getByText("4 · sınırsız")).toBeInTheDocument();
     expect(screen.getByText("120 · sınırsız")).toBeInTheDocument();
-    // Sinir yoksa uyari metni de olmamali.
+    // Sinir yoksa paywall metni degil, durumu anlatan cumle gorunmeli.
     expect(screen.queryByText(/Sınıra ulaştığınızda/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/bir sınır uygulanmıyor/i)).toBeInTheDocument();
   });
 
   it("kota okunamazsa hatayi gosterir", async () => {
