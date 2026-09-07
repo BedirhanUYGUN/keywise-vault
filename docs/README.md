@@ -24,6 +24,7 @@ Mevcut belge kategorileri:
 - [`adr/007-service-layer-and-policy-object-refactor.md`](adr/007-service-layer-and-policy-object-refactor.md) — Service layer + ProjectAccessPolicy + repository split (mevcut backend mimarisinin temeli)
 - [`adr/008-account-type-personal-company-split.md`](adr/008-account-type-personal-company-split.md) — Bireysel/Company hesap ayrimi (account_type, nav + route gating)
 - [`adr/009-single-password-vault-and-recovery-key.md`](adr/009-single-password-vault-and-recovery-key.md) — Tek sifre modeli (zkn-v2), kurtarma anahtari, cihazda kalici vault
+- [`adr/010-organization-tenant-and-single-authority.md`](adr/010-organization-tenant-and-single-authority.md) — Organizasyon kiraci modeli, global rolun kaldirilmasi, capraz kiraci sozlesme testi
 
 ## Kilavuzlar
 
