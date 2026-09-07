@@ -216,6 +216,18 @@ def _organization_is_empty(db: Session, organization_id, except_user_id) -> bool
     return baska_kullanici is None
 
 
+def _assert_target_org_has_room(db: Session, organization_id) -> None:
+    """Hedef organizasyonda uye kotasi kaldi mi (yoksa ValueError)."""
+    from app.services.policies.quota_policy import QuotaPolicy
+
+    from app.core.errors import QuotaExceededAppError
+
+    try:
+        QuotaPolicy(db).assert_can_add_member(organization_id)
+    except QuotaExceededAppError as exc:
+        raise ValueError(exc.public_message) from exc
+
+
 def join_project_by_invite(db: Session, *, user: User, code: str) -> Project:
     """Daveti dogrular ve kullaniciyi projeye viewer olarak ekler.
 
@@ -256,6 +268,9 @@ def join_project_by_invite(db: Session, *, user: User, code: str) -> Project:
     # bir organizasyona gecis, ancak mevcut hesap bombosken guvenlidir; aksi
     # halde kendi projelerine erisimini kaybederdi.
     if project.organization_id and project.organization_id != user.organization_id:
+        # Hedef organizasyonun uye kotasi dolu ise katilim reddedilir; aksi
+        # halde plan siniri davet uzerinden sessizce asilabilirdi.
+        _assert_target_org_has_room(db, project.organization_id)
         if not _organization_is_empty(db, user.organization_id, user.id):
             raise PermissionError(
                 "Bu davet başka bir organizasyona ait. Mevcut hesabınızda projeler "

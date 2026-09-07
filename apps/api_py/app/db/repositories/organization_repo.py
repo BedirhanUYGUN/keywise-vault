@@ -76,7 +76,16 @@ def is_organization_owner(db: Session, user_id: str, organization_id) -> bool:
         uid = uuid.UUID(str(user_id))
     except ValueError:
         return False
-    owner = db.scalar(
-        select(Organization.owner_user_id).where(Organization.id == organization_id)
-    )
+    owner = db.scalar(select(Organization.owner_user_id).where(Organization.id == organization_id))
     return owner is not None and owner == uid
+
+
+def organization_id_for_project(db: Session, project_slug: str):
+    """Projenin ait oldugu organizasyon kimligi (bulunamazsa None)."""
+    from app.db.models import Project
+    from app.db.repositories.domain_repo import resolve_project_id
+
+    project_id = resolve_project_id(db, project_slug)
+    if project_id is None:
+        return None
+    return db.scalar(select(Project.organization_id).where(Project.id == project_id))

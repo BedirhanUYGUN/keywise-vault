@@ -30,6 +30,13 @@ vi.mock("@core/api/client", () => ({
   changeCredentials: (...args: unknown[]) => mockChangeCredentials(...args),
   fetchVaultProfile: (...args: unknown[]) => mockFetchVaultProfile(...args),
   upgradeAccountToCompany: (...args: unknown[]) => mockUpgradeAccount(...args),
+  fetchQuota: () =>
+    Promise.resolve({
+      plan: "free",
+      planLabel: "Ücretsiz",
+      members: { used: 1, limit: 1 },
+      secrets: { used: 0, limit: 25 },
+    }),
 }));
 
 vi.mock("@core/crypto/vaultSession", () => ({

@@ -13,6 +13,7 @@ from app.db.repositories.audit_repo import (
     list_user_scoped_activity,
 )
 from app.db.repositories.project_repo import list_project_ids_for_user
+from app.services.policies import QuotaPolicy
 from app.services.vault_service import VaultService
 from app.db.repositories.users_repo import (
     get_active_session_by_id,
@@ -131,6 +132,19 @@ def update_profile(
     db.commit()
     db.refresh(user)
     return user_profile_response(user, db)
+
+
+@router.get("/quota")
+def get_quota(
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    """Organizasyonun plan kullanimi.
+
+    Arayuz sinira yaklasildiginda uyarabilsin diye kullanim ve limit birlikte
+    doner. `limit` alani null ise o kaynak sinirsizdir.
+    """
+    return QuotaPolicy(db).snapshot(user.organization_id)
 
 
 @router.post("/account-type/company")

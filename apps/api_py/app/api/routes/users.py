@@ -11,6 +11,7 @@ from app.db.repositories.organization_repo import (
     is_organization_owner,
 )
 from app.db.repositories.users_repo import create_user, list_users, update_user
+from app.services.policies import QuotaPolicy
 from app.schemas.users import UserCreateRequest, UserOut, UserUpdateRequest
 
 
@@ -44,6 +45,7 @@ def create_new_user(
     db: Session = Depends(get_db_session),
 ):
     _assert_org_owner(db, user)
+    QuotaPolicy(db).assert_can_add_member(user.organization_id)
     try:
         # Acilan hesap, acan kisinin organizasyonuna girer.
         created = create_user(
@@ -65,9 +67,7 @@ def create_new_user(
         db.commit()
         return created
     except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
 
 @router.patch("/{user_id}", response_model=UserOut)
@@ -82,9 +82,7 @@ def patch_user(
     # sizdirmamak icin 404.
     hedef_org = get_organization_id(db, user_id)
     if hedef_org is None or hedef_org != user.organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
     data = payload.model_dump(exclude_unset=True)
     updated = update_user(
@@ -95,9 +93,7 @@ def patch_user(
         password=data.get("password"),
     )
     if not updated:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     action = "user_disabled" if data.get("isActive") is False else "user_updated"
     add_audit_event(
         db,

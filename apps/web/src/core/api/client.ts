@@ -49,6 +49,7 @@ export {
   updatePreferences,
   updateProfile,
   upgradeAccountToCompany,
+  fetchQuota,
   fetchSessions,
   revokeSession,
   revokeAllSessions,
@@ -119,4 +120,5 @@ export type { InviteAcceptResult } from "./organizationsApi";
 
 
 export { reportClientError } from "./errorReporting";
+export type { QuotaSnapshot, QuotaUsage } from "./meApi";
 export type { ClientErrorReport } from "./errorReporting";

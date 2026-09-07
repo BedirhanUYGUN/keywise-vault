@@ -234,6 +234,7 @@ def _make_user(
     is_active: bool = True,
     email_verified: bool = True,
     organization: "Organization | None" = None,
+    plan: str = "team",
 ) -> User:
     """Test kullanicisi olusturur.
 
@@ -259,6 +260,9 @@ def _make_user(
             name=display_name,
             slug=f"{email.split('@')[0]}-{str(user.id)[:8]}",
             owner_user_id=user.id,
+            # Testler varsayilan olarak kotadan bagimsiz olmali; plan sinirlarini
+            # dogrulayan testler orgu acikca `free`'ye cekiyor (`_set_plan`).
+            plan=plan,
         )
         db.add(org)
         db.flush()
@@ -273,6 +277,14 @@ def _make_user(
 def _org_of(db: Session, user: User) -> Organization:
     """Kullanicinin organizasyonu (ayni kiraciya ikinci kullanici eklemek icin)."""
     return db.get(Organization, user.organization_id)
+
+
+def _set_plan(db: Session, user: User, plan: str) -> None:
+    """Kullanicinin organizasyonunu belirtilen plana ceker (kota testleri icin)."""
+    org = db.get(Organization, user.organization_id)
+    org.plan = plan
+    db.add(org)
+    db.commit()
 
 
 def _make_project(

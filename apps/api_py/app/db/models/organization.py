@@ -32,6 +32,12 @@ class Organization(Base):
         ForeignKey("users.id", ondelete="SET NULL", use_alter=True),
         nullable=True,
     )
+    # Plan adi (`free` | `team`). Sinirlar kodda tanimli (`quota_policy`), veritabaninda
+    # degil: plan basina limit tablosu tutmak, tek fiyat listesi olan bir urunde
+    # gereksiz bir yonetim yuzeyi acardi.
+    plan: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="free", server_default="free"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

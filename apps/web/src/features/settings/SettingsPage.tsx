@@ -21,6 +21,7 @@ import {
   type VaultLockMode,
 } from "@core/crypto/vaultSession";
 import { RecoveryKitModal } from "@core/vault/RecoveryKitModal";
+import { PlanUsageCard } from "./PlanUsageCard";
 import { formatDateTimeTr } from "@core/format";
 import type { SessionInfo } from "@core/types";
 import { useAppUi } from "@core/ui/AppUiContext";
@@ -327,6 +328,8 @@ export function SettingsPage() {
 
         {/* Profil Tab */}
         <TabsContent value="profil" className="space-y-4">
+          <PlanUsageCard />
+
           {user?.accountType !== "company" && (
             <Card className="border-brand-500/30">
               <CardHeader>

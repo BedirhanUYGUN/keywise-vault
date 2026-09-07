@@ -121,3 +121,17 @@ export async function upgradeAccountToCompany(): Promise<User> {
     await request<MeResponse>("/me/account-type/company", { method: "POST" }),
   );
 }
+
+export type QuotaUsage = { used: number; limit: number | null };
+
+export type QuotaSnapshot = {
+  plan: string;
+  planLabel: string;
+  members: QuotaUsage;
+  secrets: QuotaUsage;
+};
+
+/** Organizasyonun plan kullanimi; `limit` null ise o kaynak sinirsizdir. */
+export function fetchQuota() {
+  return request<QuotaSnapshot>("/me/quota");
+}

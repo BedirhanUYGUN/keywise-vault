@@ -43,6 +43,18 @@ class ConflictAppError(AppError):
     code = "CONFLICT"
 
 
+class QuotaExceededAppError(AppError):
+    """Plan siniri asildi.
+
+    402 secildi: 403 "yetkin yok" demek olurdu, oysa kullanici yetkili ama
+    plani yetmiyor. Istemci bu ikisini ayirt edip farkli mesaj gosterebilmeli.
+    """
+
+    status_code = 402
+    code = "QUOTA_EXCEEDED"
+    public_message = "Plan sinirina ulasildi."
+
+
 class ExternalServiceAppError(AppError):
     status_code = 502
     code = "EXTERNAL_SERVICE_ERROR"

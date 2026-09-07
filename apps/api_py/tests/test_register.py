@@ -2,7 +2,14 @@ from types import SimpleNamespace
 
 from sqlalchemy import select
 
-from app.db.models import AccountTypeEnum, ProjectInvite, ProjectMember, RoleEnum, User
+from app.db.models import (
+    AccountTypeEnum,
+    Organization,
+    ProjectInvite,
+    ProjectMember,
+    RoleEnum,
+    User,
+)
 from tests.conftest import _make_user
 
 
@@ -96,6 +103,15 @@ class TestRegister:
         )
         assert owner_resp.status_code == 201
         invite_code = owner_resp.json()["inviteCode"]
+
+        # Kayitla acilan organizasyon `free` plana duser ve ucretsiz planda tek
+        # kullanici olabilir. Bu test davet akisini olcuyor, kotayi degil:
+        # organizasyona yer aciyoruz. Kota davranisi test_quota.py'de.
+        owner = db.scalar(select(User).where(User.email == "owner@test.com"))
+        org = db.get(Organization, owner.organization_id)
+        org.plan = "team"
+        db.add(org)
+        db.commit()
 
         join_resp = client.post(
             "/auth/register",
