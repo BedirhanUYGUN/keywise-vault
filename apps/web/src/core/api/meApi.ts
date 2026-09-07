@@ -8,6 +8,8 @@ export type MeResponse = {
   name: string;
   role: Role;
   accountType?: AccountType;
+  organizationId?: string | null;
+  isOwner?: boolean;
   assignments: Assignment[];
   preferences: UserPreferences;
 };
@@ -25,6 +27,8 @@ export function mapMeResponse(response: MeResponse): User {
     name: response.name,
     role: response.role,
     accountType: response.accountType,
+    organizationId: response.organizationId ?? null,
+    isOwner: response.isOwner ?? false,
     assignments: response.assignments,
     preferences: response.preferences ?? {},
   };

@@ -22,6 +22,8 @@ export type Project = {
 export type Assignment = {
   projectId: string;
   prodAccess: boolean;
+  /** Bu projedeki rol. Eski oturum payload'larinda bulunmayabilir. */
+  role?: Role;
 };
 
 export type UserPreferences = {
@@ -33,12 +35,30 @@ export type User = {
   id: string;
   email: string;
   name: string;
+  /**
+   * Geriye uyumluluk icin duruyor; YETKI KAYNAGI DEGIL. Organizasyon seviyesi
+   * icin `isOwner`, proje seviyesi icin `assignments[].role` kullanilir.
+   */
   role: Role;
   /** Eski oturum payload'larinda bulunmayabilir; yoklugu "personal" sayilir. */
   accountType?: AccountType;
+  /** Kiraci kimligi. Eski payload'larda yok. */
+  organizationId?: string | null;
+  /** Organizasyon sahibi mi: org ayarlari, kullanici yonetimi, denetim kaydi. */
+  isOwner?: boolean;
   assignments: Assignment[];
   preferences: UserPreferences;
 };
+
+/** Kullanicinin belirli bir projedeki rolu (yoksa uye degildir). */
+export function projectRoleOf(user: User, projectId: string): Role | undefined {
+  return user.assignments.find((a) => a.projectId === projectId)?.role;
+}
+
+/** En az bir projede admin mi (ekip yonetimi ekranini gorebilir mi). */
+export function managesAnyProject(user: User): boolean {
+  return user.assignments.some((a) => a.role === "admin");
+}
 
 export type Secret = {
   id: string;

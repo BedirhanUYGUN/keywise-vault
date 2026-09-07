@@ -33,6 +33,8 @@ type MeResponse = {
   name: string;
   role: Role;
   accountType?: AccountType;
+  organizationId?: string | null;
+  isOwner?: boolean;
   assignments: Assignment[];
   preferences: UserPreferences;
 };

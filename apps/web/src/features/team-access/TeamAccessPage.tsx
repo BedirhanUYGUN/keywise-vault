@@ -26,7 +26,15 @@ import { getProjectVaultKey } from "@core/crypto/vaultSession";
 import { wrapProjectVaultKey } from "@core/crypto/vaultIdentity";
 import { formatDateTimeTr } from "@core/format";
 import { useProjectData } from "@core/projects/ProjectDataContext";
-import type { Environment, Invite, ManagedUser, ProjectDetail, Role, ServiceTokenInfo } from "@core/types";
+import {
+  managesAnyProject,
+  type Environment,
+  type Invite,
+  type ManagedUser,
+  type ProjectDetail,
+  type Role,
+  type ServiceTokenInfo,
+} from "@core/types";
 import { useAppUi } from "@core/ui/AppUiContext";
 import { Badge } from "@core/ui/Badge";
 import { Button } from "@core/ui/Button";
@@ -100,7 +108,9 @@ export function TeamAccessPage() {
     try {
       const p = await fetchProjectDetails();
       setProjects(p);
-      if (user?.role === "admin") {
+      // Kullanici listesi artik org kapsamli; en az bir projeyi yoneten
+      // herkes uye ekleyebilmek icin ekip arkadaslarini gormeli.
+      if (user && managesAnyProject(user)) {
         const u = await fetchUsers();
         setAllUsers(u);
       } else {

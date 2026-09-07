@@ -87,7 +87,15 @@ vi.mock("@core/api/client", () => ({
 
 vi.mock("@core/auth/AuthContext", () => ({
   useAuth: () => ({
-    user: { id: "u1", email: "admin@test.com", name: "Admin", role: "admin", assignments: [], preferences: {} },
+    user: {
+      id: "u1",
+      email: "admin@test.com",
+      name: "Admin",
+      role: "admin",
+      isOwner: true,
+      assignments: [{ projectId: "p1", prodAccess: true, role: "admin" }],
+      preferences: {},
+    },
     loading: false,
   }),
 }));

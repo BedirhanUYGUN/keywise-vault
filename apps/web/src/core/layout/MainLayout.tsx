@@ -19,6 +19,7 @@ import {
   Moon,
   Sun,
 } from "lucide-react";
+import { managesAnyProject } from "../types";
 import { isCompanyAccount, visibleNavItemsFor } from "./navItems";
 
 const pageTitles: Record<string, string> = {
@@ -187,7 +188,7 @@ export function MainLayout() {
             <div className="flex flex-col truncate">
               <span className="truncate text-sm font-medium">{user.name}</span>
               <span className="text-xs text-[var(--muted-foreground)]">
-                {companyAccount ? user.role.toUpperCase() : "Bireysel"}
+                {companyAccount ? (user.isOwner ? "SAHİP" : "ÜYE") : "Bireysel"}
               </span>
             </div>
             <div className="flex items-center gap-1">
@@ -276,7 +277,7 @@ export function MainLayout() {
               <Keyboard className="h-4 w-4" />
             </button>
             {companyAccount && (
-              user.role === "viewer" ? (
+              !managesAnyProject(user) && !user.assignments.some((a) => a.role === "member") ? (
                 <span className="rounded-full bg-warning-500/15 px-2.5 py-0.5 text-xs font-medium text-warning-500">
                   Salt okunur
                 </span>

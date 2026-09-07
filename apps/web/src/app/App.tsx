@@ -1,7 +1,12 @@
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "@core/auth/AuthContext";
-import { RequireAuth, RequireCompanyAccount, RequireRole } from "@core/auth/RouteGuards";
+import {
+  RequireAuth,
+  RequireCompanyAccount,
+  RequireOrganizationOwner,
+  RequireProjectAdmin,
+} from "@core/auth/RouteGuards";
 import { MainLayout } from "@core/layout/MainLayout";
 import { ProjectDataProvider } from "@core/projects/ProjectDataContext";
 import { AppUiProvider } from "@core/ui/AppUiContext";
@@ -63,13 +68,13 @@ function App() {
                   <Route path="/import" element={<Navigate to="/projects" replace />} />
 
                   <Route element={<RequireCompanyAccount />}>
-                    <Route element={<RequireRole allowed={["admin", "member"]} />}>
+                    <Route element={<RequireProjectAdmin />}>
                       <Route path="/team-access" element={<Suspense fallback={<RouteFallback />}><TeamAccessPage /></Suspense>} />
                       <Route path="/organizations" element={<Navigate to="/team-access" replace />} />
                       <Route path="/project-manage" element={<Navigate to="/team-access" replace />} />
                     </Route>
 
-                    <Route element={<RequireRole allowed={["admin"]} />}>
+                    <Route element={<RequireOrganizationOwner />}>
                       <Route path="/users" element={<Suspense fallback={<RouteFallback />}><UsersPage /></Suspense>} />
                       <Route path="/audit" element={<Suspense fallback={<RouteFallback />}><AuditPage /></Suspense>} />
                     </Route>
