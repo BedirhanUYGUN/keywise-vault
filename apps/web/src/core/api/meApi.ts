@@ -1,4 +1,4 @@
-import type { AccountType, Assignment, Role, SessionInfo, User, UserPreferences } from "../types";
+import type { AccountType, Assignment, SessionInfo, User, UserPreferences } from "../types";
 import { request } from "./http";
 import type { VaultProfileUpsertPayload } from "./vaultApi";
 
@@ -6,7 +6,6 @@ export type MeResponse = {
   id: string;
   email: string;
   name: string;
-  role: Role;
   accountType?: AccountType;
   organizationId?: string | null;
   isOwner?: boolean;
@@ -25,7 +24,6 @@ export function mapMeResponse(response: MeResponse): User {
     id: response.id,
     email: response.email,
     name: response.name,
-    role: response.role,
     accountType: response.accountType,
     organizationId: response.organizationId ?? null,
     isOwner: response.isOwner ?? false,

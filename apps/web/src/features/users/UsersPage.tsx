@@ -2,29 +2,14 @@ import { useEffect, useState } from "react";
 import { Check, Pencil, Plus, Users, X } from "lucide-react";
 import { createUser, fetchUsers, updateUser } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
-import type { ManagedUser, Role } from "@core/types";
+import type { ManagedUser } from "@core/types";
 import { useAppUi } from "@core/ui/AppUiContext";
 import { Badge } from "@core/ui/Badge";
 import { Button } from "@core/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/ui/Card";
 import { Input } from "@core/ui/Input";
 import { Label } from "@core/ui/Label";
-import { Select } from "@core/ui/Select";
 import { Spinner } from "@core/ui/Spinner";
-
-const roleOptions: Role[] = ["admin", "member", "viewer"];
-
-const roleLabels: Record<Role, string> = {
-  admin: "Yönetici",
-  member: "Üye",
-  viewer: "İzleyici",
-};
-
-const roleBadgeVariant: Record<Role, "default" | "secondary" | "outline"> = {
-  admin: "default",
-  member: "secondary",
-  viewer: "outline",
-};
 
 export function UsersPage() {
   const { user } = useAuth();
@@ -38,14 +23,12 @@ export function UsersPage() {
   const [createForm, setCreateForm] = useState({
     email: "",
     displayName: "",
-    role: "member" as Role,
     password: "",
   });
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({
     displayName: "",
-    role: "member" as Role,
     password: "",
   });
 
@@ -79,11 +62,10 @@ export function UsersPage() {
       await createUser({
         email: createForm.email.trim(),
         displayName: createForm.displayName.trim(),
-        role: createForm.role,
         password: createForm.password,
       });
       setShowCreateForm(false);
-      setCreateForm({ email: "", displayName: "", role: "member", password: "" });
+      setCreateForm({ email: "", displayName: "", password: "" });
       showToast("Kullanıcı oluşturuldu", "success");
       await loadUsers();
     } catch (error) {
@@ -93,7 +75,7 @@ export function UsersPage() {
 
   const startEdit = (u: ManagedUser) => {
     setEditingId(u.id);
-    setEditForm({ displayName: u.displayName, role: u.role, password: "" });
+    setEditForm({ displayName: u.displayName, password: "" });
   };
 
   const handleUpdate = async () => {
@@ -103,7 +85,6 @@ export function UsersPage() {
       await updateUser({
         userId: editingId,
         displayName: editForm.displayName.trim() || undefined,
-        role: editForm.role,
         password: editForm.password.trim() || undefined,
       });
       setEditingId(null);
@@ -195,17 +176,6 @@ export function UsersPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Rol</Label>
-                <Select
-                  value={createForm.role}
-                  onChange={(e) => setCreateForm((p) => ({ ...p, role: e.target.value as Role }))}
-                >
-                  {roleOptions.map((r) => (
-                    <option key={r} value={r}>{roleLabels[r]}</option>
-                  ))}
-                </Select>
-              </div>
-              <div className="space-y-1.5">
                 <Label>Şifre</Label>
                 <Input
                   type="password"
@@ -280,18 +250,6 @@ export function UsersPage() {
                           className="h-8 text-sm"
                         />
                       </div>
-                      <div className="space-y-1.5">
-                        <Label className="text-xs">Rol</Label>
-                        <Select
-                          value={editForm.role}
-                          onChange={(e) => setEditForm((p) => ({ ...p, role: e.target.value as Role }))}
-                          className="h-8 text-sm"
-                        >
-                          {roleOptions.map((r) => (
-                            <option key={r} value={r}>{roleLabels[r]}</option>
-                          ))}
-                        </Select>
-                      </div>
                       <div className="flex gap-2">
                         <Button size="sm" onClick={() => void handleUpdate()}>
                           <Check className="h-3.5 w-3.5" />
@@ -313,9 +271,6 @@ export function UsersPage() {
                     <span className="text-sm text-[var(--muted-foreground)] truncate">
                       {u.email}
                     </span>
-                    <Badge variant={roleBadgeVariant[u.role]}>
-                      {roleLabels[u.role]}
-                    </Badge>
                     <Badge variant={u.isActive ? "success" : "secondary"}>
                       {u.isActive ? "Aktif" : "Deaktif"}
                     </Badge>

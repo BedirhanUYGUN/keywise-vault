@@ -1,11 +1,11 @@
-import type { ManagedUser, Role } from "../types";
+import type { ManagedUser } from "../types";
 import { request } from "./http";
 
 export function fetchUsers() {
   return request<ManagedUser[]>("/users");
 }
 
-export function createUser(params: { email: string; displayName: string; role: Role; password: string }) {
+export function createUser(params: { email: string; displayName: string; password: string }) {
   return request<ManagedUser>("/users", {
     method: "POST",
     body: params,
@@ -15,7 +15,6 @@ export function createUser(params: { email: string; displayName: string; role: R
 export function updateUser(params: {
   userId: string;
   displayName?: string;
-  role?: Role;
   isActive?: boolean;
   password?: string;
 }) {

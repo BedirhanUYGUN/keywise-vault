@@ -14,7 +14,6 @@ vi.mock("@core/auth/AuthContext", () => ({
       id: "u1",
       email: "ben@test.com",
       name: "Ben",
-      role: "member",
       accountType: "personal",
       assignments: [],
       preferences: {},

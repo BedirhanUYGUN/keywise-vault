@@ -16,9 +16,6 @@ class User(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     display_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    role: Mapped[RoleEnum] = mapped_column(
-        Enum(RoleEnum, name="role_type", native_enum=False), nullable=False
-    )
     # Kiraci siniri: her kullanici tam olarak bir organizasyona aittir.
     # Migration backfill'i tamamlanana kadar nullable; uygulama kodu her zaman
     # dolu bekler (kayit akisi kullaniciyla birlikte org olusturur).

@@ -22,8 +22,7 @@ from tests.conftest import (
     _auth_header,
     _login,
     _make_project,
-    _make_user,
-)
+    _make_user)
 
 from app.db.models.enums import RoleEnum
 
@@ -48,16 +47,13 @@ def _seed_tenant(
     email: str,
     display_name: str,
     slug: str,
-    key_name: str,
-    global_role: RoleEnum,
-) -> Dict:
+    key_name: str) -> Dict:
     """Tek bir kiraci kurar: sahibi + projesi + bir sirri.
 
-    `global_role`, bugunku `users.role` sutunudur. Gercek kayit akisi
-    (registration_service) yeni kullaniciya `member` verir; seed/`POST /users`
-    ile acilan hesaplar `admin` olur. Ikisi de test ediliyor.
+    Sahip kendi organizasyonunun sahibi ve projesinin admin uyesidir; gercek
+    kayit akisi da boyle calisir.
     """
-    owner = _make_user(db, email=email, display_name=display_name, role=global_role)
+    owner = _make_user(db, email=email, display_name=display_name)
     project = _make_project(db, slug=slug, name=slug, created_by=str(owner.id))
     _assign_member(db, project_id=project.id, user_id=owner.id, role=RoleEnum.admin)
 
@@ -74,8 +70,7 @@ def _seed_tenant(
             "tags": [],
             "notes": "",
         },
-        headers=_auth_header(token),
-    )
+        headers=_auth_header(token))
     assert resp.status_code == 200, resp.text
 
     return {
@@ -116,18 +111,14 @@ class TestCaprazKiraciVeriErisimi:
             email="ali@alfa-corp.com",
             display_name="Ali",
             slug="alfa-api",
-            key_name="ALFA_DB_PASSWORD",
-            global_role=RoleEnum.member,
-        )
+            key_name="ALFA_DB_PASSWORD")
         b = _seed_tenant(
             db,
             client,
             email="beril@beta-corp.com",
             display_name="Beril",
             slug="beta-api",
-            key_name="BETA_DB_PASSWORD",
-            global_role=RoleEnum.member,
-        )
+            key_name="BETA_DB_PASSWORD")
         return a, b
 
     def test_baska_kiracinin_sirlarini_listeleyemez(self, client, db):
@@ -152,8 +143,7 @@ class TestCaprazKiraciVeriErisimi:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(a["token"]),
-        )
+            headers=_auth_header(a["token"]))
         assert resp.status_code in (403, 404), resp.text
 
     def test_baska_kiracinin_sirrini_okuyamaz(self, client, db):
@@ -169,8 +159,7 @@ class TestCaprazKiraciVeriErisimi:
         resp = client.patch(
             f"/secrets/{b['secret_id']}",
             json={"notes": "ele gecirildi"},
-            headers=_auth_header(a["token"]),
-        )
+            headers=_auth_header(a["token"]))
         assert resp.status_code in (403, 404), resp.text
 
     def test_baska_kiracinin_sirrini_silemez(self, client, db):
@@ -191,8 +180,7 @@ class TestCaprazKiraciVeriErisimi:
         a, b = self._kiracilar(db, client)
         resp = client.post(
             f"/secrets/{b['secret_id']}/versions/1/restore",
-            headers=_auth_header(a["token"]),
-        )
+            headers=_auth_header(a["token"]))
         assert resp.status_code in (403, 404), resp.text
 
     def test_arama_baska_kiracinin_sirlarini_dondurmez(self, client, db):
@@ -217,8 +205,7 @@ class TestCaprazKiraciVeriErisimi:
             (
                 "POST",
                 f"/projects/manage/{proje_id}/members",
-                {"userId": str(a["owner"].id), "role": "admin"},
-            ),
+                {"userId": str(a["owner"].id), "role": "admin"}),
         ]
         for method, yol, govde in uclar:
             resp = client.request(
@@ -230,8 +217,7 @@ class TestCaprazKiraciVeriErisimi:
         a, b = self._kiracilar(db, client)
         resp = client.get(
             f"/projects/manage/{b['project'].id}/vault-members",
-            headers=_auth_header(a["token"]),
-        )
+            headers=_auth_header(a["token"]))
         assert resp.status_code in (403, 404), resp.text
         _assert_beta_izi_yok(resp, "GET /projects/manage/{id}/vault-members")
 
@@ -239,8 +225,7 @@ class TestCaprazKiraciVeriErisimi:
         a, b = self._kiracilar(db, client)
         resp = client.get(
             f"/projects/manage/{b['project'].id}/service-tokens",
-            headers=_auth_header(a["token"]),
-        )
+            headers=_auth_header(a["token"]))
         assert resp.status_code in (403, 404), resp.text
 
 
@@ -259,18 +244,14 @@ class TestCaprazKiraciDizini:
             email="ali@alfa-corp.com",
             display_name="Ali",
             slug="alfa-api",
-            key_name="ALFA_DB_PASSWORD",
-            global_role=RoleEnum.member,
-        )
+            key_name="ALFA_DB_PASSWORD")
         b = _seed_tenant(
             db,
             client,
             email="beril@beta-corp.com",
             display_name="Beril",
             slug="beta-api",
-            key_name="BETA_DB_PASSWORD",
-            global_role=RoleEnum.member,
-        )
+            key_name="BETA_DB_PASSWORD")
         return a, b
 
     def test_kullanici_listesi_baska_kiraciyi_icermez(self, client, db):
@@ -284,8 +265,7 @@ class TestCaprazKiraciDizini:
         resp = client.patch(
             f"/users/{b['owner'].id}",
             json={"isActive": False},
-            headers=_auth_header(a["token"]),
-        )
+            headers=_auth_header(a["token"]))
         assert resp.status_code in (403, 404), resp.text
 
 
@@ -294,11 +274,11 @@ class TestCaprazKiraciDizini:
 # ---------------------------------------------------------------------------
 
 
-class TestGlobalAdminKiraciSinirinaTabi:
-    """Bugun `users.role == admin` her seyi aciyor; SaaS'ta acmamali.
+class TestKiraciSiniriYonetimUclarinda:
+    """Yonetim uclari da kiraci sinirina tabidir.
 
-    Faz 1'de global rol kalkacagi icin bu testler o zaman anlamini korur:
-    A kiracisinin sahibi, ne unvanla olursa olsun B'yi goremez.
+    Bu uclar eskiden global `admin` roluyle korunuyordu ve o rol kiraci
+    tanimadigi icin bir kiracinin yoneticisi digerinin verisini goruyordu.
     """
 
     def _kiracilar(self, db, client):
@@ -308,18 +288,14 @@ class TestGlobalAdminKiraciSinirinaTabi:
             email="ali@alfa-corp.com",
             display_name="Ali",
             slug="alfa-api",
-            key_name="ALFA_DB_PASSWORD",
-            global_role=RoleEnum.admin,
-        )
+            key_name="ALFA_DB_PASSWORD")
         b = _seed_tenant(
             db,
             client,
             email="beril@beta-corp.com",
             display_name="Beril",
             slug="beta-api",
-            key_name="BETA_DB_PASSWORD",
-            global_role=RoleEnum.admin,
-        )
+            key_name="BETA_DB_PASSWORD")
         return a, b
 
     def test_denetim_kaydi_baska_kiraciyi_icermez(self, client, db):
@@ -345,15 +321,13 @@ class TestGlobalAdminKiraciSinirinaTabi:
         resp = client.patch(
             f"/projects/manage/{b['project'].id}",
             json={"name": "ele gecirildi"},
-            headers=_auth_header(a["token"]),
-        )
+            headers=_auth_header(a["token"]))
         assert resp.status_code in (403, 404), resp.text
 
     def test_baska_kiracinin_kasa_uyelerini_goremez(self, client, db):
         a, b = self._kiracilar(db, client)
         resp = client.get(
             f"/projects/manage/{b['project'].id}/vault-members",
-            headers=_auth_header(a["token"]),
-        )
+            headers=_auth_header(a["token"]))
         assert resp.status_code in (403, 404), resp.text
         _assert_beta_izi_yok(resp, "GET /projects/manage/{id}/vault-members")

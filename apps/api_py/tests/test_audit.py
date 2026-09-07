@@ -6,8 +6,7 @@ from tests.conftest import (
     _login,
     _make_project,
     _make_user,
-    _org_of,
-)
+    _org_of)
 
 from app.db.models import AuditEvent
 from app.db.models.enums import RoleEnum
@@ -24,7 +23,7 @@ def _encrypted_value(label: str):
 
 class TestAuditCopy:
     def test_copy_event_kaydedilir(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -42,37 +41,34 @@ class TestAuditCopy:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         secret_id = create_resp.json()["id"]
 
         # Copy event gonder
         resp = client.post(
             "/audit/copy",
             json={"projectId": "proj", "secretId": secret_id},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp.status_code == 200
         assert resp.json()["ok"] is True
         event = db.query(AuditEvent).filter(AuditEvent.action == "secret_copied").one()
         assert event.meta["secretName"] == "AWS_KEY"
 
     def test_project_id_olmadan_copy_event_reddedilir(self, client, db):
-        _make_user(db, email="member@test.com", role=RoleEnum.member)
+        _make_user(db, email="member@test.com")
         token = _login(client, "member@test.com")
 
         resp = client.post(
             "/audit/copy",
             json={"secretId": "00000000-0000-0000-0000-000000000001"},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
 
         assert resp.status_code == 400
 
     def test_erisim_olmayan_proje_icin_copy_engellenir(self, client, db):
-        _make_user(db, email="admin@test.com", role=RoleEnum.admin)
-        member = _make_user(db, email="member@test.com", role=RoleEnum.member)
-        admin = _make_user(db, email="admin2@test.com", role=RoleEnum.admin)
+        _make_user(db, email="admin@test.com")
+        member = _make_user(db, email="member@test.com")
+        admin = _make_user(db, email="admin2@test.com")
         project = _make_project(
             db, slug="gizli", name="Gizli", created_by=str(admin.id)
         )
@@ -81,14 +77,13 @@ class TestAuditCopy:
         resp = client.post(
             "/audit/copy",
             json={"projectId": "gizli", "secretId": "fake-id"},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp.status_code == 403
 
 
 class TestAuditList:
     def test_admin_audit_listeler(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -106,8 +101,7 @@ class TestAuditList:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
 
         resp = client.get("/audit", headers=_auth_header(token))
         assert resp.status_code == 200
@@ -121,20 +115,18 @@ class TestAuditList:
         Eskiden olcut global `admin` roluydu; o rol kiraci tanimadigi icin bir
         kiracinin admin'i digerinin denetim kaydini goruyordu.
         """
-        sahip = _make_user(db, email="owner@test.com", role=RoleEnum.admin)
+        sahip = _make_user(db, email="owner@test.com")
         _make_user(
             db,
             email="member@test.com",
-            role=RoleEnum.member,
-            organization=_org_of(db, sahip),
-        )
+            organization=_org_of(db, sahip))
         token = _login(client, "member@test.com")
 
         resp = client.get("/audit", headers=_auth_header(token))
         assert resp.status_code == 403
 
     def test_audit_filtreleme(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -152,8 +144,7 @@ class TestAuditList:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
 
         # Action filtresi
         resp = client.get("/audit?action=secret_created", headers=_auth_header(token))
@@ -167,7 +158,7 @@ class TestAuditList:
 
 class TestMyActivity:
     def test_activity_kullanicinin_kendi_event_lerini_doner(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -185,8 +176,7 @@ class TestMyActivity:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
 
         resp = client.get("/me/activity", headers=_auth_header(token))
         assert resp.status_code == 200
@@ -196,8 +186,8 @@ class TestMyActivity:
         assert events[0]["actor"] == "admin@test.com"
 
     def test_activity_member_olmadigi_projeyi_gormez(self, client, db):
-        other_admin = _make_user(db, email="other@test.com", role=RoleEnum.admin)
-        member = _make_user(db, email="member@test.com", role=RoleEnum.member)
+        other_admin = _make_user(db, email="other@test.com")
+        member = _make_user(db, email="member@test.com")
         secret_project = _make_project(
             db, slug="gizli", name="Gizli", created_by=str(other_admin.id)
         )
@@ -217,8 +207,7 @@ class TestMyActivity:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(other_token),
-        )
+            headers=_auth_header(other_token))
 
         # member 'gizli'ye uye degil; o event'i gormemeli
         member_token = _login(client, "member@test.com")
@@ -229,7 +218,7 @@ class TestMyActivity:
             assert event["projectId"] != "gizli"
 
     def test_activity_since_ile_yalniz_yeni_event_doner(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -246,8 +235,7 @@ class TestMyActivity:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
 
         baseline = client.get("/me/activity", headers=_auth_header(token))
         first_event_ts = baseline.json()[0]["occurredAt"]
@@ -255,8 +243,7 @@ class TestMyActivity:
         # Ayni timestamp ile since gecip yeni event olmadigini dogrula
         resp = client.get(
             f"/me/activity?since={first_event_ts}",
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp.status_code == 200
         assert resp.json() == []
 
@@ -266,7 +253,7 @@ class TestMyActivity:
 
 
     def test_secret_silme_eventi_secret_deleted_olarak_kaydedilir(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -283,8 +270,7 @@ class TestMyActivity:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         secret_id = create_resp.json()["id"]
 
         delete_resp = client.delete(f"/secrets/{secret_id}", headers=_auth_header(token))

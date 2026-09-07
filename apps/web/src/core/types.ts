@@ -35,11 +35,6 @@ export type User = {
   id: string;
   email: string;
   name: string;
-  /**
-   * Geriye uyumluluk icin duruyor; YETKI KAYNAGI DEGIL. Organizasyon seviyesi
-   * icin `isOwner`, proje seviyesi icin `assignments[].role` kullanilir.
-   */
-  role: Role;
   /** Eski oturum payload'larinda bulunmayabilir; yoklugu "personal" sayilir. */
   accountType?: AccountType;
   /** Kiraci kimligi. Eski payload'larda yok. */
@@ -124,7 +119,6 @@ export type ManagedUser = {
   id: string;
   email: string;
   displayName: string;
-  role: Role;
   isActive: boolean;
   createdAt: string;
 };

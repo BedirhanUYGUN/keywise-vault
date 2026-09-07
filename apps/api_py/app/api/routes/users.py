@@ -50,7 +50,6 @@ def create_new_user(
             db,
             email=payload.email,
             display_name=payload.displayName,
-            role=payload.role.value,
             password=payload.password,
             organization_id=user.organization_id,
         )
@@ -61,7 +60,7 @@ def create_new_user(
             action="user_created",
             target_type="user",
             target_id=created["id"],
-            metadata={"email": created["email"], "role": created["role"].value},
+            metadata={"email": created["email"]},
         )
         db.commit()
         return created
@@ -88,13 +87,10 @@ def patch_user(
         )
 
     data = payload.model_dump(exclude_unset=True)
-    role_raw = data.get("role")
-    role_value = getattr(role_raw, "value", role_raw)
     updated = update_user(
         db,
         user_id,
         display_name=data.get("displayName"),
-        role=role_value,
         is_active=data.get("isActive"),
         password=data.get("password"),
     )

@@ -306,13 +306,10 @@ def register_with_profile(
     else:
         user = None
 
-    user_role = RoleEnum.viewer if is_join_flow else RoleEnum.member
-
     if user is None:
         user = User(
             email=email,
             display_name=display_name,
-            role=user_role,
             account_type=account_type,
             password_hash=get_password_hash(payload.password),
             is_active=True,
@@ -385,7 +382,6 @@ def register_with_profile(
         userId=str(user.id),
         name=user.display_name,
         email=user.email,
-        role=user.role,
         projectId=project.slug,
         projectName=project.name,
         membershipRole=membership_role,

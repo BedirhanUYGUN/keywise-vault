@@ -59,8 +59,7 @@ class TestEmailConfigGate:
             db,
             email="pending@test.com",
             password="pass123",
-            email_verified=False,
-        )
+            email_verified=False)
         monkeypatch.setattr(
             "app.services.email_service.is_email_configured", lambda: False
         )

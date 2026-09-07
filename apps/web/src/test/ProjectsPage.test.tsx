@@ -91,7 +91,6 @@ vi.mock("@core/auth/AuthContext", () => ({
       id: "u1",
       email: "admin@test.com",
       name: "Admin",
-      role: "admin",
       isOwner: true,
       assignments: [{ projectId: "p1", prodAccess: true, role: "admin" }],
       preferences: {},

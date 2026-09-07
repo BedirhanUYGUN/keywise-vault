@@ -84,10 +84,6 @@ def user_profile_response(user, db: Session):
         "id": str(user.id),
         "email": user.email,
         "name": user.display_name,
-        # `role` geriye uyumluluk icin duruyor ama artik YETKI KAYNAGI DEGIL:
-        # org seviyesi icin `isOwner`, proje seviyesi icin `assignments[].role`
-        # kullanilir. Eski oturum payload'lari kirilmasin diye alan kaldi.
-        "role": user.role,
         "accountType": user.account_type,
         "organizationId": str(user.organization_id) if user.organization_id else None,
         "isOwner": is_organization_owner(db, str(user.id), user.organization_id),

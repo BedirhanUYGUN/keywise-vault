@@ -10,8 +10,7 @@ from tests.conftest import (
     _auth_header,
     _login,
     _make_project,
-    _make_user,
-)
+    _make_user)
 
 from app.db.models.enums import RoleEnum
 
@@ -42,7 +41,7 @@ def test_global_member_proje_admini_kendi_keyini_bootstrap_edebilir(client, db):
     Regresyon: slug `_to_uuid`'de patladigi icin vault-key 404 yerine 403
     donuyordu ve zero-knowledge akisi production'da hic calismamisti.
     """
-    user = _make_user(db, email="bireysel@test.com", role=RoleEnum.member)
+    user = _make_user(db, email="bireysel@test.com")
     project = _make_project(db, slug="legacy", name="Legacy", created_by=str(user.id))
     _assign_member(db, project_id=project.id, user_id=user.id, role=RoleEnum.admin)
     token = _login(client, "bireysel@test.com")
@@ -71,8 +70,7 @@ def test_global_member_proje_admini_kendi_keyini_bootstrap_edebilir(client, db):
     save = client.put(
         f"/projects/manage/{project.slug}/vault-keys/{user.id}",
         json={"encryptedProjectKey": WRAPPED_KEY},
-        headers=_auth_header(token),
-    )
+        headers=_auth_header(token))
     assert save.status_code == 200
 
     # 4) Hem slug hem UUID ile okunabilmeli
@@ -85,7 +83,7 @@ def test_global_member_proje_admini_kendi_keyini_bootstrap_edebilir(client, db):
 
 
 def test_vault_key_olmayan_proje_404_doner(client, db):
-    user = _make_user(db, email="bireysel2@test.com", role=RoleEnum.member)
+    user = _make_user(db, email="bireysel2@test.com")
     _make_project(db, slug="baska", name="Baska", created_by=str(user.id))
     token = _login(client, "bireysel2@test.com")
 

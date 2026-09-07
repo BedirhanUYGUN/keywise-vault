@@ -32,9 +32,6 @@ class AuthUserOut(BaseModel):
     id: str
     email: EmailStr
     name: str
-    # Geriye uyumluluk icin duruyor; yetki kaynagi DEGIL (bkz. isOwner ve
-    # assignments[].role). Eski istemciler kirilmasin diye alan korundu.
-    role: RoleEnum
     accountType: Optional[AccountTypeEnum] = None
     organizationId: Optional[str] = None
     isOwner: bool = False
@@ -159,7 +156,6 @@ class RegisterOut(BaseModel):
     userId: str
     name: str
     email: EmailStr
-    role: RoleEnum
     projectId: str
     projectName: str
     membershipRole: RoleEnum

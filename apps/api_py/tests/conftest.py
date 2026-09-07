@@ -44,8 +44,7 @@ from app.db.models import (  # noqa: E402
     Project,
     ProjectMember,
     RoleEnum,
-    User,
-)
+    User)
 from app.main import app  # noqa: E402
 
 # lru_cache temizle ki test settings kullanilsin
@@ -139,8 +138,7 @@ Uuid.result_processor = _patched_uuid_result_processor  # type: ignore[assignmen
 TEST_ENGINE = create_engine(
     "sqlite://",
     connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
+    poolclass=StaticPool)
 
 
 # SQLite foreign key desteğini aktif et
@@ -200,8 +198,7 @@ def _no_network_email(monkeypatch):
     """
     monkeypatch.setattr(
         "app.services.email_service.send_email",
-        lambda *args, **kwargs: None,
-    )
+        lambda *args, **kwargs: None)
 
 
 @pytest.fixture()
@@ -235,12 +232,10 @@ def _make_user(
     *,
     email: str = "admin@test.com",
     display_name: str = "Test Admin",
-    role: RoleEnum = RoleEnum.admin,
     password: str = "testpass123",
     is_active: bool = True,
     email_verified: bool = True,
-    organization: "Organization | None" = None,
-) -> User:
+    organization: "Organization | None" = None) -> User:
     """Test kullanicisi olusturur.
 
     Gercek kayit akisi gibi, `organization` verilmezse kullaniciya kendi tek
@@ -250,14 +245,12 @@ def _make_user(
     user = User(
         email=email,
         display_name=display_name,
-        role=role,
         password_hash=get_password_hash(password),
         is_active=is_active,
         email_verified=email_verified,
         email_verified_at=datetime.now(timezone.utc) if email_verified else None,
         preferences={},
-        organization_id=organization.id if organization is not None else None,
-    )
+        organization_id=organization.id if organization is not None else None)
     db.add(user)
     db.flush()
 
@@ -265,8 +258,7 @@ def _make_user(
         org = Organization(
             name=display_name,
             slug=f"{email.split('@')[0]}-{str(user.id)[:8]}",
-            owner_user_id=user.id,
-        )
+            owner_user_id=user.id)
         db.add(org)
         db.flush()
         user.organization_id = org.id
@@ -287,8 +279,7 @@ def _make_project(
     *,
     slug: str = "test-project",
     name: str = "Test Project",
-    created_by,
-) -> Project:
+    created_by) -> Project:
     """created_by: UUID nesnesi veya string kabul eder."""
     import uuid as _uuid
 
@@ -311,8 +302,7 @@ def _make_project(
             Environment(
                 project_id=project.id,
                 name=env_name,
-                restricted=(env_name == EnvironmentEnum.prod),
-            )
+                restricted=(env_name == EnvironmentEnum.prod))
         )
     db.commit()
     db.refresh(project)
@@ -325,8 +315,7 @@ def _assign_member(
     project_id,
     user_id,
     role: RoleEnum = RoleEnum.admin,
-    grant_envs: bool = True,
-) -> None:
+    grant_envs: bool = True) -> None:
     db.add(ProjectMember(project_id=project_id, user_id=user_id, role=role))
     db.flush()
 
@@ -344,8 +333,7 @@ def _assign_member(
                     environment_id=env.id,
                     user_id=user_id,
                     can_read=True,
-                    can_export=True,
-                )
+                    can_export=True)
             )
     db.commit()
 
@@ -371,22 +359,19 @@ def _auth_header(token: str) -> dict:
 @pytest.fixture()
 def admin_user(db: Session) -> User:
     return _make_user(
-        db, email="admin@test.com", display_name="Admin User", role=RoleEnum.admin
-    )
+        db, email="admin@test.com", display_name="Admin User")
 
 
 @pytest.fixture()
 def member_user(db: Session) -> User:
     return _make_user(
-        db, email="member@test.com", display_name="Member User", role=RoleEnum.member
-    )
+        db, email="member@test.com", display_name="Member User")
 
 
 @pytest.fixture()
 def viewer_user(db: Session) -> User:
     return _make_user(
-        db, email="viewer@test.com", display_name="Viewer User", role=RoleEnum.viewer
-    )
+        db, email="viewer@test.com", display_name="Viewer User")
 
 
 @pytest.fixture()

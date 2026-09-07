@@ -30,18 +30,18 @@ def _create_token(payload: Dict[str, str], expires_delta: timedelta) -> str:
     )
 
 
-def create_access_token(user_id: str, role: str, email: str) -> str:
+def create_access_token(user_id: str, email: str) -> str:
     settings = get_settings()
     return _create_token(
-        payload={"sub": user_id, "role": role, "email": email, "type": "access"},
+        payload={"sub": user_id, "email": email, "type": "access"},
         expires_delta=timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
     )
 
 
-def create_refresh_token(user_id: str, role: str, email: str) -> str:
+def create_refresh_token(user_id: str, email: str) -> str:
     settings = get_settings()
     return _create_token(
-        payload={"sub": user_id, "role": role, "email": email, "type": "refresh"},
+        payload={"sub": user_id, "email": email, "type": "refresh"},
         expires_delta=timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
     )
 

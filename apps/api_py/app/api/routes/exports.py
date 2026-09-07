@@ -33,12 +33,6 @@ def export_project(
             detail="Export reason is required",
         )
 
-    if user.role == RoleEnum.viewer:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Viewer cannot export by default",
-        )
-
     policy = ProjectAccessPolicy(db)
     policy.assert_can_access_project(str(user.id), project_id)
     policy.assert_can_export_env(str(user.id), project_id, env)
@@ -64,12 +58,6 @@ def export_project_all_envs(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Export reason is required",
-        )
-
-    if user.role == RoleEnum.viewer:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Viewer cannot export by default",
         )
 
     ProjectAccessPolicy(db).assert_can_access_project(str(user.id), project_id)

@@ -20,7 +20,6 @@ export type RegisterResponse = {
   userId: string;
   name: string;
   email: string;
-  role: Role;
   projectId: string;
   projectName: string;
   membershipRole: Role;
@@ -31,7 +30,6 @@ type MeResponse = {
   id: string;
   email: string;
   name: string;
-  role: Role;
   accountType?: AccountType;
   organizationId?: string | null;
   isOwner?: boolean;

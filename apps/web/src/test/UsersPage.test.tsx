@@ -6,8 +6,8 @@ import type { ManagedUser } from "@core/types";
 
 // --- Mock data ---
 const mockUsers: ManagedUser[] = [
-  { id: "u1", email: "admin@test.com", displayName: "Admin", role: "admin", isActive: true, createdAt: "2025-01-01" },
-  { id: "u2", email: "member@test.com", displayName: "Uye", role: "member", isActive: true, createdAt: "2025-01-02" },
+  { id: "u1", email: "admin@test.com", displayName: "Admin", isActive: true, createdAt: "2025-01-01" },
+  { id: "u2", email: "member@test.com", displayName: "Uye", isActive: true, createdAt: "2025-01-02" },
 ];
 
 // --- Mock'lar ---
@@ -24,7 +24,14 @@ vi.mock("@core/api/client", () => ({
 
 vi.mock("@core/auth/AuthContext", () => ({
   useAuth: () => ({
-    user: { id: "u1", email: "admin@test.com", name: "Admin", role: "admin", assignments: [], preferences: {} },
+    user: {
+      id: "u1",
+      email: "admin@test.com",
+      name: "Admin",
+      isOwner: true,
+      assignments: [],
+      preferences: {},
+    },
     loading: false,
   }),
 }));
@@ -46,10 +53,10 @@ describe("UsersPage", () => {
       expect(screen.getByText("admin@test.com")).toBeInTheDocument();
       expect(screen.getByText("member@test.com")).toBeInTheDocument();
     });
-    // roleLabels: admin -> "Yönetici", member -> "Üye"
-    expect(screen.getByText("Yönetici")).toBeInTheDocument();
-    // "Uye" appears as displayName; role badge for member is "Üye"
-    expect(screen.getAllByText("Uye").length).toBeGreaterThanOrEqual(1);
+    // Rol rozeti kaldirildi: kullanicinin yetkisi projede belirlenir, burada degil.
+    expect(screen.getByText("Admin")).toBeInTheDocument();
+    expect(screen.getByText("Uye")).toBeInTheDocument();
+    expect(screen.queryByText("Yönetici")).not.toBeInTheDocument();
   });
 
   it("yeni kullanıcı formu acilir ve kapanir", async () => {
@@ -74,7 +81,6 @@ describe("UsersPage", () => {
       id: "u3",
       email: "new@test.com",
       displayName: "Yeni",
-      role: "member",
       isActive: true,
       createdAt: "2025-01-03",
     });
@@ -93,7 +99,6 @@ describe("UsersPage", () => {
       expect(mockCreateUser).toHaveBeenCalledWith({
         email: "new@test.com",
         displayName: "Yeni",
-        role: "member",
         password: "sifre123",
       });
       expect(mockShowToast).toHaveBeenCalledWith("Kullanıcı oluşturuldu", "success");

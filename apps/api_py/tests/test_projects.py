@@ -7,8 +7,7 @@ from tests.conftest import (
     _auth_header,
     _login,
     _make_project,
-    _make_user,
-)
+    _make_user)
 
 from app.db.models import AuditEvent, ServiceToken
 from app.db.models.enums import RoleEnum
@@ -16,7 +15,7 @@ from app.db.models.enums import RoleEnum
 
 class TestProjectList:
     def test_kullaniciya_atanmis_projeleri_listeler(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(
             db, slug="proj-1", name="Proje 1", created_by=str(admin.id)
         )
@@ -31,8 +30,8 @@ class TestProjectList:
         assert "keyCount" in data[0]
 
     def test_atanmamis_projeleri_gormez(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
-        member = _make_user(db, email="member@test.com", role=RoleEnum.member)
+        admin = _make_user(db, email="admin@test.com")
+        member = _make_user(db, email="member@test.com")
         _make_project(db, slug="gizli", name="Gizli Proje", created_by=str(admin.id))
         token = _login(client, "member@test.com")
 
@@ -43,7 +42,7 @@ class TestProjectList:
 
 class TestProjectManageCRUD:
     def test_admin_proje_olusturur(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         token = _login(client, "admin@test.com")
 
         resp = client.post(
@@ -54,8 +53,7 @@ class TestProjectManageCRUD:
                 "description": "Aciklama",
                 "tags": ["api", "web"],
             },
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp.status_code == 201
         data = resp.json()
         assert data["name"] == "Yeni Proje"
@@ -69,19 +67,18 @@ class TestProjectManageCRUD:
         assert event.meta["slug"] == "yeni-proje"
 
     def test_ayni_slug_ile_olusturulamaz(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         _make_project(db, slug="mevcut", name="Mevcut", created_by=str(admin.id))
         token = _login(client, "admin@test.com")
 
         resp = client.post(
             "/projects/manage",
             json={"name": "Tekrar", "slug": "mevcut"},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp.status_code == 409
 
     def test_admin_projeyi_gunceller(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Eski", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id, role=RoleEnum.admin)
         token = _login(client, "admin@test.com")
@@ -89,8 +86,7 @@ class TestProjectManageCRUD:
         resp = client.patch(
             f"/projects/manage/{project.id}",
             json={"name": "Yeni Ad", "tags": ["updated"]},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp.status_code == 200
         assert resp.json()["name"] == "Yeni Ad"
         assert "updated" in resp.json()["tags"]
@@ -101,7 +97,7 @@ class TestProjectManageCRUD:
         assert event.meta["changedFields"] == ["name", "tags"]
 
     def test_admin_projeyi_siler(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(
             db, slug="silinecek", name="Silinecek", created_by=str(admin.id)
         )
@@ -123,7 +119,7 @@ class TestProjectManageCRUD:
         assert len(resp2.json()) == 0
 
     def test_member_yonettigi_proje_yoksa_bos_liste_alir(self, client, db):
-        _make_user(db, email="member@test.com", role=RoleEnum.member)
+        _make_user(db, email="member@test.com")
         token = _login(client, "member@test.com")
 
         resp = client.get("/projects/manage", headers=_auth_header(token))
@@ -131,8 +127,8 @@ class TestProjectManageCRUD:
         assert resp.json() == []
 
     def test_member_admin_oldugu_projeyi_yonetebilir(self, client, db):
-        owner = _make_user(db, email="owner@test.com", role=RoleEnum.admin)
-        member = _make_user(db, email="member@test.com", role=RoleEnum.member)
+        owner = _make_user(db, email="owner@test.com")
+        member = _make_user(db, email="member@test.com")
         project = _make_project(db, slug="manage-me", name="Manage Me", created_by=str(owner.id))
         _assign_member(db, project_id=project.id, user_id=member.id, role=RoleEnum.admin)
         token = _login(client, "member@test.com")
@@ -145,14 +141,13 @@ class TestProjectManageCRUD:
         update_resp = client.patch(
             f"/projects/manage/{project.id}",
             json={"description": "Updated by member-admin"},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert update_resp.status_code == 200
         assert update_resp.json()["description"] == "Updated by member-admin"
 
     def test_member_admin_olmadigi_projeyi_yonetemez(self, client, db):
-        owner = _make_user(db, email="owner@test.com", role=RoleEnum.admin)
-        member = _make_user(db, email="member@test.com", role=RoleEnum.member)
+        owner = _make_user(db, email="owner@test.com")
+        member = _make_user(db, email="member@test.com")
         project = _make_project(db, slug="forbidden", name="Forbidden", created_by=str(owner.id))
         _assign_member(db, project_id=project.id, user_id=member.id, role=RoleEnum.member)
         token = _login(client, "member@test.com")
@@ -160,12 +155,11 @@ class TestProjectManageCRUD:
         resp = client.patch(
             f"/projects/manage/{project.id}",
             json={"name": "Hack"},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp.status_code == 403
 
     def test_member_proje_olusturunca_kendisi_admin_olarak_eklenir(self, client, db):
-        _make_user(db, email="member@test.com", role=RoleEnum.member)
+        _make_user(db, email="member@test.com")
         token = _login(client, "member@test.com")
 
         create_resp = client.post(
@@ -176,8 +170,7 @@ class TestProjectManageCRUD:
                 "description": "Member created",
                 "tags": [],
             },
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert create_resp.status_code == 201
         created = create_resp.json()
 
@@ -188,8 +181,8 @@ class TestProjectManageCRUD:
 
 class TestProjectMembers:
     def test_uye_eklenir_ve_cikarilir(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
-        member = _make_user(db, email="member@test.com", role=RoleEnum.member)
+        admin = _make_user(db, email="admin@test.com")
+        member = _make_user(db, email="member@test.com")
         project = _make_project(db, slug="proj", name="Test", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id, role=RoleEnum.admin)
         token = _login(client, "admin@test.com")
@@ -198,8 +191,7 @@ class TestProjectMembers:
         resp = client.post(
             f"/projects/manage/{project.id}/members",
             json={"userId": str(member.id), "role": "member"},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp.status_code == 200
         assert resp.json()["email"] == "member@test.com"
 
@@ -212,8 +204,7 @@ class TestProjectMembers:
         # Uye cikar
         resp2 = client.delete(
             f"/projects/manage/{project.id}/members/{member.id}",
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp2.status_code == 204
 
         removed_event = db.query(AuditEvent).filter_by(action="member_removed").one()
@@ -221,8 +212,8 @@ class TestProjectMembers:
         assert removed_event.target_id == member.id
 
     def test_uye_rolu_guncellenince_audit_kaydi_yazilir(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
-        member = _make_user(db, email="member@test.com", role=RoleEnum.member)
+        admin = _make_user(db, email="admin@test.com")
+        member = _make_user(db, email="member@test.com")
         project = _make_project(db, slug="proj", name="Test", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id, role=RoleEnum.admin)
         _assign_member(db, project_id=project.id, user_id=member.id, role=RoleEnum.member)
@@ -231,8 +222,7 @@ class TestProjectMembers:
         resp = client.patch(
             f"/projects/manage/{project.id}/members/{member.id}",
             json={"role": "admin"},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp.status_code == 200
 
         event = db.query(AuditEvent).filter_by(action="member_role_changed").one()
@@ -241,8 +231,8 @@ class TestProjectMembers:
         assert event.meta["role"] == "admin"
 
     def test_ortam_erisim_degisikligi_audit_kaydi_yazilir(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
-        member = _make_user(db, email="member@test.com", role=RoleEnum.member)
+        admin = _make_user(db, email="admin@test.com")
+        member = _make_user(db, email="member@test.com")
         project = _make_project(db, slug="proj", name="Test", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id, role=RoleEnum.admin)
         token = _login(client, "admin@test.com")
@@ -255,8 +245,7 @@ class TestProjectMembers:
                 "canRead": True,
                 "canExport": False,
             },
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp.status_code == 200
 
         event = db.query(AuditEvent).filter_by(action="env_access_changed").one()
@@ -269,7 +258,7 @@ class TestProjectMembers:
 
 class TestServiceTokens:
     def test_admin_servis_token_olusturur_ve_listeler(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id, role=RoleEnum.admin)
         token = _login(client, "admin@test.com")
@@ -277,8 +266,7 @@ class TestServiceTokens:
         create_resp = client.post(
             f"/projects/manage/{project.id}/service-tokens",
             json={"name": "GitHub Actions"},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert create_resp.status_code == 201
         created = create_resp.json()
         assert created["token"].startswith("srv_")
@@ -291,16 +279,14 @@ class TestServiceTokens:
 
         list_resp = client.get(
             f"/projects/manage/{project.id}/service-tokens",
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert list_resp.status_code == 200
         assert len(list_resp.json()) == 1
         assert list_resp.json()[0]["name"] == "GitHub Actions"
 
         revoke_resp = client.delete(
             f"/projects/manage/{project.id}/service-tokens/{created['id']}",
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert revoke_resp.status_code == 204
 
         revoked_event = db.query(AuditEvent).filter_by(action="service_token_revoked").one()
@@ -308,7 +294,7 @@ class TestServiceTokens:
         assert str(revoked_event.target_id) == created["id"]
 
     def test_servis_token_ile_plaintext_export_devre_disi(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id, role=RoleEnum.admin)
         token = _login(client, "admin@test.com")
@@ -330,26 +316,23 @@ class TestServiceTokens:
                 "tags": ["api"],
                 "notes": "test",
             },
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert secret_resp.status_code == 200
 
         create_resp = client.post(
             f"/projects/manage/{project.id}/service-tokens",
             json={"name": "CI Export"},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         service_token = create_resp.json()["token"]
 
         export_resp = client.get(
             "/service-access/projects/proj/exports?env=dev&format=env",
-            headers={"X-Service-Token": service_token},
-        )
+            headers={"X-Service-Token": service_token})
         assert export_resp.status_code == 410
         assert "client tarafinda" in export_resp.json()["detail"]
 
     def test_servis_token_farkli_projeye_erisim_saglayamaz(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project_a = _make_project(db, slug="proj-a", name="Proje A", created_by=str(admin.id))
         project_b = _make_project(db, slug="proj-b", name="Proje B", created_by=str(admin.id))
         _assign_member(db, project_id=project_a.id, user_id=admin.id, role=RoleEnum.admin)
@@ -359,19 +342,17 @@ class TestServiceTokens:
         create_resp = client.post(
             f"/projects/manage/{project_a.id}/service-tokens",
             json={"name": "CI Export"},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         service_token = create_resp.json()["token"]
 
         export_resp = client.get(
             "/service-access/projects/proj-b/exports?env=dev&format=env",
-            headers={"X-Service-Token": service_token},
-        )
+            headers={"X-Service-Token": service_token})
 
         assert export_resp.status_code == 401
 
     def test_suresi_dolmus_servis_token_reddedilir(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id, role=RoleEnum.admin)
         token = _login(client, "admin@test.com")
@@ -379,8 +360,7 @@ class TestServiceTokens:
         create_resp = client.post(
             f"/projects/manage/{project.id}/service-tokens",
             json={"name": "CI Export"},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         service_token = create_resp.json()["token"]
         row = db.query(ServiceToken).one()
         row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
@@ -389,7 +369,6 @@ class TestServiceTokens:
 
         export_resp = client.get(
             "/service-access/projects/proj/exports?env=dev&format=env",
-            headers={"X-Service-Token": service_token},
-        )
+            headers={"X-Service-Token": service_token})
 
         assert export_resp.status_code == 401

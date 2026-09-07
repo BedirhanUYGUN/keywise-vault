@@ -73,7 +73,6 @@ describe("api client error handling", () => {
           id: "u1",
           email: "owner@acme.test",
           name: "Owner",
-          role: "admin",
           accountType: "company",
           assignments: [],
           preferences: {},

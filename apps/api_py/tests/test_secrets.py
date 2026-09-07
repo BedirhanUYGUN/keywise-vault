@@ -5,8 +5,7 @@ from tests.conftest import (
     _auth_header,
     _login,
     _make_project,
-    _make_user,
-)
+    _make_user)
 
 from sqlalchemy import select
 
@@ -23,8 +22,7 @@ def _create_secret(client, token, project_slug, **overrides):
             "algorithm": "AES-256-GCM",
             "nonce": "nonce-base64url",
             "ciphertext": "ciphertext-base64url",
-        },
-    )
+        })
     payload = {
         "name": "Stripe Key",
         "provider": "Stripe",
@@ -39,13 +37,12 @@ def _create_secret(client, token, project_slug, **overrides):
     return client.post(
         f"/projects/{project_slug}/secrets",
         json=payload,
-        headers=_auth_header(token),
-    )
+        headers=_auth_header(token))
 
 
 class TestSecretCRUD:
     def test_secret_olusturulur(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -63,7 +60,7 @@ class TestSecretCRUD:
         assert "payment" in data["tags"]
 
     def test_plaintext_secret_olusturma_reddedilir(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -80,13 +77,12 @@ class TestSecretCRUD:
                 "tags": ["payment"],
                 "notes": "Test key",
             },
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
 
         assert resp.status_code == 422
 
     def test_zero_knowledge_secret_backend_decrypt_etmeden_saklanir_ve_doner(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -102,8 +98,7 @@ class TestSecretCRUD:
             token,
             "proj",
             value=None,
-            encryptedValue=encrypted_payload,
-        )
+            encryptedValue=encrypted_payload)
         assert resp.status_code == 200
         data = resp.json()
         assert data["encryptionMode"] == "client"
@@ -113,15 +108,14 @@ class TestSecretCRUD:
         secret_id = data["id"]
         reveal_resp = client.get(
             f"/secrets/{secret_id}/reveal",
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert reveal_resp.status_code == 200
         reveal_data = reveal_resp.json()
         assert reveal_data["encryptedValue"] == encrypted_payload
         assert "value" not in reveal_data
 
     def test_zero_knowledge_secret_backend_export_ile_plaintext_uretmez(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -136,27 +130,24 @@ class TestSecretCRUD:
                 "algorithm": "AES-256-GCM",
                 "nonce": "nonce-base64url",
                 "ciphertext": "ciphertext-base64url",
-            },
-        )
+            })
         assert resp.status_code == 200
 
         export_resp = client.get(
             "/exports/proj?env=dev&format=env&reason=backup",
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert export_resp.status_code == 410
         assert "client tarafinda" in export_resp.json()["detail"]
 
     def test_legacy_backend_encrypted_secret_reveal_plaintext_dondurmez(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
         env = db.scalar(
             select(Environment).where(
                 Environment.project_id == project.id,
-                Environment.name == "dev",
-            )
+                Environment.name == "dev")
         )
         legacy = Secret(
             project_id=project.id,
@@ -169,22 +160,20 @@ class TestSecretCRUD:
             encryption_mode="backend",
             encrypted_payload=None,
             created_by=admin.id,
-            updated_by=admin.id,
-        )
+            updated_by=admin.id)
         db.add(legacy)
         db.commit()
 
         reveal_resp = client.get(
             f"/secrets/{legacy.id}/reveal",
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
 
         assert reveal_resp.status_code == 410
         assert "migration" in reveal_resp.json()["detail"]
         assert "legacy-plaintext" not in reveal_resp.text
 
     def test_legacy_kayit_yukseltme_ile_client_moduna_tasinir(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -194,8 +183,7 @@ class TestSecretCRUD:
         legacy = Secret(
             project_id=project.id, environment_id=env.id, name="Legacy", provider="Internal",
             type="key", key_name="LEGACY_KEY", value_encrypted=encrypt_secret_value("legacy-plaintext"),
-            encryption_mode="backend", encrypted_payload=None, created_by=admin.id, updated_by=admin.id,
-        )
+            encryption_mode="backend", encrypted_payload=None, created_by=admin.id, updated_by=admin.id)
         db.add(legacy)
         db.commit()
 
@@ -210,8 +198,7 @@ class TestSecretCRUD:
         patch = client.patch(
             f"/secrets/{legacy.id}",
             json={"encryptedValue": {"scheme": "zkn-v1", "algorithm": "AES-256-GCM", "nonce": "n", "ciphertext": "c"}},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert patch.status_code == 200, patch.text
         assert patch.json()["encryptionMode"] == "client"
         assert client.get(f"/secrets/{legacy.id}/reveal", headers=_auth_header(token)).status_code == 200
@@ -222,7 +209,7 @@ class TestSecretCRUD:
         assert "legacy-plaintext" not in again.text
 
     def test_secret_listelenir(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -240,7 +227,7 @@ class TestSecretCRUD:
         assert len(data["items"]) == 2
 
     def test_secret_listesi_sayfalanir(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -251,8 +238,7 @@ class TestSecretCRUD:
                 token,
                 "proj",
                 keyName=f"KEY_{idx:02d}",
-                name=f"Key {idx:02d}",
-            )
+                name=f"Key {idx:02d}")
 
         first = client.get("/projects/proj/secrets?env=dev", headers=_auth_header(token))
         assert first.status_code == 200
@@ -263,8 +249,7 @@ class TestSecretCRUD:
 
         second = client.get(
             "/projects/proj/secrets?env=dev&limit=20&offset=20",
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert second.status_code == 200
         second_data = second.json()
         assert second_data["total"] == 25
@@ -272,19 +257,18 @@ class TestSecretCRUD:
         assert second_data["hasMore"] is False
 
     def test_secret_listesi_limit_validasyonu(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
 
         resp = client.get(
             "/projects/proj/secrets?limit=101&offset=0",
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp.status_code == 422
 
     def test_secret_guncellenir(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -295,15 +279,14 @@ class TestSecretCRUD:
         resp = client.patch(
             f"/secrets/{secret_id}",
             json={"name": "Guncellenmis", "provider": "AWS"},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp.status_code == 200
         assert resp.json()["name"] == "Guncellenmis"
         assert resp.json()["provider"] == "AWS"
         assert resp.json()["valueMasked"] == "********"
 
     def test_secret_silinir(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -321,7 +304,7 @@ class TestSecretCRUD:
         assert len(resp2.json()["items"]) == 0
 
     def test_secret_reveal(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -337,15 +320,14 @@ class TestSecretCRUD:
 
         resp = client.get(
             f"/secrets/{secret_id}/reveal",
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp.status_code == 200
         assert resp.json()["encryptedValue"] == encrypted_value
         assert "value" not in resp.json()
 
     def test_secret_reveal_reason_olmadan_calisir(self, client, db):
         """Reveal artik reason parametresi olmadan calisir."""
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -357,7 +339,7 @@ class TestSecretCRUD:
         assert resp.status_code == 200
 
     def test_secret_surumleri_listelenir_ve_geri_yuklenir(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -380,15 +362,13 @@ class TestSecretCRUD:
         update_resp = client.patch(
             f"/secrets/{secret_id}",
             json={"encryptedValue": encrypted_v2},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert update_resp.status_code == 200
         assert update_resp.json()["version"] == 2
 
         versions_resp = client.get(
             f"/secrets/{secret_id}/versions",
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert versions_resp.status_code == 200
         versions = versions_resp.json()
         assert versions[0]["version"] == 2
@@ -398,8 +378,7 @@ class TestSecretCRUD:
 
         restore_resp = client.post(
             f"/secrets/{secret_id}/versions/1/restore",
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert restore_resp.status_code == 200
         restored = restore_resp.json()
         assert restored["version"] == 3
@@ -407,13 +386,12 @@ class TestSecretCRUD:
 
         reveal_resp = client.get(
             f"/secrets/{secret_id}/reveal",
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert reveal_resp.status_code == 200
         assert reveal_resp.json()["encryptedValue"] == encrypted_v1
 
     def test_secret_filtreleme(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -428,8 +406,7 @@ class TestSecretCRUD:
             keyName="KEY_B",
             name="B",
             provider="Azure",
-            type="token",
-        )
+            type="token")
 
         # provider filtresi
         resp = client.get(
@@ -446,7 +423,7 @@ class TestSecretCRUD:
         assert resp2.json()["items"][0]["type"] == "token"
 
     def test_search_sayfalanir(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -457,8 +434,7 @@ class TestSecretCRUD:
                 token,
                 "proj",
                 keyName=f"SEARCH_KEY_{idx:02d}",
-                name=f"Search Key {idx:02d}",
-            )
+                name=f"Search Key {idx:02d}")
 
         resp = client.get("/search?q=SEARCH_KEY", headers=_auth_header(token))
         assert resp.status_code == 200
@@ -469,8 +445,7 @@ class TestSecretCRUD:
 
         resp2 = client.get(
             "/search?q=SEARCH_KEY&limit=20&offset=20",
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp2.status_code == 200
         data2 = resp2.json()
         assert data2["total"] == 22
@@ -479,7 +454,7 @@ class TestSecretCRUD:
 
 
 def test_search_proje_filtresi_ile_daraltilir(client, db):
-    admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+    admin = _make_user(db, email="admin@test.com")
     p1 = _make_project(db, slug="proj-a", name="Proje A", created_by=str(admin.id))
     p2 = _make_project(db, slug="proj-b", name="Proje B", created_by=str(admin.id))
     _assign_member(db, project_id=p1.id, user_id=admin.id)
@@ -503,8 +478,7 @@ def test_search_proje_filtresi_ile_daraltilir(client, db):
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp.status_code == 200, resp.text
 
     all_resp = client.get("/search", headers=_auth_header(token))

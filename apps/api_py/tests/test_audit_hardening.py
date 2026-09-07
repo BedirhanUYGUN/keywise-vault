@@ -21,8 +21,7 @@ class TestAuditHardening:
             action="secret_revealed",
             target_type="secret",
             target_id="not-a-uuid",
-            metadata={"secretName": "X"},
-        )
+            metadata={"secretName": "X"})
         db.commit()
 
         event = db.scalar(select(AuditEvent).where(AuditEvent.action == "secret_revealed"))

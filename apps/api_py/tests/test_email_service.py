@@ -13,16 +13,13 @@ def test_password_reset_email_uses_branded_html_and_plain_text(monkeypatch):
             {
                 "FRONTEND_URL": "https://app.keywise.bedirhanuygun.com",
                 "PASSWORD_RESET_TOKEN_EXPIRE_MINUTES": 15,
-            },
-        )(),
-    )
+            })())
     monkeypatch.setattr(
         email_service,
         "send_email",
         lambda to, subject, html, text=None: sent.update(
             {"to": to, "subject": subject, "html": html, "text": text}
-        ),
-    )
+        ))
 
     email_service.send_password_reset_email("user@example.com", "reset-token")
 
@@ -45,16 +42,13 @@ def test_password_changed_email_uses_security_notification(monkeypatch):
         lambda: type(
             "Settings",
             (),
-            {"FRONTEND_URL": "https://app.keywise.bedirhanuygun.com"},
-        )(),
-    )
+            {"FRONTEND_URL": "https://app.keywise.bedirhanuygun.com"})())
     monkeypatch.setattr(
         email_service,
         "send_email",
         lambda to, subject, html, text=None: sent.update(
             {"to": to, "subject": subject, "html": html, "text": text}
-        ),
-    )
+        ))
 
     email_service.send_password_changed_email("user@example.com")
 

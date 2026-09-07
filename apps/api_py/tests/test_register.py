@@ -12,8 +12,7 @@ class TestRegister:
     ):
         monkeypatch.setattr(
             "app.services.registration_service.get_settings",
-            lambda: SimpleNamespace(ALLOW_OPEN_REGISTRATION=False),
-        )
+            lambda: SimpleNamespace(ALLOW_OPEN_REGISTRATION=False))
 
         resp = client.post(
             "/auth/register",
@@ -24,8 +23,7 @@ class TestRegister:
                 "password": "StrongPass1!",
                 "purpose": "personal",
                 "organizationMode": "create",
-            },
-        )
+            })
 
         assert resp.status_code == 403
 
@@ -39,12 +37,10 @@ class TestRegister:
                 "password": "StrongPass1!",
                 "purpose": "personal",
                 "organizationMode": "create",
-            },
-        )
+            })
 
         assert resp.status_code == 201
         body = resp.json()
-        assert body["role"] == "member"
         assert body["membershipRole"] == "admin"
         assert body["inviteCode"] is None
 
@@ -69,8 +65,7 @@ class TestRegister:
                 "purpose": "organization",
                 "organizationMode": "create",
                 "organizationName": "Nova Labs",
-            },
-        )
+            })
 
         assert resp.status_code == 201
         body = resp.json()
@@ -97,8 +92,7 @@ class TestRegister:
                 "purpose": "organization",
                 "organizationMode": "create",
                 "organizationName": "Apollo Team",
-            },
-        )
+            })
         assert owner_resp.status_code == 201
         invite_code = owner_resp.json()["inviteCode"]
 
@@ -112,22 +106,18 @@ class TestRegister:
                 "purpose": "organization",
                 "organizationMode": "join",
                 "inviteCode": invite_code,
-            },
-        )
+            })
         assert join_resp.status_code == 201
         body = join_resp.json()
-        assert body["role"] == "viewer"
         assert body["membershipRole"] == "viewer"
 
         user = db.scalar(select(User).where(User.email == "can@test.com"))
         assert user is not None
-        assert user.role == RoleEnum.viewer
         assert user.account_type == AccountTypeEnum.company
 
         membership = db.scalar(
             select(ProjectMember).where(
-                ProjectMember.user_id == user.id,
-            )
+                ProjectMember.user_id == user.id)
         )
         assert membership is not None
         assert membership.role == RoleEnum.viewer
@@ -142,8 +132,7 @@ class TestRegister:
                 "password": "weakpass",
                 "purpose": "personal",
                 "organizationMode": "create",
-            },
-        )
+            })
         assert resp.status_code == 422
 
     def test_register_mevcut_aktif_email_409_doner(self, client, db):
@@ -159,8 +148,7 @@ class TestRegister:
                 "password": "StrongPass1!",
                 "purpose": "personal",
                 "organizationMode": "create",
-            },
-        )
+            })
 
         assert resp.status_code == 409
 
@@ -170,8 +158,7 @@ class TestRegister:
             db,
             email="legacy@test.com",
             password="StrongPass1!",
-            is_active=False,
-        )
+            is_active=False)
 
         resp = client.post(
             "/auth/register",
@@ -182,8 +169,7 @@ class TestRegister:
                 "password": "StrongPass1!",
                 "purpose": "personal",
                 "organizationMode": "create",
-            },
-        )
+            })
 
         assert resp.status_code == 201
         user = db.scalar(select(User).where(User.email == "legacy@test.com"))
@@ -194,8 +180,7 @@ class TestRegister:
     def test_register_rate_limit_asilirsa_429_doner(self, client, monkeypatch):
         monkeypatch.setattr(
             "app.api.routes.auth.check_rate_limit",
-            lambda **kwargs: False,
-        )
+            lambda **kwargs: False)
 
         resp = client.post(
             "/auth/register",
@@ -206,6 +191,5 @@ class TestRegister:
                 "password": "StrongPass1!",
                 "purpose": "personal",
                 "organizationMode": "create",
-            },
-        )
+            })
         assert resp.status_code == 429

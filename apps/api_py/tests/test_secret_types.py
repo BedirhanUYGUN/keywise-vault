@@ -30,8 +30,7 @@ class TestNormalizeSecretType:
             ("key", "key"),
             ("api key", "api-key"),
             ("Şifre", "sifre"),
-        ],
-    )
+        ])
     def test_slug_bicimine_getirir(self, raw, expected):
         assert normalize_secret_type(raw) == expected
 
@@ -47,7 +46,7 @@ class TestNormalizeSecretType:
 
 class TestSecretTypeApi:
     def _setup(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         return _login(client, "admin@test.com")
@@ -65,8 +64,7 @@ class TestSecretTypeApi:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
 
     def test_cok_alanli_tip_kabul_edilir(self, client, db):
         token = self._setup(client, db)
@@ -83,7 +81,7 @@ class TestFileSecretSize:
     """Dosya sirlari (Adim 3): ciphertext siniri secret'lara ozeldir."""
 
     def _setup(self, client, db):
-        admin = _make_user(db, email="dosya@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="dosya@test.com")
         project = _make_project(db, slug="dosya", name="Dosya", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         return _login(client, "dosya@test.com")
@@ -101,8 +99,7 @@ class TestFileSecretSize:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
 
     def test_eski_4096_sinirindan_buyuk_kayit_kabul_edilir(self, client, db):
         token = self._setup(client, db)
@@ -127,7 +124,7 @@ class TestSecretSourceRef:
     """"Nerede kullaniliyor" isaretcisi (Adim 4): runbook'a baglanti, sir degil."""
 
     def _setup(self, client, db):
-        admin = _make_user(db, email="kaynak@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="kaynak@test.com")
         project = _make_project(db, slug="kaynak", name="Kaynak", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         return _login(client, "kaynak@test.com")
@@ -164,8 +161,7 @@ class TestSecretSourceRef:
         resp = client.patch(
             f"/secrets/{secret_id}",
             json={"sourceRef": "secrets/seckin-banyo.md#vps"},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
         assert resp.status_code == 200
         assert resp.json()["sourceRef"] == "secrets/seckin-banyo.md#vps"
 
@@ -183,7 +179,7 @@ class TestVersionRetention:
     """Surum saklama politikasi (Adim 3): dosya sirlari gecmisi sisirmesin."""
 
     def _setup(self, client, db):
-        admin = _make_user(db, email="surum@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="surum@test.com")
         project = _make_project(db, slug="surum", name="Surum", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         return _login(client, "surum@test.com")
@@ -201,15 +197,13 @@ class TestVersionRetention:
                 "tags": [],
                 "notes": "",
             },
-            headers=_auth_header(token),
-        ).json()["id"]
+            headers=_auth_header(token)).json()["id"]
 
     def _rotate(self, client, token, secret_id, ciphertext):
         return client.patch(
             f"/secrets/{secret_id}",
             json={"encryptedValue": {**ENCRYPTED_VALUE, "ciphertext": ciphertext}},
-            headers=_auth_header(token),
-        )
+            headers=_auth_header(token))
 
     def _versions(self, client, token, secret_id):
         return client.get(f"/secrets/{secret_id}/versions", headers=_auth_header(token)).json()

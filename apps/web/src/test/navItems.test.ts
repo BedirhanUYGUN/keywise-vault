@@ -7,7 +7,6 @@ function makeUser(overrides: Partial<User> = {}): User {
     id: "u1",
     email: "test@test.com",
     name: "Test",
-    role: "member",
     assignments: [],
     preferences: {},
     ...overrides,
