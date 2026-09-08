@@ -550,6 +550,68 @@ code {
   font-style: normal;
 }
 
+/* SSS: JavaScript'siz acilir kapanir (native <details>). */
+.faq {
+  display: grid;
+  gap: 10px;
+}
+
+.faq details {
+  border: 1px solid color-mix(in oklch, var(--line), transparent 18%);
+  border-radius: 16px;
+  background: oklch(13% 0.04 270 / 0.76);
+  padding: 4px 20px;
+}
+
+.faq details[open] {
+  border-color: color-mix(in oklch, var(--line), var(--accent) 22%);
+}
+
+.faq summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 16px 34px 16px 0;
+  position: relative;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Kendi isaretimiz: acikken donen bir arti. */
+.faq summary::after {
+  content: "+";
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  translate: 0 -50%;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--ice);
+  transition: rotate 160ms var(--ease);
+}
+
+.faq details[open] summary::after {
+  rotate: 45deg;
+}
+
+.faq summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+.faq details p {
+  margin: 0;
+  padding: 0 0 18px;
+  color: var(--muted);
+  max-width: 78ch;
+}
+
 .final-cta {
   display: grid;
   gap: 18px;

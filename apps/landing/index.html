@@ -47,6 +47,7 @@
       <a href="#cli">Terminal</a>
       <a href="#roles">Yetkiler</a>
       <a href="#security">Güvenlik</a>
+      <a href="#sss">SSS</a>
     </nav>
     <a class="header-cta" href="https://app.keywise.bedirhanuygun.com">Uygulamayı Aç</a>
   </header>
@@ -321,6 +322,121 @@
           <p>Erişim, kopyalama ve export gibi kritik hareketleri audit log üzerinden takip et.</p>
         </li>
       </ol>
+    </section>
+
+    <section class="section security" id="sss" aria-labelledby="sss-title">
+      <div class="section-copy">
+        <p class="eyebrow"><span></span> Sık sorulanlar</p>
+        <h2 id="sss-title">Sormadan önce merak edilenler</h2>
+        <p>
+          Bir sır yöneticisine güvenmek kolay bir karar değil. Aşağıdakiler en çok
+          sorulan ve cevabı en çok önem taşıyan sorular.
+        </p>
+      </div>
+
+      <div class="faq">
+        <details>
+          <summary>Keywise benim değerlerimi görebiliyor mu?</summary>
+          <p>
+            Hayır. Değerler sizin cihazınızda, sizin şifrenizden türetilen bir anahtarla
+            şifrelenir; sunucuya yalnızca şifreli hâli gider. Veritabanına doğrudan erişen
+            biri de, biz de düz metni göremeyiz. Bu bir söz değil, mimarinin sonucu:
+            çözecek anahtar sunucuda hiç bulunmuyor.
+          </p>
+        </details>
+
+        <details>
+          <summary>Şifremi unutursam ne olur?</summary>
+          <p>
+            Kasanızı yalnızca <strong>kurtarma anahtarı</strong> geri getirir. Hesabınızı
+            ilk kurduğunuzda bir kez gösterilir; güvenli bir yere kaydetmeniz gerekir.
+            Kurtarma anahtarınız yoksa şifre sıfırlama hesabınızı açar ama kasanız
+            <strong>silinir</strong> — çünkü kimse onu çözemez. Bu, sıfır bilgi mimarisinin
+            kaçınılmaz bedeli; "şifremi unuttum, siz açın" diyebildiğiniz bir sistem,
+            sizin değerlerinizi okuyabilen bir sistemdir.
+          </p>
+        </details>
+
+        <details>
+          <summary>Claude gibi bir yapay zekâ ajanı sırlarımı görüyor mu?</summary>
+          <p>
+            Hayır. Keywise'ın MCP sunucusunda değer döndüren bir araç <em>yoktur</em> ve
+            eklenemez; bu kural kodda ve testlerde sabitlenmiştir. Asistan bir sunucuya
+            bağlanıp komut çalıştırabilir, <code>.env</code> yazabilir, panoya kopyalayabilir —
+            ama gizli değeri kendisi görmez. Ona dönen tek şey adlar, sayılar, yollar ve
+            komut çıktısıdır.
+          </p>
+        </details>
+
+        <details>
+          <summary>Verilerim nerede duruyor?</summary>
+          <p>
+            Kendi kontrolümüzdeki bir sunucuda, PostgreSQL veritabanında ve şifreli olarak.
+            Sunucu ile tarayıcınız arasındaki trafik TLS ile korunur. Veritabanı yedekleri
+            günlük alınır ve saklama süresi sınırlıdır. Değerler bu katmanların hepsinde
+            şifreli kalır.
+          </p>
+        </details>
+
+        <details>
+          <summary>Kendi sunucuma kurabilir miyim?</summary>
+          <p>
+            Evet. Proje MIT lisanslıdır ve Docker Compose ile tek komutta ayağa kalkar:
+            PostgreSQL, API ve web arayüzü. Kurulum adımları depodaki
+            <code>README</code> ve <code>docs/runbooks/self-host-vps.md</code> içinde.
+            Hiçbir aşamada bize bağımlı kalmazsınız.
+          </p>
+        </details>
+
+        <details>
+          <summary>Verilerimi dışarı alabilir miyim? Keywise kapanırsa ne olur?</summary>
+          <p>
+            Ayarlar ekranından hesabınızdaki her şeyi tek bir JSON dosyası olarak
+            indirebilirsiniz: profil, projeler, kayıtlar ve denetim geçmişi. Kayıt değerleri
+            şifreli çıkar ve kendi şifrenizle çözülür. Ayrıca ürünü kendi sunucunuza
+            kurabildiğiniz için, servis dursa bile verinize erişiminiz devam eder.
+          </p>
+        </details>
+
+        <details>
+          <summary>Hesabımı silebilir miyim?</summary>
+          <p>
+            Evet, Ayarlar ekranından kendiniz silersiniz; destek talebine gerek yok.
+            Hesabınız, projeleriniz ve kayıtlarınız kalıcı olarak gider. Silmeden önce
+            verilerinizi indirmenizi öneririz. Ekibinizde başka kullanıcı varsa önce
+            onları kaldırmanız gerekir — aksi halde erişimlerini sessizce kaybederlerdi.
+          </p>
+        </details>
+
+        <details>
+          <summary>Ücretli mi?</summary>
+          <p>
+            Şu an tüm hesaplar ücretsiz ve kullanıcı ile kayıt sayısında bir sınır
+            uygulanmıyor. İleride ücretli bir plan gelirse önceden duyurulur; mevcut
+            verileriniz her hâlükârda indirilebilir durumda kalır.
+          </p>
+        </details>
+
+        <details>
+          <summary>Ekip arkadaşım projeye katıldı ama hiçbir değeri göremiyor. Neden?</summary>
+          <p>
+            Çünkü kimse onun için kasa erişimini paylaşmadı. Değerler uçtan uca şifreli
+            olduğu için sunucu yeni üyeye erişim "veremez"; proje anahtarının o kişinin
+            açık anahtarıyla yeniden sarılması gerekir. Bunu bir proje yöneticisi
+            <strong>Ekip &amp; Erişim</strong> ekranından tek tıkla yapar. Uygulama hem üyeye
+            hem yöneticiye bu durumu açıkça gösterir.
+          </p>
+        </details>
+
+        <details>
+          <summary>Bir güvenlik açığı bulursam ne yapmalıyım?</summary>
+          <p>
+            Lütfen açığı herkese açık bir yerde paylaşmadan önce bize bildirin. Bildirimi
+            aldıktan sonra doğrular, düzeltir ve sizinle birlikte açıklama zamanını
+            belirleriz. Bildirim için proje deposundaki iletişim bilgilerini kullanabilirsiniz.
+          </p>
+        </details>
+      </div>
     </section>
 
     <section class="final-cta" aria-labelledby="cta-title">
