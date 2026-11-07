@@ -27,9 +27,12 @@ import {
 import { currentUser, login } from "./vault.js";
 import { getStructuredSecretSchema, STRUCTURED_SECRET_SCHEMAS } from "@keywise/crypto";
 import { api } from "./api.js";
+import { registerAgentCommands } from "./agentCommands.js";
+import { readContextFile } from "./context.js";
 
 const program = new Command();
 program.name("kw").description("Keywise CLI / MCP — secret'lari degerlerini gostermeden kullan").version("0.1.0");
+registerAgentCommands(program);
 
 function prompt(question: string, hidden = false): Promise<string> {
   return new Promise((resolve) => {
@@ -164,6 +167,7 @@ program
     const d = await describeSecret(await locate(query, opts));
     console.log(`${d.keyName} [${d.projectId}/${d.environment}] · tip: ${d.type}`);
     if (d.sourceRef) console.log(`Nerede kullaniliyor: ${d.sourceRef}`);
+    if (Object.keys(d.context).length) console.log(`Açık bağlam: ${JSON.stringify(d.context)}`);
     if (d.file) console.log(`Dosya: ${d.file.name} (${d.file.size} bayt, ${d.file.mime})`);
     if (!d.structured) {
       if (!d.file) console.log("Tek degerli kayit.");
@@ -214,14 +218,15 @@ program
   .option("--name <name>")
   .option("--provider <provider>")
   .option("--source <ref>", "Nerede kullanildigi (runbook/dosya isaretcisi)")
-  .action(async (pair: string, opts: { project?: string; env?: string; name?: string; provider?: string; source?: string }) => {
+  .option("--context <file>", "Gizli olmayan kullanım amacı/izin/sunucu bilgilerini içeren JSON")
+  .action(async (pair: string, opts: { project?: string; env?: string; name?: string; provider?: string; source?: string; context?: string }) => {
     const idx = pair.indexOf("=");
     if (idx <= 0) throw new Error("Bicim: KEY=value");
     const keyName = pair.slice(0, idx);
     let value = pair.slice(idx + 1);
     if (value === "@clipboard") value = await readClipboard();
     if (!value) throw new Error("Deger bos.");
-    const r = await addSecret({ project: await resolveProject(opts.project), env: resolveEnv(opts.env), keyName, value, name: opts.name, provider: opts.provider, sourceRef: opts.source });
+    const r = await addSecret({ project: await resolveProject(opts.project), env: resolveEnv(opts.env), keyName, value, name: opts.name, provider: opts.provider, sourceRef: opts.source, context: readContextFile(opts.context) });
     console.log(`${r.keyName} kaydedildi (${r.provider || "?"}, ${r.type}).`);
   });
 
@@ -234,7 +239,8 @@ program
   .option("--name <name>")
   .option("--notes <notes>")
   .option("--source <ref>", "Nerede kullanildigi (runbook/dosya isaretcisi)")
-  .action(async (key: string, opts: { file: string; project?: string; env?: string; name?: string; notes?: string; source?: string }) => {
+  .option("--context <file>", "Gizli olmayan bağlam JSON dosyası")
+  .action(async (key: string, opts: { file: string; project?: string; env?: string; name?: string; notes?: string; source?: string; context?: string }) => {
     const r = await addFileSecret({
       project: await resolveProject(opts.project),
       env: resolveEnv(opts.env),
@@ -243,6 +249,7 @@ program
       name: opts.name,
       notes: opts.notes,
       sourceRef: opts.source,
+      context: readContextFile(opts.context),
     });
     console.log(`${r.keyName} kaydedildi (${r.fileName}, ${r.size} bayt).`);
   });
@@ -256,7 +263,8 @@ program
   .option("--name <name>")
   .option("--notes <notes>")
   .option("--source <ref>", "Nerede kullanildigi (runbook/dosya isaretcisi)")
-  .action(async (key: string, opts: { type: string; project?: string; env?: string; name?: string; notes?: string; source?: string }) => {
+  .option("--context <file>", "Gizli olmayan bağlam JSON dosyası")
+  .action(async (key: string, opts: { type: string; project?: string; env?: string; name?: string; notes?: string; source?: string; context?: string }) => {
     const schema = getStructuredSecretSchema(opts.type);
     if (!schema) throw new Error(`Bilinmeyen tip: ${opts.type}`);
     if (!process.stdin.isTTY) throw new Error("Alanlari sormak icin etkilesimli bir terminal gerekir.");
@@ -281,6 +289,7 @@ program
       name: opts.name,
       notes: opts.notes,
       sourceRef: opts.source,
+      context: readContextFile(opts.context),
     });
     console.log(`${r.keyName} kaydedildi (${r.type}): ${r.fields.join(", ")}`);
   });

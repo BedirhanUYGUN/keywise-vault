@@ -25,16 +25,22 @@ Mevcut belge kategorileri:
 - [`adr/008-account-type-personal-company-split.md`](adr/008-account-type-personal-company-split.md) — Bireysel/Company hesap ayrimi (account_type, nav + route gating)
 - [`adr/009-single-password-vault-and-recovery-key.md`](adr/009-single-password-vault-and-recovery-key.md) — Tek sifre modeli (zkn-v2), kurtarma anahtari, cihazda kalici vault
 - [`adr/010-organization-tenant-and-single-authority.md`](adr/010-organization-tenant-and-single-authority.md) — Organizasyon kiraci modeli, global rolun kaldirilmasi, capraz kiraci sozlesme testi
+- [`adr/011-agent-context-and-output-boundary.md`](adr/011-agent-context-and-output-boundary.md) — Aranabilir acik kayit baglami, sunucu envanteri ve MCP komutlarinda yalniz durum yaniti
+- [`adr/012-project-key-initialization-and-command-launch.md`](adr/012-project-key-initialization-and-command-launch.md) — Ilk kasa anahtarinin transaction ile korunmasi, 409 sonrasi kalici anahtar, Windows baslaticisi ve yayin yedek kapisi
+- [`adr/013-backup-publication-and-build-context.md`](adr/013-backup-publication-and-build-context.md) — Atomik yedek dosyasi, hata temizligi ve ozel dizinlerin Docker build disinda kalmasi
 
 ## Kilavuzlar
 
 - [`guides/api-quickstart.md`](guides/api-quickstart.md) — Temel API kullanim kilavuzu (login, secret CRUD, vault flow)
+- [`guides/agent-quickstart.md`](guides/agent-quickstart.md) — Panodan ekleme, token izin/kaynak ayrimi, IP ile sunucu arama, CLI/MCP kurulumu ve gizlilik siniri
 - [`guides/kayit-turleri-ve-mcp.html`](guides/kayit-turleri-ve-mcp.html) — Kayit turleri (tek deger / ssh / database / login / dosya) ve `kw` CLI + MCP kullanimi
-- [`../packages/keywise-mcp/README.md`](../packages/keywise-mcp/README.md) — `kw` CLI komutlari, MCP arac tablosu, sifir-gorunurluk kurali
+- [`../packages/keywise-mcp/README.md`](../packages/keywise-mcp/README.md) — `kw` CLI komutlari, Claude Code/Codex stdio baglantisi, MCP metadata ve cikti sozlesmesi
 
 ## Operasyon ve Runbook'lar
 
 - [`runbooks/release-checklist.md`](runbooks/release-checklist.md) — Release / self-host dagitim oncesi kontrol listesi
+- [`runbooks/pre-release-2026-10-25.md`](runbooks/pre-release-2026-10-25.md) — 0021 icin yayin kapilari, sentetik PG17 yedek/restore provasi, migration sirasi ve geri donus sinirlari
+- [`runbooks/preflight-2026-10-26.md`](runbooks/preflight-2026-10-26.md) — Salt okunur canli olcum, 0017→0021 provasi, yerelde kapatilan Docker context/backup engelleri ve kalan yayin kapilari
 - [`runbooks/backup-restore.md`](runbooks/backup-restore.md) — PostgreSQL yedek ve geri yukleme
 - [`runbooks/key-rotation.md`](runbooks/key-rotation.md) — `SECRET_ENCRYPTION_KEY` rotasyonu
 - [`runbooks/audit-retention.md`](runbooks/audit-retention.md) — Audit log saklama politikasi

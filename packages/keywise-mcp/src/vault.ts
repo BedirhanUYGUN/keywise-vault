@@ -1,11 +1,13 @@
 import {
   deriveCredentialKeys,
+  generateProjectVaultKey,
   isLegacyVaultProfile,
   unlockVaultIdentityWithKey,
   unwrapProjectVaultKey,
+  wrapProjectVaultKey,
   type VaultProfilePayload,
 } from "@keywise/crypto";
-import { api } from "./api.js";
+import { ApiError, api } from "./api.js";
 import { loadPrivateKey, loadSession, saveSession } from "./session.js";
 
 /**
@@ -50,15 +52,70 @@ async function saveSessionTokensOnly(email: string, accessToken: string, refresh
 }
 
 const projectKeyCache = new Map<string, CryptoKey>();
+const projectKeyPromises = new Map<string, Promise<CryptoKey>>();
 
-export async function getProjectKey(slug: string): Promise<CryptoKey> {
+export async function getProjectKey(slug: string, opts: { allowCreate?: boolean } = {}): Promise<CryptoKey> {
   const cached = projectKeyCache.get(slug);
   if (cached) return cached;
+  const requestKey = `${slug}:${opts.allowCreate ? "create" : "read"}`;
+  const inFlight = projectKeyPromises.get(requestKey);
+  if (inFlight) return inFlight;
+  const promise = loadProjectKey(slug, Boolean(opts.allowCreate));
+  projectKeyPromises.set(requestKey, promise);
+  try {
+    return await promise;
+  } finally {
+    projectKeyPromises.delete(requestKey);
+  }
+}
+
+function sharingRequired(): Error {
+  return new Error("Proje kasa anahtarı bulunamadı. Proje yöneticisi bu kullanıcı için anahtarı paylaşmalı.");
+}
+
+async function loadProjectKey(slug: string, allowCreate: boolean): Promise<CryptoKey> {
   const privateKey = await loadPrivateKey();
-  const wrapped = await api.projectVaultKey(slug);
-  const key = await unwrapProjectVaultKey(wrapped.encryptedProjectKey, privateKey);
-  projectKeyCache.set(slug, key);
-  return key;
+  try {
+    const wrapped = await api.projectVaultKey(slug);
+    const key = await unwrapProjectVaultKey(wrapped.encryptedProjectKey, privateKey);
+    projectKeyCache.set(slug, key);
+    return key;
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== 404) throw err;
+    // Reads never create keys. The server coordinates first initialization
+    // for writes and distinguishes an empty project from missing shared access.
+    if (!allowCreate) throw sharingRequired();
+    return createProjectKey(slug, privateKey);
+  }
+}
+
+/** Projenin ilk vault anahtarini uretir ve kendi acik anahtarimizla sarar. */
+async function createProjectKey(slug: string, privateKey: CryptoKey): Promise<CryptoKey> {
+  if ((await api.capabilities()).projectVaultKeyInitialization !== true) {
+    throw new Error("Keywise API güncellemesi gerekiyor. Güvenli ilk kasa kurulumu bu API sürümünde desteklenmiyor.");
+  }
+  const session = loadSession();
+  if (!session?.userId) throw new Error("Oturum yok. Once `kw login` calistirin.");
+  const projectKey = await generateProjectVaultKey();
+  const encryptedProjectKey = await wrapProjectVaultKey(projectKey, session.publicKey);
+  let accepted;
+  try {
+    accepted = await api.saveProjectVaultKey(slug, session.userId, encryptedProjectKey);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 409) throw error;
+    try {
+      // Another client may have won. Use its persisted envelope, never the
+      // losing locally generated key. If it belongs to another member, wait
+      // for sharing rather than trying initialization again.
+      accepted = await api.projectVaultKey(slug);
+    } catch (readError) {
+      if (readError instanceof ApiError && readError.status === 404) throw sharingRequired();
+      throw readError;
+    }
+  }
+  const acceptedKey = await unwrapProjectVaultKey(accepted.encryptedProjectKey, privateKey);
+  projectKeyCache.set(slug, acceptedKey);
+  return acceptedKey;
 }
 
 export function currentUser(): { email: string; userId: string } | null {

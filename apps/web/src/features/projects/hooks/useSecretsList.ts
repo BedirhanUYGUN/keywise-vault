@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { fetchProjectSecrets } from "@core/api/client";
+import { SECRETS_CHANGED_EVENT } from "@core/secrets/secretEvents";
 import type { Environment, Secret } from "@core/types";
 
 const SECRET_PAGE_SIZE = 20;
@@ -47,10 +48,12 @@ export function useSecretsList(params: UseSecretsListParams) {
   // Son yuklemenin hata ile mi bittigini ayri tut: bos liste ile basarisiz
   // yukleme ayni "0 kayit" gorunmesin (hata + "anahtar yok" celiskili mesaj).
   const [loadError, setLoadError] = useState(false);
+  const latestRequest = useRef(0);
 
   const reload = useCallback(
     async (nextOffset = pageOffset) => {
       if (!userId || !projectId) return;
+      const requestId = ++latestRequest.current;
       setLoading(true);
       try {
         const page = await fetchProjectSecrets({
@@ -62,6 +65,7 @@ export function useSecretsList(params: UseSecretsListParams) {
           limit: SECRET_PAGE_SIZE,
           offset: nextOffset,
         });
+        if (requestId !== latestRequest.current) return;
         setLoadError(false);
         setVisibleSecrets(page.items);
         setSecretPage({
@@ -71,6 +75,7 @@ export function useSecretsList(params: UseSecretsListParams) {
           hasMore: page.hasMore,
         });
       } catch (error) {
+        if (requestId !== latestRequest.current) return;
         if (error instanceof Error && onError) onError(error.message || "Anahtarlar yüklenemedi.");
         setLoadError(true);
         setVisibleSecrets([]);
@@ -81,7 +86,7 @@ export function useSecretsList(params: UseSecretsListParams) {
           hasMore: false,
         });
       } finally {
-        setLoading(false);
+        if (requestId === latestRequest.current) setLoading(false);
       }
     },
     [userId, projectId, env, providerFilter, tagFilter, typeFilter, pageOffset, onError],
@@ -94,7 +99,14 @@ export function useSecretsList(params: UseSecretsListParams) {
 
   // pageOffset veya bagimliliklar degistiginde yeniden yukle.
   useEffect(() => {
+    const handleChanged = () => { void reload(); };
+    window.addEventListener(SECRETS_CHANGED_EVENT, handleChanged);
     void reload();
+    return () => {
+      window.removeEventListener(SECRETS_CHANGED_EVENT, handleChanged);
+      // Onceki proje/filtre istegi veya eski bir yanit yeni listeyi ezmesin.
+      latestRequest.current += 1;
+    };
   }, [reload]);
 
   return {

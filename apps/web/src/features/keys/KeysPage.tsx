@@ -7,6 +7,7 @@ import { useSecretClipboard } from "@core/palette/useSecretClipboard";
 import { useProjectData } from "@core/projects/ProjectDataContext";
 import { upgradeLegacySecrets } from "@core/secrets/upgradeLegacySecret";
 import { needsMetadataFix, normalizeSecretMetadata } from "@core/secrets/normalize";
+import { SECRETS_CHANGED_EVENT } from "@core/secrets/secretEvents";
 import { formatDateTimeTr } from "@core/format";
 import { useAppUi } from "@core/ui/AppUiContext";
 import type { Environment, Secret } from "@core/types";
@@ -39,6 +40,7 @@ export function KeysPage() {
   const [items, setItems] = useState<Secret[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
+  const [secretRevision, setSecretRevision] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [copyingId, setCopyingId] = useState<string | null>(null);
@@ -59,6 +61,12 @@ export function KeysPage() {
     [],
   );
   const { copyValue } = useSecretClipboard(promptUnlockPassword);
+
+  useEffect(() => {
+    const reload = () => setSecretRevision((current) => current + 1);
+    window.addEventListener(SECRETS_CHANGED_EVENT, reload);
+    return () => window.removeEventListener(SECRETS_CHANGED_EVENT, reload);
+  }, []);
 
   useEffect(() => {
     setOffset(0);
@@ -95,7 +103,7 @@ export function KeysPage() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [user, query, projectFilter, envFilter, providerFilter, offset]);
+  }, [user, query, projectFilter, envFilter, providerFilter, offset, secretRevision]);
 
   const providers = useMemo(
     () => Array.from(new Set(items.map((item) => item.provider).filter(Boolean))).sort(),
@@ -246,7 +254,7 @@ export function KeysPage() {
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Ad, ortam değişkeni veya sağlayıcı…"
+            placeholder="Ad, kullanım amacı, IP veya proje…"
             className="pl-8"
             aria-label="Anahtar ara"
           />
@@ -325,6 +333,16 @@ export function KeysPage() {
                         <Badge variant="warning" className="text-[11px]">ad standart dışı</Badge>
                       )}
                     </div>
+                    {secret.context?.description && (
+                      <p className="mt-1 line-clamp-2 max-w-md text-xs text-[var(--muted-foreground)]">{secret.context.description}</p>
+                    )}
+                    {(secret.context?.permissions?.length || secret.context?.resource || secret.context?.host) && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+                        {secret.context.permissions?.map((permission) => <Badge key={permission} variant="outline" className="text-[11px]">{permission}</Badge>)}
+                        {secret.context.resource && <span>{secret.context.resource}</span>}
+                        {secret.context.host && <span>{secret.context.serverName ? `${secret.context.serverName} · ` : ""}{secret.context.host}</span>}
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-2.5 text-[var(--muted-foreground)]">{projectName(secret.projectId)}</td>
                   <td className="px-4 py-2.5">

@@ -3,8 +3,19 @@
 KVKK m.7 / GDPR m.17 (silme) ve GDPR m.20 (tasinabilirlik).
 """
 
+import pytest
 from sqlalchemy import select
 
+from app.db.models import (
+    Environment,
+    EnvironmentAccess,
+    Organization,
+    Project,
+    ProjectMember,
+    Secret,
+    User,
+)
+from app.db.models.enums import EnvironmentEnum, RoleEnum
 from tests.conftest import (
     _assign_member,
     _auth_header,
@@ -13,9 +24,6 @@ from tests.conftest import (
     _make_user,
     _org_of,
 )
-
-from app.db.models import Organization, Project, ProjectMember, Secret, User
-from app.db.models.enums import RoleEnum
 
 
 def _encrypted_value(label: str):
@@ -51,6 +59,87 @@ def _kur(client, db, email="admin@test.com", slug="proj"):
 
 
 class TestDataExport:
+    @pytest.mark.parametrize("role", list(RoleEnum))
+    @pytest.mark.parametrize("can_read,can_export", [(False, False), (False, True), (True, False), (True, True)])
+    def test_prod_kaydi_icin_okuma_ve_export_izni_birlikte_gerekir(
+        self, client, db, role, can_read, can_export
+    ):
+        owner, project, owner_token = _kur(client, db)
+        response = client.post(
+            "/projects/proj/secrets",
+            json={
+                "name": "Production credential",
+                "provider": "Cloudflare",
+                "type": "token",
+                "environment": "prod",
+                "keyName": "PROD_CREDENTIAL",
+                "encryptedValue": _encrypted_value("restricted-prod"),
+                "context": {"description": "restricted-prod-context"},
+            },
+            headers=_auth_header(owner_token),
+        )
+        assert response.status_code == 200, response.text
+        member = _make_user(db, email="member@test.com", organization=_org_of(db, owner))
+        _assign_member(db, project_id=project.id, user_id=member.id, role=role, grant_envs=False)
+        prod = db.scalar(select(Environment).where(
+            Environment.project_id == project.id, Environment.name == EnvironmentEnum.prod
+        ))
+        db.add(EnvironmentAccess(
+            environment_id=prod.id, user_id=member.id, can_read=can_read, can_export=can_export
+        ))
+        db.commit()
+
+        result = client.get("/me/export", headers=_auth_header(_login(client, member.email)))
+        assert result.status_code == 200, result.text
+        exported_project = result.json()["projects"][0]
+        assert exported_project["slug"] == "proj"
+        assert exported_project["myRole"] == role.value
+        expected = can_read and can_export
+        assert ("PROD_CREDENTIAL" in result.text) is expected
+        assert ("restricted-prod-context" in result.text) is expected
+        assert ("cipher-restricted-prod" in result.text) is expected
+        # Membership permits reading dev, but must not imply export permission.
+        assert "STRIPE_KEY" not in result.text
+        assert len(exported_project["secrets"]) == int(expected)
+
+    @pytest.mark.parametrize("environment", [EnvironmentEnum.local, EnvironmentEnum.dev])
+    def test_export_izni_degistiginde_sonraki_istege_yansir(self, client, db, environment):
+        owner, project, owner_token = _kur(client, db)
+        if environment == EnvironmentEnum.local:
+            response = client.post(
+                "/projects/proj/secrets",
+                json={
+                    "name": "Local credential", "provider": "Local", "type": "key",
+                    "environment": "local", "keyName": "LOCAL_CREDENTIAL",
+                    "encryptedValue": _encrypted_value("local"),
+                },
+                headers=_auth_header(owner_token),
+            )
+            assert response.status_code == 200, response.text
+        member = _make_user(db, email="member@test.com", organization=_org_of(db, owner))
+        _assign_member(db, project_id=project.id, user_id=member.id, role=RoleEnum.viewer, grant_envs=False)
+        env = db.scalar(select(Environment).where(
+            Environment.project_id == project.id, Environment.name == environment
+        ))
+        access = EnvironmentAccess(environment_id=env.id, user_id=member.id, can_read=True, can_export=False)
+        db.add(access)
+        db.commit()
+        token = _login(client, member.email)
+
+        def records():
+            response = client.get("/me/export", headers=_auth_header(token))
+            assert response.status_code == 200, response.text
+            assert response.json()["user"]["email"] == member.email
+            return response.json()["projects"][0]["secrets"]
+
+        assert records() == []
+        access.can_export = True
+        db.commit()
+        assert [record["environment"] for record in records()] == [environment.value]
+        access.can_export = False
+        db.commit()
+        assert records() == []
+
     def test_disa_aktarma_hesabin_tum_verisini_icerir(self, client, db):
         user, project, token = _kur(client, db)
 

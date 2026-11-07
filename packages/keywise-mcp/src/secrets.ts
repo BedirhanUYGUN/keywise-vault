@@ -7,6 +7,8 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import spawnCommand from "cross-spawn";
 import {
   decodeSecretValue,
   decryptSecretValue,
@@ -24,8 +26,9 @@ import {
   STRUCTURED_SECRET_SCHEMAS,
   validateStructuredSecret,
   type Environment,
+  type SecretContext,
 } from "@keywise/crypto";
-import { api, type Project, type SecretMeta } from "./api.js";
+import { api, type Project, type SecretMeta, type SecretSearchOptions } from "./api.js";
 import { readConfig, writeConfig } from "./config.js";
 import { getProjectKey } from "./vault.js";
 
@@ -71,14 +74,30 @@ export async function listSecrets(project: Project, env?: Environment): Promise<
   return out;
 }
 
-export async function findSecrets(query: string, opts: { project?: string; env?: Environment } = {}): Promise<SecretMeta[]> {
-  const page = await api.search(query, opts);
-  return page.items;
+export async function findSecrets(query: string, opts: SecretSearchOptions = {}): Promise<SecretMeta[]> {
+  const items: SecretMeta[] = [];
+  let offset = 0;
+  for (;;) {
+    const page = await api.search(query, { ...opts, offset });
+    items.push(...page.items);
+    if (!page.hasMore || page.items.length === 0) return items;
+    offset += page.items.length;
+  }
 }
 
 /** Tek eslesme bekler; yoksa/birden fazlaysa adlarla hata verir (deger yok). */
-export async function findOne(query: string, opts: { project?: string; env?: Environment } = {}): Promise<SecretMeta> {
+export async function findOne(query: string, opts: SecretSearchOptions = {}): Promise<SecretMeta> {
+  const normalizedQuery = query.trim();
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(normalizedQuery)) {
+    const supportsIdSearch = (await api.capabilities()).secretIdSearch;
+    const records = await findSecrets(supportsIdSearch ? normalizedQuery : "", opts);
+    const exactId = records.find((record) => record.id.toLowerCase() === normalizedQuery.toLowerCase());
+    if (exactId) return exactId;
+    throw new Error("Eşleşen kayıt kimliği bulunamadı.");
+  }
   const items = await findSecrets(query, opts);
+  const byId = items.find((s) => s.id.toLowerCase() === query.toLowerCase());
+  if (byId) return byId;
   const exact = items.filter((s) => s.keyName.toLowerCase() === query.toLowerCase() || s.name.toLowerCase() === query.toLowerCase());
   const pool = exact.length ? exact : items;
   if (pool.length === 1) return pool[0];
@@ -97,8 +116,12 @@ export async function findOne(query: string, opts: { project?: string; env?: Env
  */
 export async function searchSecrets(
   query: string,
-  opts: { project?: string; env?: Environment } = {},
+  opts: SecretSearchOptions = {},
 ): Promise<SecretMeta[]> {
+  opts = { ...opts };
+  for (const key of ["provider", "type", "host", "permission", "resource"] as const) {
+    if (opts[key]) opts[key] = opts[key].trim().replace(/\s+/g, " ");
+  }
   const direct = await findSecrets(query, opts);
   const needle = query.trim().toLowerCase();
   if (!needle) return direct;
@@ -122,6 +145,11 @@ export async function searchSecrets(
   for (const project of projects) {
     for (const secret of await listSecrets(project, opts.env)) {
       if (seen.has(secret.id) || !wantedTypes.has(secret.type)) continue;
+      if (opts.type && secret.type.toLowerCase() !== opts.type.toLowerCase()) continue;
+      if (opts.provider && secret.provider.toLowerCase() !== opts.provider.toLowerCase()) continue;
+      if (opts.host && secret.context?.host?.toLowerCase() !== opts.host.toLowerCase()) continue;
+      if (opts.permission && !secret.context?.permissions?.some((p) => p.toLowerCase() === opts.permission?.toLowerCase())) continue;
+      if (opts.resource && !secret.context?.resource?.toLowerCase().includes(opts.resource.toLowerCase())) continue;
       seen.add(secret.id);
       extra.push(secret);
     }
@@ -171,6 +199,7 @@ export type SecretDescription = {
   publicFields: Record<string, string>;
   /** Gizli alanlarin yalnizca ADLARI; degerleri asla donmez. */
   secretFields: string[];
+  context: SecretContext;
 };
 
 /**
@@ -184,6 +213,7 @@ export async function describeSecret(secret: SecretMeta): Promise<SecretDescript
     projectId: secret.projectId,
     environment: secret.environment,
     sourceRef: secret.sourceRef ?? null,
+    context: secret.context ?? {},
   };
   if (decoded.kind === "single") {
     return { ...base, type: secret.type, structured: false, fields: [], publicFields: {}, secretFields: [] };
@@ -315,15 +345,14 @@ export async function runWithEnv(
   env: Environment,
   command: string,
   args: string[],
-  opts: { cwd?: string; inherit?: boolean; maxOutput?: number } = {},
+  opts: { cwd?: string; inherit?: boolean; maxOutput?: number; discardOutput?: boolean } = {},
 ): Promise<{ exitCode: number; output: string; injected: string[]; skipped: string[] }> {
   const { entries, skipped } = await buildEnv(project, env);
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
+    const child = spawnCommand(command, args, {
       cwd: opts.cwd,
       env: { ...process.env, ...entries },
-      stdio: opts.inherit ? "inherit" : ["ignore", "pipe", "pipe"],
-      shell: process.platform === "win32",
+      stdio: opts.discardOutput ? "ignore" : opts.inherit ? "inherit" : ["ignore", "pipe", "pipe"],
     });
     let output = "";
     const cap = opts.maxOutput ?? 20_000;
@@ -334,6 +363,29 @@ export async function runWithEnv(
     child.stderr?.on("data", onData);
     child.on("error", reject);
     child.on("close", (code) => resolve({ exitCode: code ?? -1, output, injected: Object.keys(entries).sort(), skipped }));
+  });
+}
+
+/** Use one explicitly selected credential; never load the rest of the project. */
+export async function runWithSelectedSecret(
+  secret: SecretMeta,
+  command: string,
+  args: string[],
+  opts: { cwd?: string; envName?: string; field?: string } = {},
+): Promise<{ exitCode: number; injected: string[] }> {
+  const envName = opts.envName ?? secret.keyName;
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(envName)) {
+    throw new Error("Geçerli bir ortam değişken adı seçin.");
+  }
+  const value = await readFieldValue(secret, opts.field);
+  return new Promise((resolve, reject) => {
+    const child = spawnCommand(command, args, {
+      cwd: opts.cwd,
+      env: { ...process.env, [envName]: value },
+      stdio: "ignore",
+    });
+    child.on("error", reject);
+    child.on("close", (code) => resolve({ exitCode: code ?? -1, injected: [envName] }));
   });
 }
 
@@ -356,14 +408,31 @@ export async function copySecretToClipboard(
 async function writeClipboard(value: string, clearAfterSeconds: number): Promise<void> {
   const clipboard = (await import("clipboardy")).default;
   await clipboard.write(value);
-  if (clearAfterSeconds > 0) scheduleClipboardClear(clearAfterSeconds);
+  if (clearAfterSeconds > 0) {
+    try {
+      await scheduleClipboardClear(Date.now() + clearAfterSeconds * 1000);
+    } catch {
+      // Do not leave a copied secret behind if its expiry worker never started.
+      try { await clipboard.write(""); } catch { /* The adapter may also be unavailable. */ }
+      throw new Error("Pano temizleme işlemi başlatılamadı.");
+    }
+  }
 }
 
-function scheduleClipboardClear(seconds: number) {
+async function scheduleClipboardClear(expiresAt: number): Promise<void> {
   // Ana surec kapaninca da calissin diye ayri, bagimsiz bir node sureci.
-  const script = `setTimeout(async()=>{const c=(await import("clipboardy")).default;try{await c.write("")}catch{}},${seconds * 1000})`;
-  const child = spawn(process.execPath, ["--input-type=module", "-e", script], { detached: true, stdio: "ignore", cwd: path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")) });
-  child.unref();
+  // Import now, then wait only until the original deadline: cold module loading
+  // must not add another delay after the configured clipboard lifetime.
+  const script = `try{const c=(await import("clipboardy")).default;setTimeout(async()=>{try{await c.write("")}catch{}},Math.max(0,${expiresAt}-Date.now()))}catch{process.exitCode=1}`;
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
+      detached: true,
+      stdio: "ignore",
+      cwd: path.dirname(fileURLToPath(import.meta.url)),
+    });
+    child.once("error", reject);
+    child.once("spawn", () => { child.unref(); resolve(); });
+  });
 }
 
 export async function readClipboard(): Promise<string> {
@@ -382,8 +451,13 @@ export async function addSecret(params: {
   tags?: string[];
   notes?: string;
   sourceRef?: string;
+  context?: SecretContext;
 }): Promise<{ keyName: string; provider: string; type: string }> {
-  const guess = detectProvider(params.value);
+  // Clipboard URLs may contain credentials or a private hostname. Never derive
+  // public metadata from any part of those values on the agent/CLI path.
+  const guess = /^https?:\/\//i.test(params.value.trim())
+    ? { provider: "HTTP", type: "endpoint", name: "HTTP Endpoint" }
+    : detectProvider(params.value);
   // Ad/saglayici normalizasyonu web ve backend ile ayni kurallari kullanir.
   const { keyName, name, provider } = normalizeSecretMetadata({
     keyName: params.keyName,
@@ -391,7 +465,7 @@ export async function addSecret(params: {
     provider: params.provider ?? guess?.provider ?? "",
   });
   const type = params.type ?? guess?.type ?? "key";
-  const projectKey = await getProjectKey(params.project.id);
+  const projectKey = await getProjectKey(params.project.id, { allowCreate: true });
   const encryptedValue = await encryptSecretValue(params.value, projectKey);
   await api.createSecret(params.project.id, {
     name,
@@ -403,6 +477,7 @@ export async function addSecret(params: {
     tags: params.tags ?? [],
     notes: params.notes ?? "",
     sourceRef: params.sourceRef ?? "",
+    context: params.context,
   });
   writeConfig({ defaultProject: params.project.id, defaultEnv: params.env });
   return { keyName, provider, type };
@@ -454,6 +529,8 @@ export async function openSshSession(
     remoteCommand?: string[];
     /** Ciktiyi yakala (etkilesimli terminal yerine). */
     capture?: boolean;
+    /** MCP yolunda stdout/stderr tamamen atilir; model hicbir cikti gormez. */
+    discardOutput?: boolean;
   } = {},
 ): Promise<SshSessionResult> {
   const fields = await readStructuredFields(secret, "ssh");
@@ -494,7 +571,7 @@ export async function openSshSession(
     let output = "";
     const exitCode = await new Promise<number>((resolve, reject) => {
       const child = spawn("ssh", args, {
-        stdio: opts.capture ? ["ignore", "pipe", "pipe"] : "inherit",
+        stdio: opts.discardOutput ? "ignore" : opts.capture ? ["ignore", "pipe", "pipe"] : "inherit",
       });
       const onData = (chunk: Buffer) => {
         if (output.length < 20_000) output += chunk.toString("utf8").slice(0, 20_000 - output.length);
@@ -572,6 +649,7 @@ export async function addFileSecret(params: {
   tags?: string[];
   notes?: string;
   sourceRef?: string;
+  context?: SecretContext;
 }): Promise<{ keyName: string; fileName: string; size: number }> {
   const abs = path.resolve(params.filePath);
   const stat = fs.statSync(abs);
@@ -594,7 +672,7 @@ export async function addFileSecret(params: {
     name: params.name ?? fileName,
     provider: params.provider ?? "",
   });
-  const projectKey = await getProjectKey(params.project.id);
+  const projectKey = await getProjectKey(params.project.id, { allowCreate: true });
   await api.createSecret(params.project.id, {
     name,
     provider,
@@ -605,6 +683,7 @@ export async function addFileSecret(params: {
     tags: params.tags ?? [],
     notes: params.notes ?? "",
     sourceRef: params.sourceRef ?? "",
+    context: params.context,
   });
   writeConfig({ defaultProject: params.project.id, defaultEnv: params.env });
   return { keyName, fileName, size: stat.size };
@@ -669,6 +748,7 @@ export async function addStructuredSecret(params: {
   tags?: string[];
   notes?: string;
   sourceRef?: string;
+  context?: SecretContext;
 }): Promise<{ keyName: string; type: string; fields: string[]; ignored: string[] }> {
   const schema = getStructuredSecretSchema(params.type);
   if (!schema) {
@@ -711,7 +791,7 @@ export async function addStructuredSecret(params: {
     name: params.name ?? "",
     provider: params.provider ?? "",
   });
-  const projectKey = await getProjectKey(params.project.id);
+  const projectKey = await getProjectKey(params.project.id, { allowCreate: true });
   await api.createSecret(params.project.id, {
     name,
     provider,
@@ -722,6 +802,15 @@ export async function addStructuredSecret(params: {
     tags: params.tags ?? [],
     notes: params.notes ?? "",
     sourceRef: params.sourceRef ?? "",
+    context: {
+      ...params.context,
+      ...(fields.host ? { host: params.context?.host || fields.host } : {}),
+      ...(schema.type === "ssh" ? { serverName: params.context?.serverName || name } : {}),
+    },
+  }, {
+    contextIsAutomatic: !Object.values(params.context ?? {}).some((value) =>
+      typeof value === "string" ? value.trim().length > 0 : Array.isArray(value) ? value.length > 0 : value !== undefined,
+    ),
   });
   writeConfig({ defaultProject: params.project.id, defaultEnv: params.env });
   return {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -11,6 +11,7 @@ import {
   type SecretFormState,
 } from "@features/projects/components/SecretFormFields";
 import { SecretDetailModal } from "@features/projects/components/SecretDetailModal";
+import { SecretContextFields } from "@features/projects/components/SecretContextFields";
 
 /** Form kontrollu bileşen; testte durumu tutan ince bir sarmalayici. */
 function FormHarness({ type }: { type: string }) {
@@ -28,6 +29,53 @@ function FormHarness({ type }: { type: string }) {
 }
 
 describe("SecretFormFields — tipe göre alanlar", () => {
+  it("gives simultaneous context forms unique stable labels and help references", () => {
+    const context = { description: "İlk form", hostedProjects: [{ name: "Apollo", path: "/srv/apollo" }] };
+    const forms = (secondDescription: string) => <>
+      <section data-testid="first-context"><SecretContextFields context={context} isServer onChange={vi.fn()} /></section>
+      <section data-testid="second-context"><SecretContextFields context={{ ...context, description: secondDescription }} isServer onChange={vi.fn()} /></section>
+    </>;
+    const { container, rerender } = render(forms("İkinci form"));
+    const ids = Array.from(container.querySelectorAll("[id]"), (node) => node.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const first = screen.getByTestId("first-context");
+    const second = screen.getByTestId("second-context");
+    const firstDescription = within(first).getByLabelText("Kullanım amacı");
+    const secondDescription = within(second).getByLabelText("Kullanım amacı");
+    expect(firstDescription).toHaveValue("İlk form");
+    expect(secondDescription).toHaveValue("İkinci form");
+    for (const section of [first, second]) {
+      for (const label of section.querySelectorAll("label")) {
+        expect(label.control).not.toBeNull();
+        expect(section.contains(label.control)).toBe(true);
+      }
+      for (const control of section.querySelectorAll("[aria-describedby]")) {
+        const help = document.getElementById(control.getAttribute("aria-describedby")!);
+        expect(section.contains(help)).toBe(true);
+      }
+    }
+    const originalId = secondDescription.id;
+    rerender(forms("Güncel ikinci form"));
+    expect(within(screen.getByTestId("second-context")).getByLabelText("Kullanım amacı").id).toBe(originalId);
+  });
+
+  it("kullanım amacını ve sunucu envanterini ayrı, agentlara açık alanlarda düzenler", async () => {
+    const user = userEvent.setup();
+    render(<FormHarness type="ssh" />);
+    await user.selectOptions(screen.getByLabelText("Tip"), "ssh");
+    await user.click(screen.getByText("Kullanım amacı ve agent bilgileri"));
+    expect(screen.getByText(/Bu bilgiler agentlar tarafından görülebilir/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Kullanım amacı"), { target: { value: "Üretim uygulamalarının dağıtımı" } });
+    fireEvent.change(screen.getByLabelText("İzinler"), { target: { value: "read, deploy" } });
+    fireEvent.change(screen.getByLabelText("Sunucu adı"), { target: { value: "A sunucusu" } });
+    fireEvent.change(screen.getByLabelText("IP / sunucu adresi"), { target: { value: "192.0.2.10" } });
+    await user.click(screen.getByRole("button", { name: "Proje bilgisi ekle" }));
+    fireEvent.change(screen.getByLabelText("1. proje adı"), { target: { value: "Apollo" } });
+    fireEvent.change(screen.getByLabelText("1. proje yolu"), { target: { value: "/srv/apollo" } });
+    expect(screen.getByLabelText("Kullanım amacı")).toHaveValue("Üretim uygulamalarının dağıtımı");
+    expect(screen.getByLabelText("1. proje adı")).toHaveValue("Apollo");
+  });
+
   it("ssh seçilince şema alanları çıkar, tek değer kutusu kaybolur", async () => {
     const user = userEvent.setup();
     render(<FormHarness type="ssh" />);
@@ -37,7 +85,7 @@ describe("SecretFormFields — tipe göre alanlar", () => {
     await user.selectOptions(screen.getByLabelText("Tip"), "ssh");
 
     expect(screen.queryByLabelText("Gizli Anahtar Değeri")).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/Sunucu/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Sunucu \*/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Kullanıcı/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Özel anahtar/)).toBeInTheDocument();
     // Varsayilan port sema uzerinden doldurulur.
@@ -117,6 +165,23 @@ const modalProps = {
 };
 
 describe("SecretDetailModal — çok alanlı ve dosya kayıtları", () => {
+  it("gizli değeri açmadan kullanım amacı, izin ve sunucu projelerini gösterir", () => {
+    render(
+      <SecretDetailModal {...modalProps}
+        secret={{ ...baseSecret, context: {
+          description: "Üretim uygulamalarının dağıtımı", permissions: ["read", "deploy"],
+          resource: "example.com", serverName: "A sunucusu", host: "192.0.2.10",
+          hostedProjects: [{ name: "Apollo", path: "/srv/apollo", url: "https://example.com" }],
+        } }} revealedValue={null} showPlainValue={false}
+      />,
+    );
+    expect(screen.getByText("Üretim uygulamalarının dağıtımı")).toBeVisible();
+    expect(screen.getByText("deploy")).toBeVisible();
+    expect(screen.getByText("192.0.2.10")).toBeVisible();
+    expect(screen.getByText("Apollo")).toBeVisible();
+    expect(screen.getByText("/srv/apollo")).toBeVisible();
+  });
+
   it("değer açılmadan alan adlarını maskeli gösterir", () => {
     render(
       <SecretDetailModal

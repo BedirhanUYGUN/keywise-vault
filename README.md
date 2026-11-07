@@ -3,7 +3,8 @@
 Keywise, kisiler ve ekipler icin API key, token, ortam degiskeni, sunucu/veritabani girisi ve
 kimlik dosyalarini **uctan uca sifreli** yonetmeye yarayan web-only bir full-stack uygulamadir.
 
-Degerler tarayicida (veya CLI surecinde) sifrelenir; sunucu yalnizca sifreli payload gorur.
+Gizli degerler tarayicida (veya CLI surecinde) sifrelenir. Arama icin kullanilan ad, saglayici
+ve `context` (aciklama, izin, kaynak, sunucu/proje envanteri) acik metadata'dir; credential icermez.
 
 | Katman | Teknoloji |
 |---|---|
@@ -11,7 +12,7 @@ Degerler tarayicida (veya CLI surecinde) sifrelenir; sunucu yalnizca sifreli pay
 | API | FastAPI + SQLAlchemy + Alembic |
 | DB | PostgreSQL 16 |
 | Kripto cekirdegi | `packages/crypto` (WebCrypto; tarayici + Node 20+) |
-| CLI / MCP | `packages/keywise-mcp` (`kw` komutu + Claude Code MCP sunucusu) |
+| CLI / MCP | `packages/keywise-mcp` (`kw` komutu + Claude Code/Codex stdio MCP sunucusu) |
 | Tanitim sitesi | `apps/landing` (statik, Cloudflare Pages) |
 | Dagitim | Docker Compose: PostgreSQL + API + Nginx web |
 
@@ -21,8 +22,9 @@ Degerler tarayicida (veya CLI surecinde) sifrelenir; sunucu yalnizca sifreli pay
 - **Cok alanli kayit** — `ssh` (host/port/user/parola/ozel anahtar), `database`
   (host/port/user/parola/veritabani/sslmode), `login` (url/kullanici/parola/TOTP).
   Semadaki alanlar `secret: true` ile isaretlenir: gizli olmayan alanlar (host, port, user,
-  url, database) baglanti baglami sayilir ve okunabilir; gizli alanlarin degeri hicbir zaman
-  ekrana ya da modele donmez.
+  url, database) baglanti baglami sayilir ve okunabilir; login URL'sinin acik izdushumu yalniz
+  HTTP(S) origin'idir (sema/host/port); tam URL sifreli payload'da kalir. Gizli alan degerleri normal MCP
+  yanitina konmaz. Kullanicinin web reveal ve terminal cikisi ayri kullanim yollaridir.
 - **Dosya sirri** — `.json`, `.pem`, `.jks`, `.env` (en fazla 512 KB); icerik diske yazilir,
   sohbete veya loga dusmez.
 - **"Nerede kullaniliyor" isaretcisi** — her kayit `source_ref` ile bir runbook satirina
@@ -40,6 +42,8 @@ Degerler tarayicida (veya CLI surecinde) sifrelenir; sunucu yalnizca sifreli pay
 - CORS wildcard karakteri config seviyesinde engellenir.
 - Production modunda `/docs`, `/redoc`, `/openapi.json` kapatilir.
 - Her reveal/kopyalama audit kaydina duser.
+- `/me/export`, her proje/ortam icin hem `can_read_env` hem `can_export_env` ister;
+  sifreli degerler de bu iki yetkiye tabidir.
 
 ## Docker ile Hizli Baslangic
 
@@ -128,6 +132,9 @@ npm link -w packages/keywise-mcp     # istege bagli: global kw
 
 kw login                             # sifre terminalde sorulur
 kw ls -p tbr -e dev
+kw search --provider cloudflare --permission Zone:DNS:Read
+kw search --type ssh --host 203.0.113.10
+kw context PROD_SSH --file ./server-context.json
 kw get STRIPE_SECRET_KEY             # panoya kopyalar (30 sn)
 kw describe PROD_SSH                 # baglanti bilgileri; parola gosterilmez
 kw ssh PROD_SSH -- docker ps         # uzak komut (ozel anahtar varsa)
@@ -139,10 +146,26 @@ kw run -p tbr -e dev -- npm run dev
 
 MCP tarafinda `get_value` benzeri bir arac **yoktur**: degerler Keywise -> surec -> hedef
 (dosya / process env / pano / uzak sunucu) akar, modele yalnizca adlar, sayilar, yollar ve
-komut ciktisi doner. Kural `packages/keywise-mcp/test/mcp-tools.test.ts` ile korunur.
+acik baglam doner. Genel run/SSH komutlari yalniz durum dondurur; stdout/stderr atilir,
+ham calistirma hatalari aktarilmaz. Kural `mcp-tools.test.ts` ve `agent-execution.test.ts` ile korunur.
+
+Belirli bir token icin `keywise_run_with_key` kesin secilmis tek kaydi/alanini komutun bekledigi
+env adiyla verir; projenin diger Keywise anahtarlarini cozmez. `keywise_run` tum proje ortami
+gerektiginde kullanilir. Iki yol da mevcut surec ortamini devralir ve yalniz durum dondurur.
+
+Ayni kullaniciyla genel kabuk/dosya/pano erisimi olan agent'a karsi OS izolasyonu saglanmaz.
+Dosya cikisi diger araclarla okunabilir; serbest komut env degerlerini ag veya diske aktarabilir.
+`context.permissions` secim bilgisidir, saglayici yetkisini uygulamaz. Sunucu envanteri kullanici
+girisidir; canli kesif yapilmaz. Yeni API icin `0021` migration'i dagitimdan once gerekir.
+
+Oturumlu `GET /me/capabilities`, `secretContext`, `secretContextFilters` ve `secretIdSearch`
+destegini bildirir. Yalniz `404` eski API sayilir; diger hatalarda islem durur. Desteklenmeyen
+acik baglam veya filtreler API yukseltme mesaji verir; metadata kaybedilmez ve arama genisletilmez.
+Eski API'de UUID secimi metadata icinde tam kimlik esitligiyle cozulur. Web hizli eklemede
+Enter yalniz ana giristen kaydeder; baglam alanlarinin etiketleri form ornegine ozeldir.
 
 Detay: [`packages/keywise-mcp/README.md`](packages/keywise-mcp/README.md) ve
-[`docs/guides/kayit-turleri-ve-mcp.html`](docs/guides/kayit-turleri-ve-mcp.html).
+[`docs/guides/agent-quickstart.md`](docs/guides/agent-quickstart.md).
 
 ## Ortam Degiskenleri
 

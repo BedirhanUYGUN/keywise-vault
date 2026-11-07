@@ -1,3 +1,6 @@
+import type { SecretContext } from "@keywise/crypto";
+export type { SecretContext } from "@keywise/crypto";
+
 export type Role = "admin" | "member" | "viewer";
 
 export type AccountType = "personal" | "company";
@@ -72,6 +75,8 @@ export type Secret = {
   notes: string;
   /** "Nerede kullaniliyor" isaretcisi (runbook/dosya yolu); gizli deger degil. */
   sourceRef?: string | null;
+  /** Agentlarin arama/ayirt etme icin gorebildigi, gizli deger icermeyen bilgiler. */
+  context?: SecretContext;
   updatedByName: string | null;
   lastCopiedAt: string | null;
 };

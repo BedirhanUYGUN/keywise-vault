@@ -41,7 +41,7 @@ export { getSecretReadErrorMessage } from "./secretShared";
  * dosyalardadir (`components/`, `hooks/`); burasi yalnizca orkestrasyon yapar.
  */
 export function ProjectsPage() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const { copyWithTimer, showToast, confirm } = useAppUi();
   const { projects, loading: projectsLoading, error: projectsError, refreshProjects } = useProjectData();
   const { queryProject, querySecret, queryEnv, updateQuery } = useProjectQuery();
@@ -122,6 +122,7 @@ export function ProjectsPage() {
 
   const projectCreate = useProjectCreate({
     canCreateProject,
+    refreshUser,
     refreshProjects,
     showToast,
     onCreated: (slug) => updateQuery({ project: slug, env: null, secret: null }),
@@ -173,7 +174,10 @@ export function ProjectsPage() {
     setShowCreateForm(false);
     setCreateForm(emptyForm);
     setPageOffset(0);
-    await reloadSecrets(0);
+    const refreshed = await Promise.allSettled([reloadSecrets(0), refreshProjects()]);
+    if (refreshed.some((result) => result.status === "rejected" || result.value === false)) {
+      showToast("Anahtar kaydedildi, ancak proje bilgileri yenilenemedi. Sayfayı yenileyin; anahtarı tekrar eklemeyin.", "warning");
+    }
   };
 
   const submitEdit = async () => {
@@ -260,6 +264,8 @@ export function ProjectsPage() {
       <VaultAccessNotice
         vaultKeyReady={activeProject.vaultKeyReady !== false}
         pendingVaultKeys={activeProject.pendingVaultKeys ?? 0}
+        canInitializeVault={activeProjectRole === "admin" && activeProject.keyCount === 0 && activeProject.prodAccess === true}
+        accountType={user.accountType ?? "personal"}
       />
 
       <ProjectSecretsHeader

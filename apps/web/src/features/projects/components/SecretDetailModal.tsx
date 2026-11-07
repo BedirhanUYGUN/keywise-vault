@@ -35,6 +35,7 @@ import { Select } from "@core/ui/Select";
 import { envBadgeVariant, typeBadgeVariant } from "../projectHelpers";
 import { copyFormatOptions, formatSecretPreview, type CopyMode, type SecretModalMode } from "../secretShared";
 import { SecretFormFields, type SecretFormState } from "./SecretFormFields";
+import { SecretContextDetails } from "./SecretContextDetails";
 
 /** Anahtar detay / duzenle modali (ProjectsPage'den ayrildi; davranis ayni). */
 export function SecretDetailModal({
@@ -164,6 +165,7 @@ export function SecretDetailModal({
               </div>
 
               {/* Reveal section */}
+              <SecretContextDetails context={secret.context} />
               <Card>
                 <CardHeader className="py-4 pb-3">
                   <CardTitle className="text-sm flex items-center gap-2">

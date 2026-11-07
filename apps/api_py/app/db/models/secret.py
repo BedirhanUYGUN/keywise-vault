@@ -11,6 +11,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -41,6 +42,8 @@ class Secret(Base):
     # "Bu anahtar nerede kullaniliyor" isaretcisi: runbook/dosya referansi
     # (orn. secrets/tbr-project.md#deploy). Icerik degil, yalnizca isaret.
     source_ref: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # Public discovery fields only; encrypted credentials stay in encrypted_payload.
+    context: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
     key_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True

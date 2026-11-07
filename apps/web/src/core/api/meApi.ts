@@ -1,5 +1,5 @@
 import type { AccountType, Assignment, SessionInfo, User, UserPreferences } from "../types";
-import { request } from "./http";
+import { ApiError, request } from "./http";
 import type { VaultProfileUpsertPayload } from "./vaultApi";
 
 export type MeResponse = {
@@ -12,6 +12,32 @@ export type MeResponse = {
   assignments: Assignment[];
   preferences: UserPreferences;
 };
+
+export type ApiCapabilities = {
+  secretContext: boolean;
+  secretContextFilters: boolean;
+  secretIdSearch: boolean;
+  projectVaultKeyInitialization?: boolean;
+};
+
+/** No permanent cache: the same API may be upgraded while the tab stays open. */
+export async function fetchApiCapabilities(signal?: AbortSignal): Promise<ApiCapabilities> {
+  try {
+    const result = await request<ApiCapabilities>("/me/capabilities", { signal });
+    if (!result || [result.secretContext, result.secretContextFilters, result.secretIdSearch].some((value) => typeof value !== "boolean")) {
+      throw new Error("Invalid capability response");
+    }
+    return result;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return { secretContext: false, secretContextFilters: false, secretIdSearch: false };
+    }
+    throw new ApiError("API özellikleri doğrulanamadı. Bağlantıyı ve oturumu kontrol edip yeniden deneyin.", {
+      status: error instanceof ApiError ? error.status : 503,
+      code: "API_CAPABILITY_CHECK_FAILED",
+    });
+  }
+}
 
 /**
  * Sunucu `/me` yanitini `User`'a cevirir. Alanlari tek noktada esler ki

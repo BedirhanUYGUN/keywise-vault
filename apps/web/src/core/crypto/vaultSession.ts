@@ -6,6 +6,7 @@ import {
   saveVaultProfile,
   type VaultProfileResponse,
 } from "@core/api/client";
+import { fetchApiCapabilities } from "@core/api/meApi";
 import { generateProjectVaultKey } from "./vaultCrypto";
 import {
   createVaultIdentityWithKey,
@@ -373,13 +374,32 @@ async function loadProjectVaultKey(
     }
   }
 
-  const projectKey = await generateProjectVaultKey();
-  const encryptedProjectKey = await wrapProjectVaultKey(projectKey, profile.publicKey);
-  await saveProjectVaultKey({
-    projectId: params.projectId,
-    userId: params.userId,
-    encryptedProjectKey,
-  });
+  if ((await fetchApiCapabilities()).projectVaultKeyInitialization !== true) {
+    throw new Error("Keywise API güncellemesi gerekiyor. Güvenli ilk kasa kurulumu bu API sürümünde desteklenmiyor.");
+  }
+  const candidateKey = await generateProjectVaultKey();
+  const encryptedProjectKey = await wrapProjectVaultKey(candidateKey, profile.publicKey);
+  let accepted;
+  try {
+    accepted = await saveProjectVaultKey({
+      projectId: params.projectId,
+      userId: params.userId,
+      encryptedProjectKey,
+    });
+  } catch (error) {
+    if (!hasStatus(error, 409)) throw error;
+    try {
+      // A different tab/client may have initialized first. Only use the
+      // persisted winner, never this client's losing candidate key.
+      accepted = await fetchMyProjectVaultKey(params.projectId);
+    } catch (readError) {
+      if (isNotFound(readError)) {
+        throw new Error("Project vault key bulunamadı. Proje yöneticisi bu kullanıcı için key paylaşmalı.");
+      }
+      throw readError;
+    }
+  }
+  const projectKey = await unwrapProjectVaultKey(accepted.encryptedProjectKey, privateKey);
   projectKeyCache.set(params.projectId, projectKey);
   scheduleVaultIdleReset();
   return projectKey;

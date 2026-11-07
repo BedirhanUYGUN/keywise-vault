@@ -35,6 +35,7 @@ from app.schemas.auth import (
     SessionOut,
 )
 from app.schemas.vault import VaultProfileOut, VaultProfileUpsertRequest
+from app.schemas.common import ApiCapabilitiesOut
 
 
 router = APIRouter(prefix="/me", tags=["me"])
@@ -43,6 +44,12 @@ router = APIRouter(prefix="/me", tags=["me"])
 @router.get("")
 def me(user=Depends(get_current_user), db: Session = Depends(get_db_session)):
     return user_profile_response(user, db)
+
+
+@router.get("/capabilities", response_model=ApiCapabilitiesOut)
+def capabilities(user=Depends(get_current_user)):
+    """Explicit read-only compatibility contract; no account or secret data."""
+    return ApiCapabilitiesOut()
 
 
 @router.get("/vault-profile", response_model=VaultProfileOut)

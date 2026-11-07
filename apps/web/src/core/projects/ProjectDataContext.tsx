@@ -5,7 +5,7 @@ type ProjectDataContextValue = {
   projects: ProjectSummary[];
   loading: boolean;
   error: string;
-  refreshProjects: () => Promise<void>;
+  refreshProjects: () => Promise<boolean>;
   getProjectById: (projectId: string) => ProjectSummary | undefined;
 };
 
@@ -26,7 +26,7 @@ export function ProjectDataProvider({
     if (!enabled) {
       setProjects([]);
       setError("");
-      return;
+      return false;
     }
 
     setLoading(true);
@@ -34,9 +34,11 @@ export function ProjectDataProvider({
     try {
       const rows = await fetchProjects();
       setProjects(rows);
+      return true;
     } catch (err) {
       setProjects([]);
       setError(err instanceof Error ? err.message : "Projeler yüklenemedi.");
+      return false;
     } finally {
       setLoading(false);
     }

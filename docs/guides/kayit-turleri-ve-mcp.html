@@ -42,21 +42,30 @@
 <p class="sub">Hangi bilgi hangi türe kaydedilir, MCP'ye ne dersen ne olur, kayıtta tam olarak ne durur ve sonradan nasıl geri alırsın.</p>
 
 <div class="card a">
-  <b>Tek cümlelik kural:</b> Gizli değer <u>hiçbir zaman</u> sohbete yazılmaz. MCP araçları değeri
+  <b>MCP yanıt sözleşmesi:</b> Gizli değer sohbete veya araç argümanına yazılmaz. MCP araçları değeri
   ya <b>panodan</b> alır ya <b>diskten</b> okur; geri verirken de panoya, diske, ortam değişkenine
-  ya da doğrudan komuta koyar. Claude <i>bağlantı bilgisini</i> (host, port, kullanıcı, adres,
-  veritabanı adı) görür — bunlar zaten runbook dosyalarında açıktır; <i>parola ve özel anahtarı</i>
-  hiç görmez.
+  ya da doğrudan komuta koyar. Claude Code, Codex ve diğer MCP istemcileri açık <i>bağlantı
+  bilgisini</i> (host, port, kullanıcı, adres, veritabanı adı) ve kayıt bağlamını görür.
+  Genel run/SSH araçları yalnız durum döndürür; stdout/stderr ve ham çalıştırma hataları dönmez.
+  Bu, aynı kullanıcıyla genel kabuk/dosya/pano erişimi olan agent'a karşı OS izolasyonu sağlamaz.
+  Dosya çıktısı başka araçlarla okunabilir; serbest komut gizli değeri diske veya ağa gönderebilir.
 </div>
 
 <div class="card p">
-  <b>Keywise ne yapar, ne yapmaz:</b> Keywise bağlantıyı <i>kurmaz</i>, bağlantı için gerekeni
-  <i>verir</i>. Claude "AcmeHub sunucusuna bağlan" dediğinde önce <code>keywise_describe_key</code>
+  <b>Bağlantı akışı:</b> Keywise yerel SSH istemcisiyle bağlantıyı kurabilir.
+  Agent "AcmeHub sunucusuna bağlan" dediğinde önce <code>keywise_describe_key</code>
   ile <b>nereye</b> bağlanacağını öğrenir (host/port/kullanıcı), sonra gizli kısmı görmeden
-  kullanır: uzak komut için <code>keywise_ssh_run</code>, ortam değişkeni için
+  kullanır: uzak komut için <code>keywise_ssh_run</code>,
+  tek token için <code>keywise_run_with_key</code>, tüm proje ortamı için
   <code>keywise_run</code>, senin elinle yapıştıracaksan <code>keywise_copy_to_clipboard</code>.
   <code>kw ssh</code> ise <b>senin terminalin</b> için: etkileşimli oturum açar.
 </div>
+
+<p>Panodan ekleme, izin/kaynak ayrımı, sunucu envanteri ve istemci kurulumu için
+  <a href="agent-quickstart.md">agent hızlı başlangıç kılavuzuna</a> bakın.
+  Açık <code>context</code> metadata'sı şifrelenmeden saklanır; token/parola/özel anahtar içermez.
+  İzinler seçim bilgisidir; sağlayıcıda uygulanmaz. Sunucu proje listesi kullanıcı tarafından
+  doldurulur, canlı keşif değildir.</p>
 
 <h2>1. Beş kayıt türü</h2>
 
@@ -236,7 +245,7 @@ Bağlantı bilgileri:
 Gizli alanlar (değer dönmez): privateKey</pre>
   <p><b>2. Gizli kısmı görmeden kullanır</b> — özel anahtar geçici dosyaya yazılır, iş bitince silinir:</p>
 <pre><b>keywise_ssh_run</b>(query="ACMEHUB_PROD_SSH", command="docker ps")
-→ yalnızca komutun çıktısı döner</pre>
+→ yalnızca hedef, doğrulama yöntemi ve çıkış kodu döner; komut çıktısı atılır</pre>
 </div>
 
 <div class="tw">
@@ -244,6 +253,7 @@ Gizli alanlar (değer dönmez): privateKey</pre>
   <tr><th>Gizli değer nasıl kullanılır</th><th>Araç</th><th>Şartı</th></tr>
   <tr><td>Uzak sunucuda komut çalıştır</td><td><code>keywise_ssh_run</code></td><td>Kayıtta <b>özel anahtar</b> olmalı</td></tr>
   <tr><td>Komutu ortam değişkenleriyle çalıştır</td><td><code>keywise_run</code></td><td>—</td></tr>
+  <tr><td>Yalnız seçilmiş token/alanla komut çalıştır</td><td><code>keywise_run_with_key</code></td><td>Kesin kayıt; çok alanlıda <code>field</code></td></tr>
   <tr><td><code>.env</code> dosyasına yaz</td><td><code>keywise_write_env</code></td><td>—</td></tr>
   <tr><td>Dosyayı diske yaz</td><td><code>keywise_write_secret_file</code></td><td>Dosya sırrı</td></tr>
   <tr><td>Senin yapıştırman için panoya koy</td><td><code>keywise_copy_to_clipboard</code></td><td>—</td></tr>
@@ -304,9 +314,12 @@ Gizli alanlar (değer gösterilmez): password</pre>
   <tr><td><code>keywise_copy_to_clipboard</code></td><td>—</td><td>ad, alan adı</td></tr>
   <tr><td><code>keywise_write_secret_file</code></td><td>—</td><td>yol, dosya adı, boyut</td></tr>
   <tr><td><code>keywise_write_env</code></td><td>—</td><td>yazılan anahtar adları, dosya yolu</td></tr>
-  <tr><td><code>keywise_run</code></td><td>—</td><td>komutun kendi çıktısı</td></tr>
+  <tr><td><code>keywise_run</code></td><td>—</td><td>çıkış kodu, enjekte edilen/atlanan anahtar adları; stdout/stderr dönmez</td></tr>
+  <tr><td><code>keywise_run_with_key</code></td><td>Yalnız seçilen kayıt/alan (süreç içinde)</td><td>çıkış kodu ve enjekte edilen değişken adı; stdout/stderr dönmez</td></tr>
   <tr><td><code>keywise_describe_key</code></td><td>—</td><td>tip + <b>bağlantı bilgileri</b> + gizli alan adları</td></tr>
-  <tr><td><code>keywise_ssh_run</code></td><td>Kayıttaki özel anahtar (süreç içinde)</td><td>uzak komutun çıktısı</td></tr>
+  <tr><td><code>keywise_ssh_run</code></td><td>Kayıttaki özel anahtar (süreç içinde)</td><td>hedef, doğrulama yöntemi, çıkış kodu; stdout/stderr dönmez</td></tr>
+  <tr><td><code>keywise_list_servers</code></td><td>— (değer çözülmez)</td><td>açık sunucu bağlamı, kayıtlı projeler ve sayısı</td></tr>
+  <tr><td><code>keywise_update_context</code></td><td>— (gizli değer değişmez)</td><td>güncel açık kayıt bağlamı</td></tr>
 </table>
 </div>
 

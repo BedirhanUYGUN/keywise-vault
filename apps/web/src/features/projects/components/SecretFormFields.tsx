@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { BookMarked, FileText, Tag } from "lucide-react";
-import type { SecretType } from "@core/types";
+import type { SecretContext, SecretType } from "@core/types";
 import { normalizeKeyName, normalizeProvider } from "@core/secrets/normalize";
 import {
   decodeSecretValue,
@@ -15,6 +15,7 @@ import { Input } from "@core/ui/Input";
 import { Label } from "@core/ui/Label";
 import { Select } from "@core/ui/Select";
 import { Textarea } from "@core/ui/Textarea";
+import { SecretContextFields } from "./SecretContextFields";
 
 export type SecretFormState = {
   name: string;
@@ -28,6 +29,7 @@ export type SecretFormState = {
   notes: string;
   /** Kaynak/runbook isaretcisi: secrets/tbr-project.md#deploy gibi. */
   sourceRef: string;
+  context?: SecretContext;
 };
 
 export const emptyForm: SecretFormState = {
@@ -150,6 +152,12 @@ export function SecretFormFields({
                 ? "Alanları boş bırakırsanız mevcut değer korunur; birini doldurursanız kayıt tamamen bu alanlarla değiştirilir."
                 : "Tüm alanlar tek bir şifreli kayıt içinde saklanır."}
             </p>
+            {form.type.trim().toLowerCase() === "ssh" && (
+              <p className="text-xs text-[var(--muted-foreground)]">
+                Sunucu adresi ve kayıt adı, agentların sunucuyu bulabilmesi için açık arama bilgilerine de eklenir.
+                Parola ve özel anahtar gizli kalır.
+              </p>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-4">
             {schema.fields.map((field) => (
@@ -163,6 +171,12 @@ export function SecretFormFields({
           </div>
         </div>
       )}
+
+      <SecretContextFields
+        context={form.context}
+        isServer={form.type.trim().toLowerCase() === "ssh"}
+        onChange={(context) => onChange({ context })}
+      />
 
       <div className="border-t border-[var(--border)] pt-4 grid grid-cols-1 gap-4">
         <div className="flex flex-col gap-1.5">

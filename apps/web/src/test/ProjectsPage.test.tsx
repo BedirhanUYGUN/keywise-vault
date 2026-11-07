@@ -62,6 +62,8 @@ const mockTrackCopyEvent = vi.fn();
 const mockShowToast = vi.fn();
 const mockCopyWithTimer = vi.fn();
 const mockRefreshProjects = vi.fn();
+const mockRefreshUser = vi.fn();
+let mockAssignments = [{ projectId: "p1", prodAccess: true, role: "admin" }];
 const mockGetProjectVaultKey = vi.fn();
 const mockDecryptSecretValue = vi.fn();
 const mockEncryptSecretValue = vi.fn();
@@ -92,10 +94,11 @@ vi.mock("@core/auth/AuthContext", () => ({
       email: "admin@test.com",
       name: "Admin",
       isOwner: true,
-      assignments: [{ projectId: "p1", prodAccess: true, role: "admin" }],
+      assignments: mockAssignments,
       preferences: {},
     },
     loading: false,
+    refreshUser: mockRefreshUser,
   }),
 }));
 
@@ -140,6 +143,8 @@ function renderPage(initialEntries: string[] = ["/projects?project=p1"]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockAssignments = [{ projectId: "p1", prodAccess: true, role: "admin" }];
+  mockRefreshUser.mockResolvedValue(undefined);
   mockProjectData = { projects: mockProjectList, loading: false, error: "", refreshProjects: mockRefreshProjects };
   mockFetchProjects.mockResolvedValue(mockProjectList);
   mockRefreshProjects.mockResolvedValue(undefined);
@@ -439,6 +444,64 @@ describe("ProjectsPage", () => {
       expect(mockRefreshProjects).toHaveBeenCalled();
       expect(mockShowToast).toHaveBeenCalledWith("Proje oluşturuldu", "success");
     });
+  });
+
+  it("yeni projede sayfayı yenilemeden sunucudan gelen admin yetkisiyle ilk kayda izin verir", async () => {
+    const user = userEvent.setup();
+    mockRefreshUser.mockImplementation(async () => {
+      mockAssignments = [...mockAssignments, { projectId: "personal-api", prodAccess: true, role: "admin" }];
+    });
+    mockRefreshProjects.mockImplementation(async () => {
+      mockProjectData = { ...mockProjectData, projects: [...mockProjectList, {
+        id: "personal-api", name: "Personal API", tags: [], keyCount: 0, prodAccess: true, vaultKeyReady: false,
+      }] };
+    });
+    mockFetchProjectSecrets.mockResolvedValue({ items: [], total: 0, limit: 20, offset: 0, hasMore: false });
+    renderPage(["/projects"]);
+    await user.click(screen.getByRole("button", { name: /yeni proje/i }));
+    await user.type(screen.getByLabelText(/proje adı/i), "Personal API");
+    await user.click(screen.getByRole("button", { name: /^oluştur$/i }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Anahtar Ekle" })).toBeEnabled());
+    expect(mockRefreshUser).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/henüz açamıyorsunuz/i)).not.toBeInTheDocument();
+    expect(screen.getByText("İlk anahtarı eklemeye hazırsınız")).toBeInTheDocument();
+  });
+
+  it.each(["viewer", "member", "unassigned", "admin-without-prod"])(
+    "%s rolünde boş görünen projeye ilk kasa kurulumu sözü vermez",
+    async (role) => {
+      mockAssignments = role === "unassigned" ? [] : [{ projectId: "p1", prodAccess: role !== "admin-without-prod", role: role === "admin-without-prod" ? "admin" : role }];
+      mockProjectData.projects = [{ ...mockProjectList[0], keyCount: 0, vaultKeyReady: false, prodAccess: role !== "admin-without-prod" }];
+      mockFetchProjectSecrets.mockResolvedValue({ items: [], total: 0, limit: 20, offset: 0, hasMore: false });
+      renderPage();
+      await waitFor(() => expect(screen.getByText(/henüz açamıyorsunuz/i)).toBeInTheDocument());
+      expect(screen.queryByText("İlk anahtarı eklemeye hazırsınız")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Ekip & Erişim/)).not.toBeInTheDocument();
+      if (role === "viewer" || role === "unassigned") {
+        expect(screen.getByRole("button", { name: "Anahtar Ekle" })).toBeDisabled();
+      }
+    },
+  );
+
+  it("ilk kayıt kaydedilince kasa durumunu ve proje sayacını yeniler", async () => {
+    const user = userEvent.setup();
+    mockProjectData.projects = [{ ...mockProjectList[0], keyCount: 0, vaultKeyReady: false }];
+    mockFetchProjectSecrets.mockResolvedValue({ items: [], total: 0, limit: 20, offset: 0, hasMore: false });
+    mockRefreshProjects.mockImplementation(async () => {
+      mockProjectData.projects = [{ ...mockProjectList[0], keyCount: 1, vaultKeyReady: true }];
+    });
+    renderPage();
+    await user.click(screen.getByRole("button", { name: "Anahtar Ekle" }));
+    await user.type(screen.getByLabelText(/^anahtar adı$/i), "First token");
+    await user.type(screen.getByLabelText(/ortam değişken adı/i), "FIRST_TOKEN");
+    await user.selectOptions(screen.getByLabelText(/^tip$/i), "token");
+    await user.type(screen.getByPlaceholderText("Gizli anahtar değeri"), "synthetic-first-token");
+    await user.click(screen.getByRole("button", { name: /^oluştur$/i }));
+    await waitFor(() => expect(mockCreateProjectSecret).toHaveBeenCalledOnce());
+    await waitFor(() => expect(mockRefreshProjects).toHaveBeenCalledOnce());
+    expect(screen.queryByText("İlk anahtarı eklemeye hazırsınız")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /projelere dön/i }));
+    expect(screen.getByText("1 anahtar")).toBeInTheDocument();
   });
 
   it("vault kilitliyken giris sifresini ister ve nedenini aciklar", async () => {

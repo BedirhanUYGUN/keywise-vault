@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -103,6 +103,134 @@ describe("CommandPalette", () => {
     mockTrackCopyEvent.mockResolvedValue({ ok: true });
   });
 
+  it.each(["123456", "hunter2", "two word password"])("pasted %s goes straight to encrypted add and never to search", async (value) => {
+    const user = userEvent.setup();
+    renderPalette();
+    const input = screen.getByLabelText(/Ara veya secret yapıştır/i);
+    await user.click(input);
+    await user.paste(value);
+    expect(screen.getByRole("heading", { name: "Hızlı ekle" })).toBeInTheDocument();
+    expect(input).toHaveValue(value);
+    expect(input).toHaveAttribute("type", "password");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(mockSearchSecrets).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { label: "raw URL", prefix: "" },
+    { label: "KEY=value", prefix: "LOGIN_URL=" },
+    { label: "KEY: value", prefix: "LOGIN_URL: " },
+  ])("preserves the complete pasted URL through encryption ($label)", async ({ prefix }) => {
+    const user = userEvent.setup();
+    const value = "https://synthetic:synthetic-password@service.invalid:8443/path?token=synthetic-token#fragment";
+    const onClose = renderPalette();
+    const input = screen.getByLabelText(/Ara veya secret yapıştır/i);
+    await user.click(input);
+    await user.paste(prefix + value);
+    expect(input).toHaveAttribute("type", "password");
+    await user.clear(screen.getByLabelText(/^Ortam değişken adı$/));
+    await user.type(screen.getByLabelText(/^Ortam değişken adı$/), "LOGIN_URL");
+    await user.clear(screen.getByLabelText(/^Ad$/));
+    await user.type(screen.getByLabelText(/^Ad$/), "Synthetic login URL");
+    await user.click(input);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(mockCreateProjectSecret).toHaveBeenCalledOnce());
+    expect(mockEncryptSecretValue).toHaveBeenCalledWith(value, expect.anything());
+    const submitted = mockCreateProjectSecret.mock.calls[0][0].payload;
+    expect(submitted.keyName).toBe("LOGIN_URL");
+    expect(submitted.encryptedValue).toEqual(expect.objectContaining({ ciphertext: "c2" }));
+    expect(JSON.stringify(submitted)).not.toContain("synthetic-password");
+    expect(mockSearchSecrets).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("clears the secret when explicitly switching from add to search", async () => {
+    const user = userEvent.setup();
+    renderPalette();
+    const input = screen.getByLabelText(/Ara veya secret yapıştır/i);
+    await user.click(input);
+    await user.paste("sk_live_51Hxxxxxxxxxxxxxxxxxxxxx");
+    await user.click(screen.getByRole("button", { name: /^Ekle$/ }));
+    expect(input).toHaveValue("");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(mockSearchSecrets).not.toHaveBeenCalled();
+    await user.type(input, "stripe");
+    await screen.findByText("Stripe Key");
+    expect(mockSearchSecrets).toHaveBeenLastCalledWith(expect.objectContaining({ query: "stripe" }));
+  });
+
+  it("saves public purpose and permissions separately from the encrypted value", async () => {
+    const user = userEvent.setup();
+    renderPalette();
+    await user.click(screen.getByLabelText(/Ara veya secret yapıştır/i));
+    await user.paste("CLOUDFLARE_API_TOKEN=test-secret-never-public");
+    await user.click(screen.getByRole("button", { name: /Detaylar \(/ }));
+    await user.click(screen.getByText("Kullanım amacı ve agent bilgileri"));
+    await user.click(screen.getByLabelText("Kullanım amacı"));
+    await user.paste("DNS kayıtlarını okumak");
+    await user.click(screen.getByLabelText("İzinler"));
+    await user.paste("dns:read");
+    await user.click(screen.getByRole("button", { name: /^Kaydet$/i }));
+    await waitFor(() => expect(mockCreateProjectSecret).toHaveBeenCalled());
+    const payload = mockCreateProjectSecret.mock.calls[0][0].payload;
+    expect(payload.context).toMatchObject({ description: "DNS kayıtlarını okumak", permissions: ["dns:read"] });
+    expect(JSON.stringify(payload)).not.toContain("test-secret-never-public");
+  });
+
+  it("lets Enter open metadata without submitting the record", async () => {
+    const user = userEvent.setup();
+    renderPalette();
+    await user.click(screen.getByLabelText(/Ara veya secret yapıştır/i));
+    await user.paste("STRIPE_SECRET_KEY=synthetic-token");
+    await user.click(screen.getByRole("button", { name: /Detaylar \(/ }));
+    const summary = screen.getByText("Kullanım amacı ve agent bilgileri");
+    summary.focus();
+    let defaultAllowed = false;
+    await act(async () => {
+      defaultAllowed = fireEvent.keyDown(summary, { key: "Enter", code: "Enter" });
+    });
+    expect(defaultAllowed).toBe(true);
+    expect(mockCreateProjectSecret).not.toHaveBeenCalled();
+    expect(mockEncryptSecretValue).not.toHaveBeenCalled();
+  });
+
+  it("preserves native Enter behavior on secondary fields and buttons", async () => {
+    const user = userEvent.setup();
+    renderPalette();
+    await user.click(screen.getByLabelText(/Ara veya secret yapıştır/i));
+    await user.paste("STRIPE_SECRET_KEY=synthetic-token");
+    await user.click(screen.getByRole("button", { name: /Detaylar \(/ }));
+    await user.click(screen.getByText("Kullanım amacı ve agent bilgileri"));
+    for (const control of [
+      screen.getByLabelText(/^Ad$/), screen.getByLabelText(/^Proje$/),
+      screen.getByLabelText("Kullanım amacı"), screen.getByRole("button", { name: "Detayları gizle" }),
+    ]) {
+      await act(async () => { expect(fireEvent.keyDown(control, { key: "Enter", code: "Enter" })).toBe(true); });
+    }
+    expect(mockCreateProjectSecret).not.toHaveBeenCalled();
+  });
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])("does not submit an IME confirmation Enter %j", async (imeEvent) => {
+    const user = userEvent.setup();
+    renderPalette();
+    const input = screen.getByLabelText(/Ara veya secret yapıştır/i);
+    await user.click(input);
+    await user.paste("STRIPE_SECRET_KEY=synthetic-token");
+    await act(async () => {
+      expect(fireEvent.keyDown(input, { key: "Enter", code: "Enter", ...imeEvent })).toBe(true);
+    });
+    expect(mockCreateProjectSecret).not.toHaveBeenCalled();
+  });
+
+  it("still saves when Enter is pressed in the primary secret input", async () => {
+    const user = userEvent.setup();
+    renderPalette();
+    await user.click(screen.getByLabelText(/Ara veya secret yapıştır/i));
+    await user.paste("STRIPE_SECRET_KEY=synthetic-token");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(mockCreateProjectSecret).toHaveBeenCalledTimes(1));
+  });
+
   it("searches as you type and Enter copies the decrypted value", async () => {
     const user = userEvent.setup();
     const onClose = renderPalette();
@@ -142,6 +270,7 @@ describe("CommandPalette", () => {
     localStorage.setItem("keywise:quick-add-defaults", JSON.stringify({ projectId: "p2", environment: "prod" }));
     const user = userEvent.setup();
     const onClose = renderPalette();
+    const eventSpy = vi.spyOn(window, "dispatchEvent");
 
     const input = screen.getByLabelText(/Ara veya secret yapıştır/i);
     await user.click(input);
@@ -180,6 +309,8 @@ describe("CommandPalette", () => {
     expect(mockEncryptSecretValue).toHaveBeenCalledWith("sk_live_51Hxxxxxxxxxxxxxxxxxxxxx", expect.anything());
     expect(mockShowToast).toHaveBeenCalledWith(expect.stringMatching(/STRIPE_SECRET_KEY kaydedildi/), "success");
     expect(mockRefreshProjects).toHaveBeenCalled();
+    expect(eventSpy).toHaveBeenCalledWith(expect.objectContaining({ type: "keywise:secrets-changed" }));
+    eventSpy.mockRestore();
     expect(onClose).toHaveBeenCalled();
   });
 

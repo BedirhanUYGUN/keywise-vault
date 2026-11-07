@@ -25,6 +25,8 @@ from app.db.models import (
     User,
     UserVaultProfile,
 )
+from app.db.models.enums import EnvironmentEnum
+from app.services.policies.project_access_policy import ProjectAccessPolicy
 
 
 def _iso(value: Any) -> Any:
@@ -34,6 +36,7 @@ def _iso(value: Any) -> Any:
 class AccountService:
     def __init__(self, db: Session):
         self.db = db
+        self.policy = ProjectAccessPolicy(db)
 
     # ---- Veri disa aktarma ---------------------------------------------
 
@@ -57,10 +60,18 @@ class AccountService:
 
         projects: List[Dict] = []
         for membership, project in membership_rows:
+            # Ciphertext and public metadata share the same authorization boundary.
+            # Export permission alone must not bypass a restricted environment's read gate.
+            allowed_envs = [
+                env
+                for env in EnvironmentEnum
+                if self.policy.can_read_env(str(user.id), project.slug, env)
+                and self.policy.can_export_env(str(user.id), project.slug, env)
+            ]
             secrets = self.db.execute(
                 select(Secret, Environment.name)
                 .join(Environment, Environment.id == Secret.environment_id)
-                .where(Secret.project_id == project.id)
+                .where(Secret.project_id == project.id, Environment.name.in_(allowed_envs))
                 .order_by(Secret.key_name.asc())
             ).all()
             projects.append(
@@ -78,6 +89,7 @@ class AccountService:
                             "type": secret.type,
                             "environment": getattr(env_name, "value", str(env_name)),
                             "sourceRef": secret.source_ref,
+                            "context": secret.context or {},
                             "version": secret.key_version,
                             "updatedAt": _iso(secret.updated_at),
                             # Sifreli payload: kullanici kendi kasasiyla cozer.

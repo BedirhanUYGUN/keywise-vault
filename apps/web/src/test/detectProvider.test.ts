@@ -39,6 +39,13 @@ describe("detectProvider", () => {
     );
   });
 
+  it("never derives metadata from URL credentials and handles malformed URLs safely", () => {
+    const guess = detectProvider("https://syntheticcredential:syntheticpassword@example.com/private");
+    expect(guess?.provider).toBe("Example");
+    expect(JSON.stringify(guess)).not.toMatch(/syntheticcredential|syntheticpassword/);
+    expect(detectProvider("https://[invalid")).toBeNull();
+  });
+
   it("treats a three-segment eyJ token as a JWT", () => {
     const guess = detectProvider("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc123_-XYZ");
     expect(guess).toEqual(expect.objectContaining({ provider: "JWT", type: "token", confidence: "medium" }));
@@ -56,6 +63,34 @@ describe("detectProvider", () => {
 });
 
 describe("splitKeyValueLine / suggestFromInput", () => {
+  it.each([
+    "https://synthetic-user:synthetic-password@example.invalid:8443/private/path?token=synthetic-query#synthetic-fragment",
+    "http://example.invalid:8080/path?key=value#fragment",
+    "HTTPS://example.invalid/MixedCase?Token=Value#Fragment",
+    "postgresql://synthetic-user:synthetic-password@db.example.invalid:5432/app?sslmode=require",
+    "redis://:synthetic-password@cache.example.invalid:6379/0",
+    "mongodb+srv://synthetic-user:synthetic-password@cluster.example.invalid/app",
+    "custom+test.v1://example.invalid/resource",
+    "file:///srv/synthetic/config.json",
+    "https://[invalid",
+  ])("preserves a raw URI instead of splitting its scheme: %s", (value) => {
+    expect(splitKeyValueLine(value)).toBeNull();
+    const suggestion = suggestFromInput(`  ${value}  `);
+    expect(suggestion.value).toBe(value);
+    expect(suggestion.keyNameFromInput).toBeNull();
+  });
+
+  it.each([
+    ["SERVICE_URL=https://example.invalid/path?token=value#fragment", "SERVICE_URL", "https://example.invalid/path?token=value#fragment"],
+    ['export service_url="https://example.invalid/path?token=value#fragment"', "SERVICE_URL", "https://example.invalid/path?token=value#fragment"],
+    ["SERVICE_URL: https://example.invalid/path?token=value#fragment", "SERVICE_URL", "https://example.invalid/path?token=value#fragment"],
+    ["TOKEN:abc", "TOKEN", "abc"],
+    ["TOKEN: //synthetic-value", "TOKEN", "//synthetic-value"],
+  ])("keeps explicit key/value compatibility: %s", (input, keyName, value) => {
+    expect(splitKeyValueLine(input)).toEqual({ keyName, value });
+    expect(suggestFromInput(input)).toEqual(expect.objectContaining({ keyNameFromInput: keyName, value }));
+  });
+
   it("splits KEY=value, export KEY=value and KEY: value, stripping quotes", () => {
     expect(splitKeyValueLine("STRIPE_SECRET_KEY=sk_live_abc")).toEqual({ keyName: "STRIPE_SECRET_KEY", value: "sk_live_abc" });
     expect(splitKeyValueLine('export db_url="postgres://x"')).toEqual({ keyName: "DB_URL", value: "postgres://x" });

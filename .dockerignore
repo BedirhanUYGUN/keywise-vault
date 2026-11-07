@@ -1,3 +1,8 @@
+# Keep public templates only outside excluded directories; later exclusions win.
+**/.env.*
+!**/.env.example
+!**/.env.*.example
+
 .git
 .github
 node_modules
@@ -13,3 +18,11 @@ coverage
 .env
 **/.env
 docs
+
+# Local validation fixtures and developer credentials must not enter build contexts.
+**/.local-validation
+**/.venv
+**/.claude
+**/.codex
+**/.ssh
+**/.aws
