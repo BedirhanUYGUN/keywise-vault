@@ -3,7 +3,8 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from typing import Dict, Optional
 
-from jose import JWTError, jwt
+import jwt
+from jwt import InvalidTokenError
 from passlib.context import CryptContext
 
 from app.core.config import get_settings
@@ -69,7 +70,7 @@ def decode_token(token: str) -> Optional[Dict[str, str]]:
             token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM]
         )
         return payload
-    except JWTError:
+    except InvalidTokenError:
         return None
 
 

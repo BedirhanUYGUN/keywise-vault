@@ -28,6 +28,7 @@ Mevcut belge kategorileri:
 - [`adr/011-agent-context-and-output-boundary.md`](adr/011-agent-context-and-output-boundary.md) — Aranabilir acik kayit baglami, sunucu envanteri ve MCP komutlarinda yalniz durum yaniti
 - [`adr/012-project-key-initialization-and-command-launch.md`](adr/012-project-key-initialization-and-command-launch.md) — Ilk kasa anahtarinin transaction ile korunmasi, 409 sonrasi kalici anahtar, Windows baslaticisi ve yayin yedek kapisi
 - [`adr/013-backup-publication-and-build-context.md`](adr/013-backup-publication-and-build-context.md) — Atomik yedek dosyasi, hata temizligi ve ozel dizinlerin Docker build disinda kalmasi
+- [`adr/014-jwt-library-migration.md`](adr/014-jwt-library-migration.md) — PyJWT gecisi, mevcut token/hash uyumu ve istisnasiz Python bagimlilik denetimi
 
 ## Kilavuzlar
 
