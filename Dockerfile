@@ -9,7 +9,10 @@ WORKDIR /app
 RUN addgroup --system app && adduser --system --ingroup app app
 
 COPY apps/api_py /app/apps/api_py
-RUN pip install --upgrade pip && pip install /app/apps/api_py
+# Checkout permissions belong to the host user. The runtime user must be able
+# to read/traverse the public source copied into this image, even from 0600/0700.
+RUN chmod -R a+rX /app/apps/api_py \
+    && pip install --upgrade pip && pip install /app/apps/api_py
 
 WORKDIR /app/apps/api_py
 USER app
