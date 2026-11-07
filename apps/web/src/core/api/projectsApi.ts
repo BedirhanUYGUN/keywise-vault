@@ -9,7 +9,17 @@ import type {
 } from "../types";
 import { request } from "./http";
 
-export type ProjectSummary = Project & { keyCount: number; prodAccess: boolean };
+export type ProjectSummary = Project & {
+  keyCount: number;
+  prodAccess: boolean;
+  /**
+   * Proje anahtari bu kullanici icin sarilmis mi. Zero-knowledge mimaride
+   * sarilmadan hicbir sir cozulemez; eski yanitlarda alan yoksa true sayilir.
+   */
+  vaultKeyReady?: boolean;
+  /** Anahtar bekleyen uye sayisi; yalnizca projeyi yoneten kisi icin dolu. */
+  pendingVaultKeys?: number;
+};
 
 export type ImportCommitResponse = {
   projectId: string;

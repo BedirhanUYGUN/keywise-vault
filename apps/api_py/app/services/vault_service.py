@@ -1,10 +1,11 @@
 """Vault use-case service."""
 
 from typing import Any, Dict, List, Optional
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.core.errors import ForbiddenAppError, NotFoundAppError
+from app.core.errors import ConflictAppError, ForbiddenAppError, NotFoundAppError
 from app.db.repositories.audit_repo import add_audit_event
 from app.db.repositories.domain_repo import resolve_project_id
 from app.db.repositories.vault_repo import (
@@ -12,9 +13,12 @@ from app.db.repositories.vault_repo import (
     get_user_vault_profile,
     is_project_member_by_id,
     list_project_vault_member_statuses,
+    lock_project_for_vault_key_write,
+    project_has_vault_key_material,
     upsert_project_vault_key,
     upsert_user_vault_profile,
 )
+from app.services.policies.project_access_policy import ProjectAccessPolicy
 
 
 class VaultService:
@@ -113,6 +117,37 @@ class VaultService:
         algorithm: str,
     ) -> Dict:
         project_id = self._resolve_project_uuid(project_id)
+        if not lock_project_for_vault_key_write(self.db, project_id):
+            raise NotFoundAppError(public_message="Project not found")
+        ProjectAccessPolicy(self.db).assert_can_wrap_project_key(
+            actor_user_id, project_id, target_user_id
+        )
+        # Path UUID spellings are equivalent; authorization above also verifies
+        # validity/membership before this canonical self-target comparison.
+        actor_user_id = str(UUID(actor_user_id))
+        target_user_id = str(UUID(target_user_id))
+        actor_key = get_project_vault_key_for_user(
+            self.db, project_id=project_id, user_id=actor_user_id
+        )
+        if actor_user_id == target_user_id and actor_key is not None:
+            if actor_key["encryptedProjectKey"] == encrypted_project_key:
+                # An identical retry neither rewrites the row nor duplicates audit.
+                self.db.commit()
+                return actor_key
+            # Old clients cache their proposed key after a successful PUT. A
+            # silent 200 with the winner's envelope would let them encrypt with
+            # the losing key, so a different self-envelope must fail explicitly.
+            raise ConflictAppError(
+                code="PROJECT_VAULT_KEY_EXISTS",
+                public_message=(
+                    "Proje kasa anahtarı zaten oluşturulmuş. Mevcut anahtarı yeniden alın."
+                ),
+            )
+        if actor_key is None and project_has_vault_key_material(self.db, project_id):
+            raise ConflictAppError(
+                code="PROJECT_VAULT_KEY_SHARE_REQUIRED",
+                public_message="Proje kasa anahtarı paylaşılmalı. Yeni anahtar oluşturulmadı.",
+            )
         result = upsert_project_vault_key(
             self.db,
             actor_user_id=actor_user_id,

@@ -1,19 +1,13 @@
 """Import / Export testleri."""
 
-from tests.conftest import (
-    _assign_member,
-    _auth_header,
-    _login,
-    _make_project,
-    _make_user,
-)
+from tests.conftest import _assign_member, _auth_header, _login, _make_project, _make_user
 
 from app.db.models.enums import RoleEnum
 
 
 class TestImportPreview:
     def test_preview_plaintext_backend_tarafinda_devre_disi(self, client, db):
-        _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        _make_user(db, email="admin@test.com")
         token = _login(client, "admin@test.com")
 
         resp = client.post(
@@ -25,31 +19,26 @@ class TestImportPreview:
         assert "client tarafinda" in resp.json()["detail"]
 
     def test_preview_bos_icerik(self, client, db):
-        _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        _make_user(db, email="admin@test.com")
         token = _login(client, "admin@test.com")
 
-        resp = client.post(
-            "/imports/preview",
-            json={"content": ""},
-            headers=_auth_header(token),
-        )
+        resp = client.post("/imports/preview", json={"content": ""}, headers=_auth_header(token))
         assert resp.status_code == 410
 
-    def test_preview_viewer_erisemez(self, client, db):
-        _make_user(db, email="viewer@test.com", role=RoleEnum.viewer)
+    def test_preview_viewer_icin_de_devre_disi(self, client, db):
+        """Uc herkese kapali (410); rol bazli 403 beklentisi kalkti."""
+        _make_user(db, email="viewer@test.com")
         token = _login(client, "viewer@test.com")
 
         resp = client.post(
-            "/imports/preview",
-            json={"content": "KEY=val"},
-            headers=_auth_header(token),
+            "/imports/preview", json={"content": "KEY=val"}, headers=_auth_header(token)
         )
-        assert resp.status_code == 403
+        assert resp.status_code == 410, resp.text
 
 
 class TestImportCommit:
     def test_commit_plaintext_backend_tarafinda_devre_disi(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -71,7 +60,7 @@ class TestImportCommit:
         assert "client tarafinda" in resp.json()["detail"]
 
     def test_commit_conflict_skip(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -92,7 +81,7 @@ class TestImportCommit:
         assert resp.status_code == 410
 
     def test_commit_conflict_overwrite(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -113,7 +102,7 @@ class TestImportCommit:
         assert resp.status_code == 410
 
     def test_commit_new_version_stratejisi_gecersiz(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -136,7 +125,7 @@ class TestImportCommit:
 
 class TestExport:
     def _seed_secrets(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -185,8 +174,7 @@ class TestExport:
         token = self._seed_secrets(client, db)
 
         resp = client.get(
-            "/exports/proj?env=dev&format=env&reason=automation-export",
-            headers=_auth_header(token),
+            "/exports/proj?env=dev&format=env&reason=automation-export", headers=_auth_header(token)
         )
         assert resp.status_code == 410
         assert "client tarafinda" in resp.json()["detail"]
@@ -204,25 +192,26 @@ class TestExport:
         token = self._seed_secrets(client, db)
 
         resp = client.get(
-            "/exports/proj/all?format=json&reason=automation-export",
-            headers=_auth_header(token),
+            "/exports/proj/all?format=json&reason=automation-export", headers=_auth_header(token)
         )
         assert resp.status_code == 410
 
-    def test_export_viewer_erisemez(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
-        viewer = _make_user(db, email="viewer@test.com", role=RoleEnum.viewer)
+    def test_export_ucu_proje_uyesine_de_kapali(self, client, db):
+        """Plaintext export backend'de devre disi; rol ayrimi yapilmaz.
+
+        Onceki 403 beklentisi global rolden geliyordu. Ortam bazli export izni
+        verilmis bir uye bile artik 410 alir: uc herkese kapali.
+        """
+        admin = _make_user(db, email="admin@test.com")
+        viewer = _make_user(db, email="viewer@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
-        _assign_member(
-            db, project_id=project.id, user_id=viewer.id, role=RoleEnum.viewer
-        )
+        _assign_member(db, project_id=project.id, user_id=viewer.id, role=RoleEnum.viewer)
         token = _login(client, "viewer@test.com")
 
         resp = client.get(
-            "/exports/proj?env=dev&format=env&reason=automation-export",
-            headers=_auth_header(token),
+            "/exports/proj?env=dev&format=env&reason=automation-export", headers=_auth_header(token)
         )
-        assert resp.status_code == 403
+        assert resp.status_code == 410, resp.text
 
     def test_export_tag_filtresi(self, client, db):
         token = self._seed_secrets(client, db)

@@ -5,13 +5,15 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, EmailStr, model_validator
 
 from app.core.passwords import password_strength_error
-from app.db.models.enums import RoleEnum
+from app.db.models.enums import AccountTypeEnum, RoleEnum
 from app.schemas.vault import VaultProfileUpsertRequest
 
 
 class AssignmentOut(BaseModel):
     projectId: str
     prodAccess: bool
+    # Bu projedeki yetki. Arayuz gating'i global rol yerine bunu kullanir.
+    role: Optional[RoleEnum] = None
 
 
 class LoginRequest(BaseModel):
@@ -30,7 +32,9 @@ class AuthUserOut(BaseModel):
     id: str
     email: EmailStr
     name: str
-    role: RoleEnum
+    accountType: Optional[AccountTypeEnum] = None
+    organizationId: Optional[str] = None
+    isOwner: bool = False
     assignments: List[AssignmentOut]
     preferences: Dict[str, Any] = {}
 
@@ -104,6 +108,12 @@ class PreferencesUpdateRequest(BaseModel):
     clipboardSeconds: Optional[int] = None
 
 
+class AccountDeleteRequest(BaseModel):
+    """Hesap silme geri alinamaz; acik kalmis bir oturumla tek tikla yapilamaz."""
+
+    password: str
+
+
 class ProfileUpdateRequest(BaseModel):
     displayName: str
 
@@ -152,7 +162,6 @@ class RegisterOut(BaseModel):
     userId: str
     name: str
     email: EmailStr
-    role: RoleEnum
     projectId: str
     projectName: str
     membershipRole: RoleEnum

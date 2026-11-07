@@ -8,8 +8,10 @@ import { getProjectVaultKey } from "@core/crypto/vaultSession";
 import { useProjectData } from "@core/projects/ProjectDataContext";
 import { humanizeKeyName, suggestFromInput } from "@core/secrets/detectProvider";
 import { normalizeSecretMetadata } from "@core/secrets/normalize";
+import { normalizeSecretContext } from "@core/secrets/secretContext";
+import { SECRETS_CHANGED_EVENT } from "@core/secrets/secretEvents";
 import { readQuickAddDefaults, writeQuickAddDefaults } from "@core/secrets/quickAddDefaults";
-import type { Environment, Secret } from "@core/types";
+import type { Environment, Secret, SecretContext } from "@core/types";
 import { useAppUi } from "@core/ui/AppUiContext";
 import { Badge } from "@core/ui/Badge";
 import { Button } from "@core/ui/Button";
@@ -18,6 +20,7 @@ import { Label } from "@core/ui/Label";
 import { Modal } from "@core/ui/Modal";
 import { Select } from "@core/ui/Select";
 import { cn } from "@core/ui/cn";
+import { SecretContextFields } from "@features/projects/components/SecretContextFields";
 import { useSecretClipboard } from "./useSecretClipboard";
 
 type Mode = "search" | "add";
@@ -36,13 +39,14 @@ type AddForm = {
   keyName: string;
   tags: string;
   notes: string;
+  context?: SecretContext;
 };
 
 /**
  * Ctrl+K paleti (plan Faz 2b/2c). Tek kutu, iki mod:
  * - yazarsan ARAR (ad, key adi, provider, etiket) -> Enter degeri kopyalar,
  *   Shift+Enter kaydi Projeler'de acar;
- * - secret'a benzeyen bir sey yapistirirsan EKLE'ye gecer: provider/tip/ad
+ * - yapistirirsan daima EKLE'ye gecer: provider/tip/ad
  *   otomatik onerilir, proje/ortam son kullanilan, Enter kaydeder.
  */
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -223,10 +227,12 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
           encryptedValue,
           tags: form.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
           notes: form.notes,
+          context: normalizeSecretContext(form.context) ?? {},
         },
       });
       writeQuickAddDefaults({ projectId: project.id, environment });
       showToast(`${keyName} kaydedildi · ${project.name} · ${environment}`, "success");
+      window.dispatchEvent(new Event(SECRETS_CHANGED_EVENT));
       void refreshProjects();
       onClose();
     } catch (err) {
@@ -237,7 +243,12 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {
-    if (unlockPrompt) return;
+    // Kisa yollar yalnizca ana girise aittir. Diger kontroller kendi Enter
+    // davranisini korur; IME onay tusu ise kaydetme/kopyalama yapmamalidir.
+    if (
+      unlockPrompt || event.defaultPrevented || event.target !== inputRef.current ||
+      event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+    ) return;
     if (mode === "search") {
       if (event.key === "ArrowDown") {
         event.preventDefault();
@@ -251,11 +262,8 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         else void handleCopy(results[activeIndex]);
       }
     } else if (event.key === "Enter" && !event.shiftKey && !busy) {
-      const target = event.target as HTMLElement;
-      if (target.tagName !== "TEXTAREA") {
-        event.preventDefault();
-        void handleSave();
-      }
+      event.preventDefault();
+      void handleSave();
     }
   };
 
@@ -290,6 +298,15 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
               setInput(event.target.value);
               setError("");
             }}
+            onPaste={() => {
+              // Pano degeri taninmasa bile arama URL'sine gitmemeli.
+              // Varsayilan yapistirma davranisini koru; yalnizca modu degistir.
+              setForcedMode("add");
+              setShowValue(false);
+              setResults([]);
+              setSearching(false);
+              setError("");
+            }}
             autoComplete="off"
             spellCheck={false}
             className="pl-9 pr-24 font-mono text-sm"
@@ -309,7 +326,15 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
             <button
               type="button"
               className="rounded border border-[var(--border)] px-1.5 py-0.5 text-[11px] uppercase tracking-wide text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              onClick={() => setForcedMode(mode === "add" ? "search" : "add")}
+              onClick={() => {
+                setInput("");
+                setResults([]);
+                setSearching(false);
+                setShowValue(false);
+                setError("");
+                setForcedMode(mode === "add" ? "search" : "add");
+                inputRef.current?.focus();
+              }}
               title="Ara / Ekle modunu değiştir"
             >
               {mode === "add" ? "Ekle" : "Ara"}
@@ -497,6 +522,11 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                 <div className="space-y-1">
                   <Label htmlFor="qa-notes">Not</Label>
                   <Input id="qa-notes" value={form.notes} onChange={(event) => setForm((f) => ({ ...f, notes: event.target.value }))} placeholder="İsteğe bağlı" />
+                </div>
+                <div className="sm:col-span-2">
+                  <SecretContextFields context={form.context} isServer={form.type === "ssh"}
+                    onChange={(context) => setForm((current) => ({ ...current, context }))}
+                  />
                 </div>
               </div>
             )}

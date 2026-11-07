@@ -3,7 +3,8 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from typing import Dict, Optional
 
-from jose import JWTError, jwt
+import jwt
+from jwt import InvalidTokenError
 from passlib.context import CryptContext
 
 from app.core.config import get_settings
@@ -30,18 +31,18 @@ def _create_token(payload: Dict[str, str], expires_delta: timedelta) -> str:
     )
 
 
-def create_access_token(user_id: str, role: str, email: str) -> str:
+def create_access_token(user_id: str, email: str) -> str:
     settings = get_settings()
     return _create_token(
-        payload={"sub": user_id, "role": role, "email": email, "type": "access"},
+        payload={"sub": user_id, "email": email, "type": "access"},
         expires_delta=timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
     )
 
 
-def create_refresh_token(user_id: str, role: str, email: str) -> str:
+def create_refresh_token(user_id: str, email: str) -> str:
     settings = get_settings()
     return _create_token(
-        payload={"sub": user_id, "role": role, "email": email, "type": "refresh"},
+        payload={"sub": user_id, "email": email, "type": "refresh"},
         expires_delta=timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
     )
 
@@ -69,7 +70,7 @@ def decode_token(token: str) -> Optional[Dict[str, str]]:
             token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM]
         )
         return payload
-    except JWTError:
+    except InvalidTokenError:
         return None
 
 

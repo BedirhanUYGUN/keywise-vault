@@ -9,6 +9,7 @@ import {
 import { encryptSecretValue } from "@core/crypto/vaultCrypto";
 import { getProjectVaultKey } from "@core/crypto/vaultSession";
 import { normalizeSecretMetadata } from "@core/secrets/normalize";
+import { normalizeSecretContext } from "@core/secrets/secretContext";
 import {
   encodeStructuredSecret,
   FILE_SECRET_TYPE,
@@ -16,7 +17,7 @@ import {
   validateStructuredSecret,
 } from "@core/secrets/secretFields";
 import type { ProjectSummary } from "@core/api/client";
-import type { Environment, Secret } from "@core/types";
+import type { Environment, Secret, SecretContext } from "@core/types";
 
 import { parseTags } from "../projectHelpers";
 import type { SecretFormState } from "../components/SecretFormFields";
@@ -28,6 +29,15 @@ type ConfirmFn = (params: {
   cancelLabel?: string;
   variant?: "danger" | "default";
 }) => Promise<boolean>;
+
+/** Yalnizca acik sunucu bilgilerini kopyala; parola/anahtarlar metadata'ya girmez. */
+function publicContextForForm(form: SecretFormState): SecretContext | undefined {
+  const context = normalizeSecretContext(form.context);
+  if (form.type.trim().toLowerCase() !== "ssh") return context;
+  const host = context?.host?.trim() || form.fields.host?.trim();
+  if (!host) return context;
+  return { ...context, host, serverName: context?.serverName?.trim() || form.name.trim() };
+}
 
 type UseSecretMutationsParams = {
   userId: string | undefined;
@@ -116,6 +126,9 @@ export function useSecretMutations({
         );
         await createProjectSecret({
           projectId: activeProject.id,
+          contextIsAutomatic: type.toLowerCase() === "ssh" && !Object.values(form.context ?? {}).some((value) =>
+            typeof value === "string" ? value.trim().length > 0 : Array.isArray(value) ? value.length > 0 : value !== undefined,
+          ),
           payload: {
             name: normalized.name,
             provider: normalized.provider,
@@ -126,6 +139,7 @@ export function useSecretMutations({
             tags: parseTags(form.tags),
             notes: form.notes,
             sourceRef: form.sourceRef.trim(),
+            context: publicContextForForm(form),
           },
         });
         showToast("Anahtar oluşturuldu", "success");
@@ -189,6 +203,7 @@ export function useSecretMutations({
           : undefined;
         await updateProjectSecret({
           secretId: secret.id,
+          contextIsAutomatic: type.toLowerCase() === "ssh" && form.context === undefined,
           payload: {
             name: normalized.name,
             provider: normalized.provider,
@@ -198,6 +213,9 @@ export function useSecretMutations({
             tags: parseTags(form.tags),
             notes: form.notes,
             sourceRef: form.sourceRef.trim(),
+            context: form.context !== undefined
+              ? normalizeSecretContext(form.context)
+              : publicContextForForm(form),
           },
         });
         showToast("Anahtar güncellendi", "success");

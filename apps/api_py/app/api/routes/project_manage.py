@@ -3,7 +3,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db_session, require_roles
+from app.api.deps import get_current_user, get_db_session
 from app.db.repositories.audit_repo import add_audit_event
 from app.db.repositories.service_token_repo import (
     create_service_token_for_admin,
@@ -36,7 +36,7 @@ router = APIRouter(prefix="/projects/manage", tags=["project-management"])
 
 @router.get("", response_model=List[ProjectDetailOut])
 def get_all_projects(
-    user=Depends(require_roles(["admin", "member"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     return ProjectService(db).list_visible(actor=user)
@@ -45,7 +45,7 @@ def get_all_projects(
 @router.post("", response_model=ProjectDetailOut, status_code=status.HTTP_201_CREATED)
 def create_new_project(
     payload: ProjectCreateRequest,
-    user=Depends(require_roles(["admin", "member"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     return ProjectService(db).create(
@@ -61,7 +61,7 @@ def create_new_project(
 def patch_project(
     project_id: str,
     payload: ProjectUpdateRequest,
-    user=Depends(require_roles(["admin", "member"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     data = payload.model_dump(exclude_unset=True)
@@ -78,7 +78,7 @@ def patch_project(
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_project(
     project_id: str,
-    user=Depends(require_roles(["admin", "member"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     ProjectService(db).delete(actor=user, project_id=project_id)
@@ -93,7 +93,7 @@ def remove_project(
 def add_member(
     project_id: str,
     payload: ProjectMemberAddRequest,
-    user=Depends(require_roles(["admin", "member"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     return ProjectService(db).add_member(
@@ -110,7 +110,7 @@ def add_member(
 def remove_member(
     project_id: str,
     user_id: str,
-    user=Depends(require_roles(["admin", "member"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     ProjectService(db).remove_member(
@@ -123,7 +123,7 @@ def update_member_role(
     project_id: str,
     user_id: str,
     payload: ProjectMemberRoleUpdateRequest,
-    user=Depends(require_roles(["admin", "member"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     return ProjectService(db).update_member_role(
@@ -137,7 +137,7 @@ def update_member_role(
 @router.get("/{project_id}/vault-key", response_model=ProjectVaultKeyOut)
 def get_my_project_vault_key(
     project_id: str,
-    user=Depends(require_roles(["admin", "member", "viewer"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     return VaultService(db).get_project_vault_key(
@@ -148,7 +148,7 @@ def get_my_project_vault_key(
 @router.get("/{project_id}/vault-members", response_model=List[ProjectVaultMemberStatusOut])
 def get_project_vault_members(
     project_id: str,
-    user=Depends(require_roles(["admin", "member"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     return VaultService(db).list_member_statuses(
@@ -161,7 +161,7 @@ def put_project_vault_key(
     project_id: str,
     target_user_id: str,
     payload: ProjectVaultKeyUpsertRequest,
-    user=Depends(require_roles(["admin", "member"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     return VaultService(db).upsert_project_vault_key(
@@ -182,7 +182,7 @@ def put_project_vault_key(
 def set_access(
     project_id: str,
     payload: EnvironmentAccessRequest,
-    user=Depends(require_roles(["admin", "member"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     return ProjectService(db).set_environment_access(
@@ -198,7 +198,7 @@ def set_access(
 @router.get("/{project_id}/service-tokens", response_model=List[ServiceTokenOut])
 def get_service_tokens(
     project_id: str,
-    user=Depends(require_roles(["admin", "member"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     result = list_service_tokens_for_admin(db, str(user.id), project_id)
@@ -215,7 +215,7 @@ def get_service_tokens(
 def create_service_token(
     project_id: str,
     payload: ServiceTokenCreateRequest,
-    user=Depends(require_roles(["admin", "member"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     result = create_service_token_for_admin(
@@ -245,7 +245,7 @@ def create_service_token(
 def revoke_service_token(
     project_id: str,
     token_id: str,
-    user=Depends(require_roles(["admin", "member"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     result = revoke_service_token_for_admin(

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
 from app.db.models.enums import EnvironmentEnum, RoleEnum
 
@@ -12,6 +12,11 @@ class ProjectSummaryOut(BaseModel):
     tags: List[str]
     keyCount: int
     prodAccess: bool
+    # Proje anahtari bu kullanici icin sarilmis mi. False ise kullanici
+    # projedeki hicbir siri cozemez; arayuz bunu aciklamali.
+    vaultKeyReady: bool = True
+    # Anahtar bekleyen uye sayisi. Yalnizca projeyi yoneten kisi icin dolu.
+    pendingVaultKeys: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -85,6 +90,26 @@ class InviteOut(BaseModel):
     lastUsedAt: Optional[datetime] = None
     createdAt: datetime
     codePreview: str
+
+
+class InviteEmailRequest(BaseModel):
+    email: EmailStr
+    expiresInHours: int = 72
+
+
+class InviteEmailOut(BaseModel):
+    sent: bool
+    email: EmailStr
+
+
+class InviteAcceptRequest(BaseModel):
+    code: str
+
+
+class InviteAcceptOut(BaseModel):
+    projectId: str
+    projectName: str
+    role: RoleEnum
 
 
 class InviteCreateOut(InviteOut):

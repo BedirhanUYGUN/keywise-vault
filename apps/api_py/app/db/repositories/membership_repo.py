@@ -45,13 +45,8 @@ def get_project_member_role(
 
 
 def is_project_admin(db: Session, user_id: str, project_slug: str) -> bool:
-    # Global admin'ler her projeyi yonetebilir (can_manage_project ile ayni
-    # davranis). Aksi halde uyesi olmadiklari projelerde 403 alir ve ekip
-    # yonetimi sayfasi yaniltici "en az bir projede yonetici olun" uyarisi verir.
-    user_role = db.scalar(select(User.role).where(User.id == _to_uuid(user_id)))
-    if user_role == RoleEnum.admin:
-        return True
-
+    # Global admin kestirmesi kaldirildi (can_manage_project ile ayni gerekce):
+    # bir kiracinin admin'ini digerinin projesine yonetici yapiyordu.
     role = get_project_member_role(db, user_id, project_slug)
     return role == RoleEnum.admin
 
@@ -113,6 +108,7 @@ def get_assignments(db: Session, user_id: str) -> List[Dict]:
         select(
             Project.slug,
             func.coalesce(EnvironmentAccess.can_read, False).label("prod_access"),
+            ProjectMember.role,
         )
         .join(ProjectMember, ProjectMember.project_id == Project.id)
         .outerjoin(
@@ -132,7 +128,12 @@ def get_assignments(db: Session, user_id: str) -> List[Dict]:
         .where(ProjectMember.user_id == user_uuid)
     ).all()
 
-    return [{"projectId": slug, "prodAccess": bool(prod_access)} for slug, prod_access in rows]
+    # `role` bu projedeki yetkidir; arayuz gating'i global rol yerine bunu
+    # kullanir (global rol Faz 1'de yetki kaynagi olmaktan cikti).
+    return [
+        {"projectId": slug, "prodAccess": bool(prod_access), "role": role.value}
+        for slug, prod_access, role in rows
+    ]
 
 
 def add_member_to_project(

@@ -48,6 +48,10 @@ export {
   fetchMe,
   updatePreferences,
   updateProfile,
+  upgradeAccountToCompany,
+  fetchQuota,
+  exportMyData,
+  deleteMyAccount,
   fetchSessions,
   revokeSession,
   revokeAllSessions,
@@ -111,8 +115,12 @@ export {
   createOrganizationInvite,
   rotateOrganizationInvite,
   revokeOrganizationInvite,
+  acceptOrganizationInvite,
+  sendOrganizationInviteEmail,
 } from "./organizationsApi";
+export type { InviteAcceptResult } from "./organizationsApi";
 
 
 export { reportClientError } from "./errorReporting";
+export type { QuotaSnapshot, QuotaUsage } from "./meApi";
 export type { ClientErrorReport } from "./errorReporting";

@@ -16,6 +16,8 @@ const mockLockVaultNow = vi.fn();
 const mockSetVaultLockMode = vi.fn();
 const mockRefreshUser = vi.fn();
 const mockSetClipboardSeconds = vi.fn();
+const mockUpgradeAccount = vi.fn();
+const hesapDurumu: { accountType?: string } = {};
 const mockShowToast = vi.fn();
 const mockConfirm = vi.fn();
 
@@ -27,6 +29,16 @@ vi.mock("@core/api/client", () => ({
   revokeAllSessions: (...args: unknown[]) => mockRevokeAllSessions(...args),
   changeCredentials: (...args: unknown[]) => mockChangeCredentials(...args),
   fetchVaultProfile: (...args: unknown[]) => mockFetchVaultProfile(...args),
+  upgradeAccountToCompany: (...args: unknown[]) => mockUpgradeAccount(...args),
+  exportMyData: () => Promise.resolve({}),
+  deleteMyAccount: () => Promise.resolve({ deleted: true, projects: 0, secrets: 0 }),
+  fetchQuota: () =>
+    Promise.resolve({
+      plan: "free",
+      planLabel: "Ücretsiz",
+      members: { used: 1, limit: 1 },
+      secrets: { used: 0, limit: 25 },
+    }),
 }));
 
 vi.mock("@core/crypto/vaultSession", () => ({
@@ -46,7 +58,7 @@ vi.mock("@core/auth/AuthContext", () => ({
       id: "u1",
       email: "admin@test.com",
       name: "Admin",
-      role: "admin",
+      accountType: hesapDurumu.accountType,
       assignments: [],
       preferences: { maskValues: true },
     },
@@ -210,5 +222,38 @@ describe("SettingsPage", () => {
 
     await user.click(screen.getByRole("button", { name: /Şimdi Kilitle/i }));
     expect(mockLockVaultNow).toHaveBeenCalledOnce();
+  });
+});
+
+describe("SettingsPage — ekip hesabına geçiş", () => {
+  beforeEach(() => {
+    mockUpgradeAccount.mockReset();
+    mockRefreshUser.mockReset();
+    hesapDurumu.accountType = undefined;
+  });
+
+  it("bireysel hesaba geçiş kartı gösterilir", () => {
+    render(<SettingsPage />);
+    expect(screen.getByText("Ekiple çalışmaya başla")).toBeInTheDocument();
+  });
+
+  it("ekip hesabında kart gösterilmez", () => {
+    hesapDurumu.accountType = "company";
+    render(<SettingsPage />);
+    expect(screen.queryByText("Ekiple çalışmaya başla")).not.toBeInTheDocument();
+  });
+
+  it("geçiş yapılınca oturum tazelenir", async () => {
+    mockUpgradeAccount.mockResolvedValueOnce({ accountType: "company" });
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+
+    await user.click(screen.getByRole("button", { name: /Ekip hesabına geç/i }));
+
+    await waitFor(() => {
+      expect(mockUpgradeAccount).toHaveBeenCalled();
+      // Nav'in ekip menusunu acabilmesi icin oturum bilgisi yenilenmeli.
+      expect(mockRefreshUser).toHaveBeenCalled();
+    });
   });
 });

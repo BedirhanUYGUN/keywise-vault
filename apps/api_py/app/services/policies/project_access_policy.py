@@ -16,6 +16,7 @@ from app.db.repositories.membership_repo import (
     has_project_access,
 )
 from app.db.repositories.project_repo import can_manage_project
+from app.db.repositories.vault_repo import is_project_member_by_id
 
 
 class ProjectAccessPolicy:
@@ -28,14 +29,23 @@ class ProjectAccessPolicy:
     def __init__(self, db: Session):
         self.db = db
 
-    # ---- Project management (admin or project-admin) -------------------
+    # ---- Project management (yalnizca proje admin'i) --------------------
     def can_manage(self, actor, project_id: str) -> bool:
-        if actor.role.value == "admin":
-            return True
+        # Global rol kestirmesi (`actor.role == admin` -> her projeye erisim)
+        # kaldirildi: cok kiracili kurulumda bir kiracinin admin'ini digerinin
+        # projesine sokuyordu. Tek yetki kaynagi proje uyeligidir.
         return can_manage_project(self.db, str(actor.id), project_id)
 
     def assert_can_manage(self, actor, project_id: str) -> None:
         if not self.can_manage(actor, project_id):
+            raise ForbiddenAppError(public_message="Forbidden")
+
+    def assert_can_wrap_project_key(
+        self, actor_user_id: str, project_id: str, target_user_id: str
+    ) -> None:
+        if not can_manage_project(self.db, actor_user_id, project_id):
+            raise ForbiddenAppError(public_message="Forbidden")
+        if not is_project_member_by_id(self.db, project_id, target_user_id):
             raise ForbiddenAppError(public_message="Forbidden")
 
     # ---- Project membership --------------------------------------------

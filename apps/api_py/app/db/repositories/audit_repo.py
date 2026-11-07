@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.logging import redact_sensitive_data
@@ -233,11 +233,26 @@ def list_audit_events(
     user_email: Optional[str] = None,
     from_dt: Optional[datetime] = None,
     to_dt: Optional[datetime] = None,
+    organization_id=None,
 ) -> List[Dict]:
     query = (
         select(AuditEvent, User.email, Project.slug)
         .join(User, User.id == AuditEvent.actor_user_id, isouter=True)
         .join(Project, Project.id == AuditEvent.project_id, isouter=True)
+    )
+
+    # Kiraci siniri: yalnizca bu organizasyonun projelerine ait olaylar ve
+    # projesiz olaylarda yalnizca bu organizasyonun kullanicilarinin eylemleri.
+    if organization_id is None:
+        return []
+    query = query.where(
+        or_(
+            Project.organization_id == organization_id,
+            and_(
+                AuditEvent.project_id.is_(None),
+                User.organization_id == organization_id,
+            ),
+        )
     )
 
     if action:

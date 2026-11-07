@@ -127,10 +127,7 @@ def test_client_errors_endpoint_logs_safe_payload(caplog):
 def test_authenticated_request_log_includes_user_id(caplog, client, admin_user, admin_token):
     caplog.set_level(logging.INFO)
 
-    response = client.get(
-        "/me",
-        headers={"Authorization": f"Bearer {admin_token}"},
-    )
+    response = client.get("/me", headers={"Authorization": f"Bearer {admin_token}"})
 
     assert response.status_code == 200
     messages = "\n".join(record.getMessage() for record in caplog.records)

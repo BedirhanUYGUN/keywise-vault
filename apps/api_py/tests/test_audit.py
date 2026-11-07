@@ -1,12 +1,6 @@
 """Audit log testleri."""
 
-from tests.conftest import (
-    _assign_member,
-    _auth_header,
-    _login,
-    _make_project,
-    _make_user,
-)
+from tests.conftest import _assign_member, _auth_header, _login, _make_project, _make_user, _org_of
 
 from app.db.models import AuditEvent
 from app.db.models.enums import RoleEnum
@@ -23,7 +17,7 @@ def _encrypted_value(label: str):
 
 class TestAuditCopy:
     def test_copy_event_kaydedilir(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -57,7 +51,7 @@ class TestAuditCopy:
         assert event.meta["secretName"] == "AWS_KEY"
 
     def test_project_id_olmadan_copy_event_reddedilir(self, client, db):
-        _make_user(db, email="member@test.com", role=RoleEnum.member)
+        _make_user(db, email="member@test.com")
         token = _login(client, "member@test.com")
 
         resp = client.post(
@@ -69,12 +63,10 @@ class TestAuditCopy:
         assert resp.status_code == 400
 
     def test_erisim_olmayan_proje_icin_copy_engellenir(self, client, db):
-        _make_user(db, email="admin@test.com", role=RoleEnum.admin)
-        member = _make_user(db, email="member@test.com", role=RoleEnum.member)
-        admin = _make_user(db, email="admin2@test.com", role=RoleEnum.admin)
-        project = _make_project(
-            db, slug="gizli", name="Gizli", created_by=str(admin.id)
-        )
+        _make_user(db, email="admin@test.com")
+        member = _make_user(db, email="member@test.com")
+        admin = _make_user(db, email="admin2@test.com")
+        project = _make_project(db, slug="gizli", name="Gizli", created_by=str(admin.id))
         token = _login(client, "member@test.com")
 
         resp = client.post(
@@ -87,7 +79,7 @@ class TestAuditCopy:
 
 class TestAuditList:
     def test_admin_audit_listeler(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -114,15 +106,21 @@ class TestAuditList:
         assert len(events) >= 1
         assert events[0]["action"] == "secret_created"
 
-    def test_member_audit_erisemez(self, client, db):
-        _make_user(db, email="member@test.com", role=RoleEnum.member)
+    def test_org_sahibi_olmayan_audit_erisemez(self, client, db):
+        """Denetim kaydi tum organizasyonu gosterir: yalnizca org sahibine acik.
+
+        Eskiden olcut global `admin` roluydu; o rol kiraci tanimadigi icin bir
+        kiracinin admin'i digerinin denetim kaydini goruyordu.
+        """
+        sahip = _make_user(db, email="owner@test.com")
+        _make_user(db, email="member@test.com", organization=_org_of(db, sahip))
         token = _login(client, "member@test.com")
 
         resp = client.get("/audit", headers=_auth_header(token))
         assert resp.status_code == 403
 
     def test_audit_filtreleme(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -153,9 +151,10 @@ class TestAuditList:
         assert resp2.status_code == 200
         assert len(resp2.json()) == 0
 
+
 class TestMyActivity:
     def test_activity_kullanicinin_kendi_event_lerini_doner(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -184,8 +183,8 @@ class TestMyActivity:
         assert events[0]["actor"] == "admin@test.com"
 
     def test_activity_member_olmadigi_projeyi_gormez(self, client, db):
-        other_admin = _make_user(db, email="other@test.com", role=RoleEnum.admin)
-        member = _make_user(db, email="member@test.com", role=RoleEnum.member)
+        other_admin = _make_user(db, email="other@test.com")
+        member = _make_user(db, email="member@test.com")
         secret_project = _make_project(
             db, slug="gizli", name="Gizli", created_by=str(other_admin.id)
         )
@@ -217,7 +216,7 @@ class TestMyActivity:
             assert event["projectId"] != "gizli"
 
     def test_activity_since_ile_yalniz_yeni_event_doner(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")
@@ -241,10 +240,7 @@ class TestMyActivity:
         first_event_ts = baseline.json()[0]["occurredAt"]
 
         # Ayni timestamp ile since gecip yeni event olmadigini dogrula
-        resp = client.get(
-            f"/me/activity?since={first_event_ts}",
-            headers=_auth_header(token),
-        )
+        resp = client.get(f"/me/activity?since={first_event_ts}", headers=_auth_header(token))
         assert resp.status_code == 200
         assert resp.json() == []
 
@@ -252,9 +248,8 @@ class TestMyActivity:
         resp = client.get("/me/activity")
         assert resp.status_code in (401, 403)
 
-
     def test_secret_silme_eventi_secret_deleted_olarak_kaydedilir(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         token = _login(client, "admin@test.com")

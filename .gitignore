@@ -47,6 +47,7 @@ Thumbs.db
 .claude/settings.local.json
 AGENTS.md
 skills-lock.json
+project-agent-setup-rewritten.skill
 
 # Python
 __pycache__/

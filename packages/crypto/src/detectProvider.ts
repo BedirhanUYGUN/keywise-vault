@@ -55,9 +55,10 @@ const RULES: Rule[] = [
   { test: /^rediss?:\/\//i, guess: { provider: "Redis", type: "endpoint", name: "Redis Bağlantısı", keyName: "REDIS_URL" } },
   { test: /^amqps?:\/\//i, guess: { provider: "RabbitMQ", type: "endpoint", name: "AMQP Bağlantısı", keyName: "AMQP_URL" } },
   {
-    test: /^https?:\/\/([^/:?#]+)/i,
+    test: /^https?:\/\/[^\s]+/i,
     guess: (match) => {
-      const host = match[1].toLowerCase();
+      // Parse the authority: regex capture could mistake URL userinfo for a host.
+      const host = new URL(match[0]).hostname.toLowerCase();
       const label = hostLabel(host);
       return {
         provider: label,
@@ -94,8 +95,13 @@ export function detectProvider(rawValue: string): ProviderGuess | null {
   for (const rule of RULES) {
     const match = value.match(rule.test);
     if (!match) continue;
-    const guess = typeof rule.guess === "function" ? rule.guess(match) : rule.guess;
-    return { ...guess, confidence: rule.confidence ?? "high" };
+    try {
+      const guess = typeof rule.guess === "function" ? rule.guess(match) : rule.guess;
+      return { ...guess, confidence: rule.confidence ?? "high" };
+    } catch {
+      // Malformed URLs must not throw an error containing their private input.
+      continue;
+    }
   }
   return null;
 }
@@ -106,6 +112,8 @@ export function detectProvider(rawValue: string): ProviderGuess | null {
  */
 export function splitKeyValueLine(raw: string): { keyName: string; value: string } | null {
   const line = raw.trim();
+  // URI semasi degerin parcasidir; https:// gibi girdiler KEY: value degildir.
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(line)) return null;
   const match = line.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*[=:]\s*(.+)$/s);
   if (!match) return null;
   let value = match[2].trim();

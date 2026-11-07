@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@core/auth/AuthContext";
 import { useProjectData } from "@core/projects/ProjectDataContext";
 import { readCopyFormat, writeCopyFormat } from "@core/secrets/copyFormatPreference";
-import type { Environment, Secret } from "@core/types";
+import { projectRoleOf, type Environment, type Secret } from "@core/types";
 import { ExportModal } from "@core/ui/ExportModal";
 import { ImportModal } from "@core/ui/ImportModal";
 import { useAppUi } from "@core/ui/AppUiContext";
@@ -18,6 +18,7 @@ import {
   SecretPagination,
 } from "./components/ProjectSecretsToolbar";
 import { SecretCreateForm } from "./components/SecretCreateForm";
+import { VaultAccessNotice } from "./components/VaultAccessNotice";
 import { SecretDetailModal } from "./components/SecretDetailModal";
 import { emptyForm, type SecretFormState } from "./components/SecretFormFields";
 import { SecretTable } from "./components/SecretTable";
@@ -40,7 +41,7 @@ export { getSecretReadErrorMessage } from "./secretShared";
  * dosyalardadir (`components/`, `hooks/`); burasi yalnizca orkestrasyon yapar.
  */
 export function ProjectsPage() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const { copyWithTimer, showToast, confirm } = useAppUi();
   const { projects, loading: projectsLoading, error: projectsError, refreshProjects } = useProjectData();
   const { queryProject, querySecret, queryEnv, updateQuery } = useProjectQuery();
@@ -68,7 +69,10 @@ export function ProjectsPage() {
     ? (projects.find((p) => p.id === queryProject) ?? null)
     : null;
   const canAccessProd = activeProject?.prodAccess ?? false;
-  const canCreateProject = Boolean(user && user.role !== "viewer");
+  // Yetki artik global rolden degil, AKTIF PROJEDEKI rolden gelir. Davetle
+  // katilan kullanici bir projede member yapildiginda burasi da acilir.
+  const activeProjectRole = user && activeProject ? projectRoleOf(user, activeProject.id) : undefined;
+  const canCreateProject = Boolean(user?.isOwner);
 
   useEffect(() => {
     if (activeEnv === "prod" && !canAccessProd) {
@@ -118,6 +122,7 @@ export function ProjectsPage() {
 
   const projectCreate = useProjectCreate({
     canCreateProject,
+    refreshUser,
     refreshProjects,
     showToast,
     onCreated: (slug) => updateQuery({ project: slug, env: null, secret: null }),
@@ -169,7 +174,10 @@ export function ProjectsPage() {
     setShowCreateForm(false);
     setCreateForm(emptyForm);
     setPageOffset(0);
-    await reloadSecrets(0);
+    const refreshed = await Promise.allSettled([reloadSecrets(0), refreshProjects()]);
+    if (refreshed.some((result) => result.status === "rejected" || result.value === false)) {
+      showToast("Anahtar kaydedildi, ancak proje bilgileri yenilenemedi. Sayfayı yenileyin; anahtarı tekrar eklemeyin.", "warning");
+    }
   };
 
   const submitEdit = async () => {
@@ -247,10 +255,19 @@ export function ProjectsPage() {
     );
   }
 
-  const isViewer = user.role === "viewer";
+  // Aktif projede member/admin degilse salt okunur. Proje secili degilse
+  // (liste gorunumu) yazma butonlari zaten gosterilmez.
+  const isViewer = activeProjectRole !== "admin" && activeProjectRole !== "member";
 
   return (
     <div className="flex flex-col gap-6 p-6">
+      <VaultAccessNotice
+        vaultKeyReady={activeProject.vaultKeyReady !== false}
+        pendingVaultKeys={activeProject.pendingVaultKeys ?? 0}
+        canInitializeVault={activeProjectRole === "admin" && activeProject.keyCount === 0 && activeProject.prodAccess === true}
+        accountType={user.accountType ?? "personal"}
+      />
+
       <ProjectSecretsHeader
         projectName={activeProject.name}
         secretCount={secretPage.total}
@@ -333,7 +350,7 @@ export function ProjectsPage() {
         secret={selectedSecret}
         mode={detail.mode}
         isViewer={isViewer}
-        canDelete={user.role === "admin"}
+        canDelete={activeProjectRole === "admin"}
         errorMessage={errorMessage}
         submitting={submitting}
         editForm={detail.editForm}

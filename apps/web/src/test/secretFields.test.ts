@@ -143,6 +143,40 @@ describe("gizli / gizli olmayan alan ayrimi", () => {
   it("bilinmeyen tipte hicbir sey acilmaz", () => {
     expect(publicStructuredFields("key", { a: "b" })).toEqual({});
   });
+
+  it.each([
+    ["https://panel.example.test/admin", "https://panel.example.test"],
+    [" HTTP://panel.example.test:8080/admin ", "http://panel.example.test:8080"],
+    ["https://synthetic-user:synthetic-password@panel.example.test/path-token?token=query-token#fragment-token", "https://panel.example.test"],
+    ["https://user%40example.test:encoded%3Apassword@panel.example.test/%3Ftoken%3Dpath-token", "https://panel.example.test"],
+    ["https://panel.example.test/https%3A%2F%2Fuser%3Apassword%40other.test", "https://panel.example.test"],
+    ["https://[2001:db8::1]:8443/private", "https://[2001:db8::1]:8443"],
+    ["https%3A%2F%2Fuser%3Apassword%40panel.example.test", undefined],
+    ["//user:password@panel.example.test/private", undefined],
+    ["/private?token=synthetic-secret", undefined],
+    ["not a URL", undefined],
+    ["https://", undefined],
+    ["https:synthetic-secret", undefined],
+    ["https:///synthetic-secret", undefined],
+    ["https:\\synthetic-secret", undefined],
+    ["https://panel.example.test\\synthetic-secret", undefined],
+    ["https://synthetic\nsecret", undefined],
+    ["javascript:synthetic-secret", undefined],
+    ["data:text/plain,synthetic-secret", undefined],
+    ["file:///private/synthetic-secret", undefined],
+    ["ftp://user:password@panel.example.test/private", undefined],
+  ])("panel adresini yalniz HTTP(S) origin olarak gosterir: %s", (url, expected) => {
+    const fields = { url: url!, username: "operator", password: "private-password", totp: "private-totp" };
+    const original = { ...fields };
+    const shown = publicStructuredFields(" LoGiN ", fields);
+    expect(shown.url).toBe(expected);
+    expect(shown.username).toBe("operator");
+    expect(shown.password).toBeUndefined();
+    expect(shown.totp).toBeUndefined();
+    expect(fields).toEqual(original);
+    const decoded = decodeSecretValue(encodeStructuredSecret("login", fields));
+    expect(decoded.kind === "fields" && decoded.fields.url).toBe(url!.trim());
+  });
 });
 
 describe("dosya sirri zarfi", () => {

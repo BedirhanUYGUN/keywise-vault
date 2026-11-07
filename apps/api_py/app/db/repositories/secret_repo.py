@@ -9,9 +9,8 @@ kapatmaz.
 from datetime import datetime, timezone
 import json
 from typing import Any, Dict, List, Optional, cast
-from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.db.repositories.audit_repo import (
@@ -102,6 +101,7 @@ def _to_secret_out(db: Session, secret: Secret, env_name: EnvironmentEnum) -> Di
         "tags": tags,
         "notes": note,
         "sourceRef": secret.source_ref,
+        "context": secret.context or {},
         "updatedByName": updated_by_name,
         "lastCopiedAt": last_copied_at,
     }
@@ -122,6 +122,9 @@ def list_secrets(
     tag: Optional[str] = None,
     secret_type: Optional[str] = None,
     q: Optional[str] = None,
+    host: Optional[str] = None,
+    permission: Optional[str] = None,
+    resource: Optional[str] = None,
     limit: int = 20,
     offset: int = 0,
 ) -> Dict:
@@ -144,21 +147,12 @@ def list_secrets(
         query = query.where(Project.slug == project_slug)
     if env:
         query = query.where(Environment.name == env)
-    if provider:
-        query = query.where(Secret.provider == provider)
-    if secret_type:
-        query = query.where(Secret.type == secret_type)
-    if q:
-        escaped_q = q.lower().replace("%", "\\%").replace("_", "\\_")
-        like = f"%{escaped_q}%"
-        query = query.where(
-            or_(
-                func.lower(Secret.name).like(like, escape="\\"),
-                func.lower(Secret.provider).like(like, escape="\\"),
-                func.lower(Secret.key_name).like(like, escape="\\"),
-            )
-        )
-
+    normalized_provider = provider.strip().lower() if provider else ""
+    normalized_type = secret_type.strip().lower() if secret_type else ""
+    if normalized_provider:
+        query = query.where(func.lower(Secret.provider) == normalized_provider)
+    if normalized_type:
+        query = query.where(func.lower(Secret.type) == normalized_type)
     if tag:
         query = query.where(
             select(SecretTag.id).where(
@@ -188,10 +182,45 @@ def list_secrets(
     )
 
     filtered_rows = []
+    normalized_host = host.strip().casefold() if host else ""
+    normalized_permission = " ".join(permission.split()).casefold() if permission else ""
+    normalized_resource = " ".join(resource.split()).casefold() if resource else ""
     for secret, env_name, slug in rows:
         if env_name == EnvironmentEnum.prod and secret.environment_id not in accessible_prod_env_ids:
             continue
+        context = secret.context or {}
+        if normalized_host and context.get("host", "").casefold() != normalized_host:
+            continue
+        if normalized_permission and normalized_permission not in {
+            item.casefold() for item in context.get("permissions", [])
+        }:
+            continue
+        if normalized_resource and normalized_resource not in context.get("resource", "").casefold():
+            continue
         filtered_rows.append((secret, env_name, slug))
+
+    # The existing access-aware pagination already materializes authorized rows.
+    # Search only explicit public values, never serialized JSON keys or ciphertext.
+    normalized_q = " ".join(q.split()).casefold() if q else ""
+    if normalized_q and filtered_rows:
+        search_tags: Dict = {}
+        for secret_id, value in db.execute(
+            select(SecretTag.secret_id, SecretTag.tag).where(
+                SecretTag.secret_id.in_([secret.id for secret, _, _ in filtered_rows])
+            )
+        ):
+            search_tags.setdefault(secret_id, []).append(value)
+        filtered_rows = [
+            row for row in filtered_rows
+            if any(
+                normalized_q in " ".join(value.split()).casefold()
+                for value in [
+                    str(row[0].id), row[0].name, row[0].provider, row[0].key_name,
+                    *search_tags.get(row[0].id, []),
+                    *_public_context_search_values(row[0].context or {}),
+                ]
+            )
+        ]
 
     if not filtered_rows:
         return {
@@ -262,6 +291,7 @@ def list_secrets(
                 "tags": tags_map.get(secret.id, []),
                 "notes": notes_map.get(secret.id, ""),
                 "sourceRef": secret.source_ref,
+                "context": secret.context or {},
                 "updatedByName": updater_map.get(secret.updated_by),
                 "lastCopiedAt": copied_map.get(secret.id),
             }
@@ -273,6 +303,14 @@ def list_secrets(
         "offset": offset,
         "hasMore": offset + limit < total,
     }
+
+
+def _public_context_search_values(context: Dict) -> List[str]:
+    values = [context.get(key, "") for key in ("description", "resource", "serverName", "host")]
+    values.extend(context.get("permissions", []))
+    for project in context.get("hostedProjects", []):
+        values.extend(project.get(key, "") for key in ("name", "path", "url"))
+    return values
 
 
 def get_secret_for_user(db: Session, user_id: str, secret_id: str) -> Optional[Secret]:
@@ -398,6 +436,14 @@ def restore_secret_version(
     if not secret:
         return None
 
+    # Geri yukleme bir YAZMA islemidir; `get_secret_for_user` yalnizca uyelik
+    # kontrolu yapar, proje rolune bakmaz. Rota katmanindaki global rol kapisi
+    # kaldirildiginda bu kontrol olmazsa `viewer` surum geri yukleyebilirdi.
+    project_slug = resolve_project_slug(db, secret.project_id)
+    project_role = get_project_member_role(db, user_id, project_slug)
+    if project_role not in (RoleEnum.admin, RoleEnum.member):
+        raise PermissionError("Forbidden")
+
     if version == secret.key_version:
         raise ValueError("Current version is already active")
 
@@ -462,6 +508,7 @@ def create_secret(db: Session, user_id: str, project_slug: str, payload: Dict) -
         type=payload["type"],
         key_name=payload["keyName"],
         source_ref=payload.get("sourceRef") or None,
+        context=payload.get("context") or {},
         value_encrypted=b"",
         encryption_mode="client",
         encrypted_payload=_serialize_encrypted_payload(payload["encryptedValue"]),
@@ -517,6 +564,8 @@ def update_secret(
         secret.key_name = payload["keyName"]
     if payload.get("sourceRef") is not None:
         secret.source_ref = payload["sourceRef"].strip() or None
+    if payload.get("context") is not None:
+        secret.context = payload["context"]
 
     if payload.get("encryptedValue") is not None:
         db.add(

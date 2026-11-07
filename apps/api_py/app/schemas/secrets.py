@@ -1,7 +1,16 @@
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Annotated, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationInfo,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from app.core.normalize import (
     normalize_key_name,
@@ -11,6 +20,63 @@ from app.core.normalize import (
 )
 from app.db.models.enums import EnvironmentEnum
 from app.schemas.vault import SecretEncryptedPayload
+
+
+class _PublicContextModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def normalize_public_field(cls, value, info: ValidationInfo):
+        if value is None:
+            raise ValueError("Omit empty context fields instead of sending null")
+        if not isinstance(value, str):
+            return value
+        # Paths and URLs are literal references: internal spaces can identify
+        # different resources, so only remove accidental outer whitespace.
+        return value.strip() if info.field_name in {"path", "url"} else " ".join(value.split())
+
+    @model_serializer(mode="wrap")
+    def omit_empty_public_fields(self, handler):
+        return {key: value for key, value in handler(self).items() if value not in (None, "", [])}
+
+
+class HostedProjectContext(_PublicContextModel):
+    name: str = Field(min_length=1, max_length=255)
+    path: Optional[str] = Field(default=None, max_length=500)
+    url: Optional[str] = Field(default=None, max_length=1000)
+
+
+class SecretContext(_PublicContextModel):
+    """Explicit public discovery data; never put passwords, tokens or keys here."""
+
+    description: Optional[str] = Field(default=None, max_length=2000)
+    permissions: List[Annotated[str, StringConstraints(max_length=120)]] = Field(
+        default_factory=list, max_length=50
+    )
+    resource: Optional[str] = Field(default=None, max_length=500)
+    serverName: Optional[str] = Field(default=None, max_length=255)
+    host: Optional[str] = Field(default=None, max_length=255)
+    hostedProjects: List[HostedProjectContext] = Field(default_factory=list, max_length=50)
+
+    @field_validator("permissions", mode="before")
+    @classmethod
+    def normalize_permissions(cls, value):
+        if not isinstance(value, list):
+            return value
+        return [" ".join(item.split()) if isinstance(item, str) else item for item in value]
+
+    @field_validator("permissions")
+    @classmethod
+    def deduplicate_permissions(cls, value):
+        result = []
+        seen = set()
+        for item in value:
+            normalized = item.casefold()
+            if normalized and normalized not in seen:
+                result.append(item)
+                seen.add(normalized)
+        return result
 
 
 class SecretOut(BaseModel):
@@ -30,6 +96,7 @@ class SecretOut(BaseModel):
     notes: str
     # "Nerede kullaniliyor" isaretcisi (runbook/dosya yolu); gizli deger degil.
     sourceRef: Optional[str] = None
+    context: SecretContext = Field(default_factory=SecretContext)
     updatedByName: Optional[str] = None
     lastCopiedAt: Optional[datetime] = None
 
@@ -55,6 +122,10 @@ class SecretCreateRequest(BaseModel):
     tags: List[str] = Field(default_factory=list)
     notes: str = ""
     sourceRef: Optional[str] = Field(default=None, max_length=300)
+    context: SecretContext = Field(
+        default_factory=SecretContext,
+        description="Non-secret context visible to the server and agents. Never include credentials.",
+    )
 
     # API'den gelen duzensiz metadata da client ile ayni forma girer (Adim 2).
     @field_validator("keyName")
@@ -104,6 +175,17 @@ class SecretUpdateRequest(BaseModel):
     tags: Optional[List[str]] = None
     notes: Optional[str] = None
     sourceRef: Optional[str] = Field(default=None, max_length=300)
+    context: Optional[SecretContext] = Field(
+        default=None,
+        description="Public context replacement: omit to preserve, send {} to clear. Null is rejected.",
+    )
+
+    @field_validator("context", mode="before")
+    @classmethod
+    def reject_null_context(cls, value):
+        if value is None:
+            raise ValueError("Use an empty object to clear context")
+        return value
 
     @field_validator("keyName")
     @classmethod

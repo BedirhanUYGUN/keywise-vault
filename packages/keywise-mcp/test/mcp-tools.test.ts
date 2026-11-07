@@ -94,12 +94,13 @@ describe("MCP zero-visibility", () => {
     expect(secrets).toMatch(/publicStructuredFields\(/);
   });
 
-  it("ssh_run returns only the remote command output", () => {
+  it("ssh_run returns only status through the agent execution boundary", () => {
     const mcp = src("mcp.ts");
     const block = mcp.slice(mcp.indexOf('"keywise_ssh_run"'));
     const body = block.slice(0, block.indexOf('server.registerTool', 10));
-    expect(body).toMatch(/openSshSession\(/);
-    expect(body).toMatch(/capture: true/);
+    expect(body).toMatch(/sshForAgent\(/);
+    expect(body).not.toMatch(/r\.output/);
+    expect(src("agentExecution.ts")).toMatch(/discardOutput: true/);
     // Anahtar/parola alanlarina bu katmanda hic dokunulmaz.
     expect(body).not.toMatch(/privateKey|password/);
   });

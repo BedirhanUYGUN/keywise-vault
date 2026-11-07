@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { ProjectDataProvider, useProjectData } from "@core/projects/ProjectDataContext";
 
@@ -38,5 +38,51 @@ describe("ProjectDataContext", () => {
       expect(screen.getByText("B: 1")).toBeInTheDocument();
     });
     expect(mockFetchProjects).toHaveBeenCalledTimes(1);
+  });
+
+  it("liste başarıyla yenilendiğinde true döndürür", async () => {
+    const { result } = renderHook(() => useProjectData(), {
+      wrapper: ({ children }) => <ProjectDataProvider>{children}</ProjectDataProvider>,
+    });
+    await waitFor(() => expect(result.current.projects).toHaveLength(1));
+    mockFetchProjects.mockResolvedValue([]);
+
+    let outcome: unknown;
+    await act(async () => { outcome = await result.current.refreshProjects(); });
+
+    expect(outcome).toBe(true);
+    expect(result.current.projects).toEqual([]);
+    expect(result.current.error).toBe("");
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("liste yenileme başarısızsa hatayı gösterir ve reject etmeden false döndürür", async () => {
+    const { result } = renderHook(() => useProjectData(), {
+      wrapper: ({ children }) => <ProjectDataProvider>{children}</ProjectDataProvider>,
+    });
+    await waitFor(() => expect(result.current.projects).toHaveLength(1));
+    mockFetchProjects.mockRejectedValue(new Error("Bağlantı kurulamadı."));
+
+    let outcome: unknown;
+    await act(async () => { outcome = await result.current.refreshProjects(); });
+
+    expect(outcome).toBe(false);
+    expect(result.current.projects).toEqual([]);
+    expect(result.current.error).toBe("Bağlantı kurulamadı.");
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("proje verisi kapalıyken fetch yapmadan false döndürür", async () => {
+    const { result } = renderHook(() => useProjectData(), {
+      wrapper: ({ children }) => <ProjectDataProvider enabled={false}>{children}</ProjectDataProvider>,
+    });
+
+    let outcome: unknown;
+    await act(async () => { outcome = await result.current.refreshProjects(); });
+
+    expect(outcome).toBe(false);
+    expect(mockFetchProjects).not.toHaveBeenCalled();
+    expect(result.current.projects).toEqual([]);
+    expect(result.current.error).toBe("");
   });
 });

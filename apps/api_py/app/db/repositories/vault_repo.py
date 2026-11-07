@@ -5,10 +5,18 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, cast
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.db.models import ProjectMember, ProjectVaultKey, User, UserVaultProfile
+from app.db.models import (
+    Project,
+    ProjectMember,
+    ProjectVaultKey,
+    Secret,
+    SecretVersion,
+    User,
+    UserVaultProfile,
+)
 from app.db.repositories.project_repo import can_manage_project
 
 
@@ -128,6 +136,45 @@ def upsert_user_vault_profile(
     db.flush()
     db.refresh(row)
     return cast(Dict, get_user_vault_profile(db, user_id))
+
+
+def lock_project_for_vault_key_write(db: Session, project_id: str) -> bool:
+    """Serialize envelope decisions on a row that exists before the first key.
+
+    Locking ProjectVaultKey cannot protect an empty project. The service keeps
+    this canonical project lock until the envelope and audit transaction ends.
+    """
+    return db.scalar(
+        select(Project.id).where(Project.id == _to_uuid(project_id)).with_for_update()
+    ) is not None
+
+
+def project_has_vault_key_material(db: Session, project_id: str) -> bool:
+    """Missing member envelopes do not establish that a project is uninitialized."""
+    project_uuid = _to_uuid(project_id)
+    if db.scalar(
+        select(ProjectVaultKey.id).where(ProjectVaultKey.project_id == project_uuid).limit(1)
+    ) is not None:
+        return True
+    if db.scalar(
+        select(Secret.id).where(
+            Secret.project_id == project_uuid,
+            or_(Secret.encryption_mode == "client", Secret.encrypted_payload.is_not(None)),
+        ).limit(1)
+    ) is not None:
+        return True
+    return db.scalar(
+        select(SecretVersion.id)
+        .join(Secret, Secret.id == SecretVersion.secret_id)
+        .where(
+            Secret.project_id == project_uuid,
+            or_(
+                SecretVersion.encryption_mode == "client",
+                SecretVersion.encrypted_payload.is_not(None),
+            ),
+        )
+        .limit(1)
+    ) is not None
 
 
 def upsert_project_vault_key(

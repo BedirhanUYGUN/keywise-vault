@@ -47,7 +47,7 @@ class TestNormalizeSecretType:
 
 class TestSecretTypeApi:
     def _setup(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         return _login(client, "admin@test.com")
@@ -83,7 +83,7 @@ class TestFileSecretSize:
     """Dosya sirlari (Adim 3): ciphertext siniri secret'lara ozeldir."""
 
     def _setup(self, client, db):
-        admin = _make_user(db, email="dosya@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="dosya@test.com")
         project = _make_project(db, slug="dosya", name="Dosya", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         return _login(client, "dosya@test.com")
@@ -111,7 +111,9 @@ class TestFileSecretSize:
 
     def test_ust_sinirin_uzerindeki_kayit_422_doner(self, client, db):
         token = self._setup(client, db)
-        resp = self._create(client, token, "a" * (MAX_SECRET_CIPHERTEXT_CHARS + 1), key_name="COK_BUYUK")
+        resp = self._create(
+            client, token, "a" * (MAX_SECRET_CIPHERTEXT_CHARS + 1), key_name="COK_BUYUK"
+        )
         assert resp.status_code == 422
 
     def test_vault_zarfi_dar_sinirda_kalir(self, client, db):
@@ -124,10 +126,10 @@ class TestFileSecretSize:
 
 
 class TestSecretSourceRef:
-    """"Nerede kullaniliyor" isaretcisi (Adim 4): runbook'a baglanti, sir degil."""
+    """ "Nerede kullaniliyor" isaretcisi (Adim 4): runbook'a baglanti, sir degil."""
 
     def _setup(self, client, db):
-        admin = _make_user(db, email="kaynak@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="kaynak@test.com")
         project = _make_project(db, slug="kaynak", name="Kaynak", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         return _login(client, "kaynak@test.com")
@@ -183,7 +185,7 @@ class TestVersionRetention:
     """Surum saklama politikasi (Adim 3): dosya sirlari gecmisi sisirmesin."""
 
     def _setup(self, client, db):
-        admin = _make_user(db, email="surum@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="surum@test.com")
         project = _make_project(db, slug="surum", name="Surum", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         return _login(client, "surum@test.com")

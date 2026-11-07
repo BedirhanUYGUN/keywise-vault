@@ -6,12 +6,15 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_session, user_profile_response
 from app.core.config import get_settings
+from app.db.models.enums import AccountTypeEnum
 from app.core.security import get_password_hash, hash_token, verify_password
 from app.db.repositories.audit_repo import (
     add_audit_event,
     list_user_scoped_activity,
 )
 from app.db.repositories.project_repo import list_project_ids_for_user
+from app.services.account_service import AccountService
+from app.services.policies import QuotaPolicy
 from app.services.vault_service import VaultService
 from app.db.repositories.users_repo import (
     get_active_session_by_id,
@@ -27,10 +30,12 @@ from app.schemas.auth import (
     CredentialsChangeRequest,
     PasswordChangeRequest,
     PreferencesUpdateRequest,
+    AccountDeleteRequest,
     ProfileUpdateRequest,
     SessionOut,
 )
 from app.schemas.vault import VaultProfileOut, VaultProfileUpsertRequest
+from app.schemas.common import ApiCapabilitiesOut
 
 
 router = APIRouter(prefix="/me", tags=["me"])
@@ -39,6 +44,12 @@ router = APIRouter(prefix="/me", tags=["me"])
 @router.get("")
 def me(user=Depends(get_current_user), db: Session = Depends(get_db_session)):
     return user_profile_response(user, db)
+
+
+@router.get("/capabilities", response_model=ApiCapabilitiesOut)
+def capabilities(user=Depends(get_current_user)):
+    """Explicit read-only compatibility contract; no account or secret data."""
+    return ApiCapabilitiesOut()
 
 
 @router.get("/vault-profile", response_model=VaultProfileOut)
@@ -127,6 +138,80 @@ def update_profile(
 
     user.display_name = display_name
     db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user_profile_response(user, db)
+
+
+@router.get("/export")
+def export_my_data(
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    """Hesaba ait tum veriyi JSON olarak dondurur (GDPR m.20 tasinabilirlik).
+
+    Kayit degerleri sifreli cikar: sunucu onlari zaten cozemez.
+    """
+    return AccountService(db).export_data(user=user)
+
+
+@router.delete("/account")
+def delete_my_account(
+    payload: AccountDeleteRequest,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    """Hesabi kalici olarak siler (KVKK m.7 / GDPR m.17).
+
+    Sifre dogrulamasi zorunlu: geri donusu olmayan bir islem, acik kalmis bir
+    oturumla tek tikla yapilamamali.
+    """
+    if not verify_password(payload.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Şifre doğrulanamadı.",
+        )
+    return AccountService(db).delete_account(user=user)
+
+
+@router.get("/quota")
+def get_quota(
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    """Organizasyonun plan kullanimi.
+
+    Arayuz sinira yaklasildiginda uyarabilsin diye kullanim ve limit birlikte
+    doner. `limit` alani null ise o kaynak sinirsizdir.
+    """
+    return QuotaPolicy(db).snapshot(user.organization_id)
+
+
+@router.post("/account-type/company")
+def upgrade_to_company_account(
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    """Bireysel hesabı ekip hesabına yükseltir.
+
+    Bireysel hesapta ekip ekranları gizlidir; kullanıcı ekip arkadaşı davet
+    etmek istediğinde bu tek yönlü geçişi yapar. Geri alma yok: ekip kurulduktan
+    sonra "bireysele dön" demek başkalarının erişimini sessizce kaldırırdı.
+    """
+    if user.account_type == AccountTypeEnum.company:
+        return user_profile_response(user, db)
+
+    user.account_type = AccountTypeEnum.company
+    db.add(user)
+    add_audit_event(
+        db,
+        actor_user_id=str(user.id),
+        project_slug=None,
+        action="account_upgraded_to_company",
+        target_type="user",
+        target_id=str(user.id),
+        metadata={},
+    )
     db.commit()
     db.refresh(user)
     return user_profile_response(user, db)

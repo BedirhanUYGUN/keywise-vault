@@ -4,8 +4,6 @@ from typing import Optional
 
 from pydantic import BaseModel, EmailStr, field_validator
 
-from app.db.models.enums import RoleEnum
-
 
 def _validate_password_strength(password: str) -> str:
     if len(password) < 8:
@@ -25,7 +23,6 @@ class UserOut(BaseModel):
     id: str
     email: str
     displayName: str
-    role: RoleEnum
     isActive: bool
     createdAt: datetime
 
@@ -33,7 +30,6 @@ class UserOut(BaseModel):
 class UserCreateRequest(BaseModel):
     email: EmailStr
     displayName: str
-    role: RoleEnum
     password: str
 
     @field_validator("password")
@@ -44,7 +40,6 @@ class UserCreateRequest(BaseModel):
 
 class UserUpdateRequest(BaseModel):
     displayName: Optional[str] = None
-    role: Optional[RoleEnum] = None
     isActive: Optional[bool] = None
     password: Optional[str] = None
 

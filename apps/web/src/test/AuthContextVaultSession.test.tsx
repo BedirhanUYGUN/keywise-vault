@@ -59,7 +59,6 @@ describe("AuthContext vault session lifecycle", () => {
         id: "1",
         email: "admin@test.com",
         name: "Admin",
-        role: "admin",
         assignments: [],
         preferences: {},
       },

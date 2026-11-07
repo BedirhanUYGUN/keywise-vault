@@ -7,6 +7,16 @@ export type Environment = "local" | "dev" | "prod";
 
 export type SecretType = string;
 
+/** Agent-visible lookup context. Never put credentials or private keys here. */
+export type SecretContext = {
+  description?: string;
+  permissions?: string[];
+  resource?: string;
+  serverName?: string;
+  host?: string;
+  hostedProjects?: Array<{ name: string; path?: string; url?: string }>;
+};
+
 export type EncryptedSecretValue = {
   scheme: "zkn-v1";
   algorithm: "AES-256-GCM";

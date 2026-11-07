@@ -66,17 +66,6 @@ def get_current_user_optional(
         return None
 
 
-def require_roles(allowed: List[str]):
-    def checker(user=Depends(get_current_user)):
-        if user.role.value not in allowed:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden"
-            )
-        return user
-
-    return checker
-
-
 def parse_optional_datetime(value: Optional[str] = None):
     if not value:
         return None
@@ -89,12 +78,15 @@ def parse_optional_datetime(value: Optional[str] = None):
 
 
 def user_profile_response(user, db: Session):
+    from app.db.repositories.organization_repo import is_organization_owner
+
     return {
         "id": str(user.id),
         "email": user.email,
         "name": user.display_name,
-        "role": user.role,
         "accountType": user.account_type,
+        "organizationId": str(user.organization_id) if user.organization_id else None,
+        "isOwner": is_organization_owner(db, str(user.id), user.organization_id),
         "assignments": get_assignments(db, str(user.id)),
         "preferences": user.preferences or {},
     }

@@ -17,8 +17,8 @@ const mockProjects: ProjectDetail[] = [
 ];
 
 const mockAllUsers: ManagedUser[] = [
-  { id: "u1", email: "admin@test.com", displayName: "Admin", role: "admin", isActive: true, createdAt: "2025-01-01" },
-  { id: "u2", email: "member@test.com", displayName: "Uye", role: "member", isActive: true, createdAt: "2025-01-02" },
+  { id: "u1", email: "admin@test.com", displayName: "Admin", isActive: true, createdAt: "2025-01-01" },
+  { id: "u2", email: "member@test.com", displayName: "Uye", isActive: true, createdAt: "2025-01-02" },
 ];
 
 // --- Mock'lar ---

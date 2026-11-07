@@ -42,11 +42,7 @@ def test_password_changed_email_uses_security_notification(monkeypatch):
     monkeypatch.setattr(
         email_service,
         "get_settings",
-        lambda: type(
-            "Settings",
-            (),
-            {"FRONTEND_URL": "https://app.keywise.bedirhanuygun.com"},
-        )(),
+        lambda: type("Settings", (), {"FRONTEND_URL": "https://app.keywise.bedirhanuygun.com"})(),
     )
     monkeypatch.setattr(
         email_service,

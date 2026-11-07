@@ -1,7 +1,12 @@
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "@core/auth/AuthContext";
-import { RequireAuth, RequireCompanyAccount, RequireRole } from "@core/auth/RouteGuards";
+import {
+  RequireAuth,
+  RequireCompanyAccount,
+  RequireOrganizationOwner,
+  RequireProjectAdmin,
+} from "@core/auth/RouteGuards";
 import { MainLayout } from "@core/layout/MainLayout";
 import { ProjectDataProvider } from "@core/projects/ProjectDataContext";
 import { AppUiProvider } from "@core/ui/AppUiContext";
@@ -12,6 +17,7 @@ import { VaultGate } from "@core/vault/VaultGate";
 import { LoginPage } from "@features/auth/LoginPage";
 import { ResetPasswordPage } from "@features/auth/ResetPasswordPage";
 import { RegisterPage } from "@features/auth/RegisterPage";
+import { JoinPage } from "@features/auth/JoinPage";
 import { VerifyEmailPage } from "@features/auth/VerifyEmailPage";
 
 const ActivityPage = lazy(() => import("@features/activity/ActivityPage").then((module) => ({ default: module.ActivityPage })));
@@ -52,6 +58,8 @@ function App() {
               <Route path="/register" element={<RegisterPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
               <Route path="/verify-email" element={<VerifyEmailPage />} />
+              {/* Davet baglantisi: oturum acikken kabul eder, degilse kodu koruyarak yonlendirir. */}
+              <Route path="/join" element={<JoinPage />} />
 
               <Route element={<RequireAuth />}>
                 <Route element={<ProtectedLayout />}>
@@ -63,13 +71,13 @@ function App() {
                   <Route path="/import" element={<Navigate to="/projects" replace />} />
 
                   <Route element={<RequireCompanyAccount />}>
-                    <Route element={<RequireRole allowed={["admin", "member"]} />}>
+                    <Route element={<RequireProjectAdmin />}>
                       <Route path="/team-access" element={<Suspense fallback={<RouteFallback />}><TeamAccessPage /></Suspense>} />
                       <Route path="/organizations" element={<Navigate to="/team-access" replace />} />
                       <Route path="/project-manage" element={<Navigate to="/team-access" replace />} />
                     </Route>
 
-                    <Route element={<RequireRole allowed={["admin"]} />}>
+                    <Route element={<RequireOrganizationOwner />}>
                       <Route path="/users" element={<Suspense fallback={<RouteFallback />}><UsersPage /></Suspense>} />
                       <Route path="/audit" element={<Suspense fallback={<RouteFallback />}><AuditPage /></Suspense>} />
                     </Route>

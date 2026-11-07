@@ -6,11 +6,14 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import (
     ConflictAppError,
+    ForbiddenAppError,
     NotFoundAppError,
+    ValidationAppError,
 )
 from app.db.models import Project
 from app.db.models.enums import EnvironmentEnum, RoleEnum
 from app.db.repositories.audit_repo import add_audit_event
+from app.db.repositories.invite_repo import join_project_by_invite
 from app.db.repositories.membership_repo import (
     add_member_to_project,
     remove_member_from_project,
@@ -33,13 +36,43 @@ class ProjectService:
 
     # ---- Listing -------------------------------------------------------
     def list_visible(self, *, actor) -> List[Dict]:
-        if actor.role.value == "admin":
-            return list_all_projects(self.db)
+        # Global admin'in TUM projeleri gormesi kaldirildi (capraz kiraci
+        # sizintisiydi); herkes yalnizca yonettigi projeleri gorur.
         return list_managed_projects_for_user(self.db, str(actor.id))
 
     # ---- Authorization helper -----------------------------------------
     def _assert_can_manage(self, actor, project_id: str) -> None:
         self.policy.assert_can_manage(actor, project_id)
+
+    # ---- Davet kabulu ---------------------------------------------------
+    def accept_invite(self, *, actor, code: str) -> Dict:
+        """Mevcut hesapla davet kabul eder ve projeye viewer olarak katilir.
+
+        Kayit akisiyla ayni dogrulamayi kullanir (bkz. `join_project_by_invite`);
+        fark, kullanicinin zaten oturum acmis olmasi.
+        """
+        try:
+            project = join_project_by_invite(self.db, user=actor, code=code)
+        except PermissionError as exc:
+            raise ForbiddenAppError(public_message=str(exc)) from exc
+        except ValueError as exc:
+            raise ValidationAppError(public_message=str(exc)) from exc
+
+        add_audit_event(
+            self.db,
+            actor_user_id=str(actor.id),
+            project_slug=project.slug,
+            action="member_joined",
+            target_type="project_member",
+            target_id=str(actor.id),
+            metadata={"source": "invite_accept", "role": "viewer"},
+        )
+        self.db.commit()
+        return {
+            "projectId": project.slug,
+            "projectName": project.name,
+            "role": RoleEnum.viewer.value,
+        }
 
     # ---- Project CRUD --------------------------------------------------
     def create(

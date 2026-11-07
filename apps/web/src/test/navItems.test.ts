@@ -7,7 +7,6 @@ function makeUser(overrides: Partial<User> = {}): User {
     id: "u1",
     email: "test@test.com",
     name: "Test",
-    role: "member",
     assignments: [],
     preferences: {},
     ...overrides,
@@ -27,9 +26,14 @@ describe("visibleNavItemsFor", () => {
     expect(items).not.toContain("/audit");
   });
 
-  it("company admin tum sayfalari gorur", () => {
+  it("org sahibi + proje admin'i tum sayfalari gorur", () => {
+    // Gating artik global role degil, org sahipligine ve proje uyeligine bakar.
     const items = visibleNavItemsFor(
-      makeUser({ role: "admin", accountType: "company" }),
+      makeUser({
+        accountType: "company",
+        isOwner: true,
+        assignments: [{ projectId: "p1", prodAccess: true, role: "admin" }],
+      }),
     ).map((i) => i.to);
     expect(items).toEqual([
       "/",
@@ -42,9 +46,28 @@ describe("visibleNavItemsFor", () => {
     ]);
   });
 
-  it("company member ekip sayfasini gorur ama admin sayfalarini gormez", () => {
-    const items = visibleNavItemsFor(makeUser({ accountType: "company" })).map((i) => i.to);
+  it("proje admin'i ekip sayfasini gorur ama org sayfalarini gormez", () => {
+    const items = visibleNavItemsFor(
+      makeUser({
+        accountType: "company",
+        isOwner: false,
+        assignments: [{ projectId: "p1", prodAccess: false, role: "admin" }],
+      }),
+    ).map((i) => i.to);
     expect(items).toContain("/team-access");
+    expect(items).not.toContain("/users");
+    expect(items).not.toContain("/audit");
+  });
+
+  it("hicbir projede admin olmayan uye ekip sayfasini gormez", () => {
+    const items = visibleNavItemsFor(
+      makeUser({
+        accountType: "company",
+        isOwner: false,
+        assignments: [{ projectId: "p1", prodAccess: false, role: "member" }],
+      }),
+    ).map((i) => i.to);
+    expect(items).not.toContain("/team-access");
     expect(items).not.toContain("/users");
     expect(items).not.toContain("/audit");
   });

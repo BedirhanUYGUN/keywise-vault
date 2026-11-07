@@ -5,6 +5,7 @@ import {
   createVaultIdentityWithKey,
   deriveCredentialKeys,
   wrapProjectVaultKey,
+  unwrapProjectVaultKey,
   type CredentialKeys,
 } from "@core/crypto/vaultIdentity";
 import {
@@ -25,6 +26,7 @@ const mockSaveVaultProfile = vi.fn();
 const mockFetchMyProjectVaultKey = vi.fn();
 const mockSaveProjectVaultKey = vi.fn();
 const mockFetchProjectVaultMembers = vi.fn();
+const mockFetchApiCapabilities = vi.fn();
 
 vi.mock("@core/api/client", () => ({
   fetchVaultProfile: (...args: unknown[]) => mockFetchVaultProfile(...args),
@@ -32,6 +34,9 @@ vi.mock("@core/api/client", () => ({
   fetchMyProjectVaultKey: (...args: unknown[]) => mockFetchMyProjectVaultKey(...args),
   saveProjectVaultKey: (...args: unknown[]) => mockSaveProjectVaultKey(...args),
   fetchProjectVaultMembers: (...args: unknown[]) => mockFetchProjectVaultMembers(...args),
+}));
+vi.mock("@core/api/meApi", () => ({
+  fetchApiCapabilities: (...args: unknown[]) => mockFetchApiCapabilities(...args),
 }));
 
 const EMAIL = "u1@test.com";
@@ -52,6 +57,7 @@ describe("vaultSession (zkn-v2)", () => {
     resetVaultSession();
     configureVaultIdentity({ userId: "u1", email: EMAIL });
     credentials = credentials ?? (await deriveCredentialKeys(PASSWORD, EMAIL));
+    mockFetchApiCapabilities.mockResolvedValue({ projectVaultKeyInitialization: true });
     mockSaveVaultProfile.mockImplementation((payload) => Promise.resolve({ configured: true, ...payload }));
     mockSaveProjectVaultKey.mockImplementation((payload) =>
       Promise.resolve({
@@ -145,6 +151,49 @@ describe("vaultSession (zkn-v2)", () => {
     expect(mockSaveProjectVaultKey).toHaveBeenCalledWith(
       expect.objectContaining({ projectId: "p1", userId: "u1" }),
     );
+  });
+
+  it("uses the persisted winner after a concurrent first initialization returns409", async () => {
+    const identity = await seedUnlockedV2();
+    const winner = await generateProjectVaultKey();
+    const envelope = await wrapProjectVaultKey(winner, identity.profile.publicKey);
+    mockFetchMyProjectVaultKey.mockRejectedValueOnce({ status: 404 }).mockResolvedValue({ encryptedProjectKey: envelope });
+    mockSaveProjectVaultKey.mockRejectedValueOnce({ status: 409 });
+
+    const actual = await getProjectVaultKey({ projectId: "race", userId: "u1", allowCreate: true });
+    const expected = await unwrapProjectVaultKey(envelope, identity.privateKey);
+    const actualBytes = await crypto.subtle.exportKey("raw", actual);
+    const expectedBytes = await crypto.subtle.exportKey("raw", expected);
+    expect(new Uint8Array(actualBytes).every((byte, index) => byte === new Uint8Array(expectedBytes)[index])).toBe(true);
+    expect(mockSaveProjectVaultKey).toHaveBeenCalledTimes(1);
+    expect(mockFetchMyProjectVaultKey).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports sharing required when another member won initialization", async () => {
+    await seedUnlockedV2();
+    mockFetchMyProjectVaultKey.mockRejectedValue({ status: 404 });
+    mockSaveProjectVaultKey.mockRejectedValueOnce({ status: 409 });
+    await expect(getProjectVaultKey({ projectId: "shared", userId: "u1", allowCreate: true })).rejects.toThrow(/paylaş/);
+    expect(mockSaveProjectVaultKey).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires a supporting API before first initialization without affecting existing key reads", async () => {
+    await seedUnlockedV2();
+    mockFetchMyProjectVaultKey.mockRejectedValue({ status: 404 });
+    mockFetchApiCapabilities.mockResolvedValue({});
+    await expect(getProjectVaultKey({ projectId: "old-api", userId: "u1", allowCreate: true })).rejects.toThrow(/güncelle/);
+    expect(mockSaveProjectVaultKey).not.toHaveBeenCalled();
+  });
+
+  it("opens an existing envelope without consulting unavailable capabilities", async () => {
+    const identity = await seedUnlockedV2();
+    const envelope = await wrapProjectVaultKey(await generateProjectVaultKey(), identity.profile.publicKey);
+    mockFetchMyProjectVaultKey.mockResolvedValue({ encryptedProjectKey: envelope });
+    mockFetchApiCapabilities.mockRejectedValue(new Error("unavailable"));
+    const actual = await getProjectVaultKey({ projectId: "legacy-existing", userId: "u1", allowCreate: false });
+    expect(actual.type).toBe("secret");
+    expect(mockFetchApiCapabilities).not.toHaveBeenCalled();
+    expect(mockSaveProjectVaultKey).not.toHaveBeenCalled();
   });
 
   it("throws VaultLockedError when locked and no unlock prompt is supplied", async () => {

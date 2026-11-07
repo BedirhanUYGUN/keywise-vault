@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0a0a0a">
   <meta name="color-scheme" content="dark light">
-  <meta name="description" content="Keywise, kişilerin ve ekiplerin API key, token ve ortam değişkenlerini proje, ortam ve role göre güvenli şekilde yönetmesini sağlar.">
+  <meta name="description" content="Keywise; API key, token, ortam değişkeni, SSH ve veritabanı girişleri ile kimlik dosyalarını uçtan uca şifreli saklar. Terminalden ve Claude Code'dan değerini göstermeden kullanılır.">
 
   <title>Keywise | Güvenli Key Yönetimi</title>
   <link rel="canonical" href="https://keywise.bedirhanuygun.com/">
@@ -14,14 +14,14 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Keywise">
   <meta property="og:title" content="Keywise — Güvenli Key Yönetimi">
-  <meta property="og:description" content="API key, token ve ortam değişkenlerini ekiplerle proje ve role bazlı, zero-knowledge bir akışla yönetin.">
+  <meta property="og:description" content="API key, SSH, veritabanı ve kimlik dosyalarını zero-knowledge saklayın; terminalden ve Claude Code'dan değerini göstermeden kullanın.">
   <meta property="og:url" content="https://keywise.bedirhanuygun.com/">
   <meta property="og:image" content="https://keywise.bedirhanuygun.com/assets/keywise-logo.png">
   <meta property="og:locale" content="tr_TR">
 
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Keywise — Güvenli Key Yönetimi">
-  <meta name="twitter:description" content="API key, token ve ortam değişkenlerini ekiplerle proje ve role bazlı, zero-knowledge bir akışla yönetin.">
+  <meta name="twitter:description" content="API key, SSH, veritabanı ve kimlik dosyalarını zero-knowledge saklayın; terminalden ve Claude Code'dan değerini göstermeden kullanın.">
   <meta name="twitter:image" content="https://keywise.bedirhanuygun.com/assets/keywise-logo.png">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -43,9 +43,11 @@
     </a>
     <nav class="nav" aria-label="Ana navigasyon">
       <a href="#product">Ürün</a>
+      <a href="#records">Kayıtlar</a>
+      <a href="#cli">Terminal</a>
       <a href="#roles">Yetkiler</a>
       <a href="#security">Güvenlik</a>
-      <a href="#workflow">Akış</a>
+      <a href="#sss">SSS</a>
     </nav>
     <a class="header-cta" href="https://app.keywise.bedirhanuygun.com">Uygulamayı Aç</a>
   </header>
@@ -59,10 +61,11 @@
 
       <div class="hero-copy">
         <p class="eyebrow"><span></span> Kişisel kullanım ve ekipler için key operasyon paneli</p>
-        <h1 id="hero-title">API key, token ve ortam değerlerinizi güvenli bir kontrol merkezinde yönetin</h1>
+        <h1 id="hero-title">Anahtarlarınız tek yerde şifreli dursun, kullanılırken bile görünmesin</h1>
         <p class="hero-text">
-          Keywise; bireysel projelerden ekip çalışmalarına kadar hassas erişim değerlerini düzenler.
-          Değerler tarayıcıda şifrelenir, uygulama katmanı yalnızca şifreli payload saklar ve kritik hareketler izlenebilir kalır.
+          API key, token, ortam değişkeni, SSH ve veritabanı girişi, servis hesabı dosyası —
+          hepsi tek panelde. Değerler cihazınızda şifrelenir, sunucu yalnızca şifreli payload görür.
+          Terminal ve Claude Code entegrasyonu değeri ekrana düşürmeden kullanır.
         </p>
         <div class="hero-actions">
           <a class="button button-primary" href="https://app.keywise.bedirhanuygun.com">Uygulamayı Aç</a>
@@ -150,6 +153,78 @@
       </div>
     </section>
 
+    <section class="section security" id="records" aria-labelledby="records-title">
+      <div class="section-copy">
+        <p class="eyebrow"><span></span> Kayıt türleri</p>
+        <h2 id="records-title">Sadece key değil; bağlanmak için gereken her şey</h2>
+        <p>
+          Bir sunucuya girmek için host, kullanıcı ve parola ayrı yerlerde durmasın. Keywise kaydı
+          bir bütün olarak saklar; bağlantı bilgisi okunabilir kalır, gizli alan gizli kalır.
+        </p>
+      </div>
+      <div class="security-grid">
+        <article>
+          <strong>Tek değer</strong>
+          <p>API key, token, parola veya ortam değişkeni. Sağlayıcı ön ekinden tür otomatik önerilir.</p>
+        </article>
+        <article>
+          <strong>SSH erişimi</strong>
+          <p>Host, port, kullanıcı, parola veya özel anahtar tek kayıtta. Bağlanırken anahtar geçici dosyaya yazılır, iş bitince silinir.</p>
+        </article>
+        <article>
+          <strong>Veritabanı</strong>
+          <p>Host, port, kullanıcı, parola, veritabanı ve SSL modu. Bağlantı dizesi istendiğinde üretilir, hiçbir yerde düz durmaz.</p>
+        </article>
+        <article>
+          <strong>Panel girişi</strong>
+          <p>URL, kullanıcı adı, parola ve TOTP anahtarı. Panel adresi görünür, giriş bilgisi maskeli kalır.</p>
+        </article>
+        <article>
+          <strong>Kimlik dosyaları</strong>
+          <p><code>.json</code>, <code>.pem</code>, <code>.jks</code> ve <code>.env</code> dosyaları 512 KB'a kadar saklanır; geri alırken doğrudan diske yazılır.</p>
+        </article>
+        <article>
+          <strong>Nerede kullanılıyor</strong>
+          <p>Her kayıt bir runbook satırına işaretlenebilir. Anahtarın hangi deploy adımına ait olduğu kaybolmaz.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section security" id="cli" aria-labelledby="cli-title">
+      <div class="section-copy">
+        <p class="eyebrow"><span></span> Terminal ve Claude Code</p>
+        <h2 id="cli-title">Değeri kimse görmeden işi yapan bir katman</h2>
+        <p>
+          <code>kw</code> komutu ve MCP sunucusu aynı kasayı kullanır. Değer Keywise'tan çıkar,
+          hedefe (dosya, süreç ortamı, pano, uzak sunucu) gider; ekrana ve sohbete düşmez.
+        </p>
+      </div>
+      <div class="cli-split">
+        <div class="cli-terminal" aria-label="kw komut örnekleri">
+<pre><b>kw</b> get STRIPE_SECRET_KEY      <i># panoya, 30 sn sonra temizlenir</i>
+<b>kw</b> describe PROD_SSH          <i># host/port/user görünür, parola görünmez</i>
+<b>kw</b> ssh PROD_SSH -- docker ps  <i># uzak komut, anahtar süreçten çıkmaz</i>
+<b>kw</b> dsn ANALYTICS_DB           <i># bağlantı dizesi panoya</i>
+<b>kw</b> env pull -e dev -o .env    <i># .gitignore kontrolüyle</i>
+<b>kw</b> run -e prod -- npm start   <i># değerler yalnızca süreç ortamında</i></pre>
+        </div>
+        <div class="security-grid cli-notes">
+          <article>
+            <strong>Sıfır görünürlük kuralı</strong>
+            <p>MCP tarafında değer döndüren bir araç yok — ve eklenemez; kural testle sabitlenmiştir. Model yalnızca ad, sayı, yol ve komut çıktısı görür.</p>
+          </article>
+          <article>
+            <strong>Bağlantıyı Keywise kurmaz, gerekeni verir</strong>
+            <p>Asistan önce nereye bağlanacağını öğrenir, sonra gizli kısmı görmeden kullanır: uzak komut, ortam değişkeni veya panoya kopyalama.</p>
+          </article>
+          <article>
+            <strong>Her okuma denetime düşer</strong>
+            <p>Terminalden veya asistandan yapılan her açma işlemi, panelden yapılanla aynı audit kaydını üretir.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <section class="section roles" id="roles" aria-labelledby="roles-title">
       <div class="section-copy">
         <p class="eyebrow"><span></span> Yetki matrisi</p>
@@ -169,7 +244,7 @@
     <section class="section security" id="security" aria-labelledby="security-title">
       <div class="section-copy">
         <p class="eyebrow"><span></span> Güvenlik katmanları</p>
-        <h2 id="security-title">Keywise artık yalnızca saklamaz; şifreleme sınırını tarayıcıya taşır</h2>
+        <h2 id="security-title">Şifreleme sınırı sunucuda değil, sizin cihazınızda</h2>
       </div>
       <div class="security-grid">
         <article>
@@ -178,11 +253,15 @@
         </article>
         <article>
           <strong>Zero-knowledge payload</strong>
-          <p>API ve veritabanı normal akışta yalnızca `zkn-v1` şifreli payload görür.</p>
+          <p>API ve veritabanı normal akışta yalnızca <code>zkn-v2</code> şifreli payload görür.</p>
         </article>
         <article>
-          <strong>Vault Password</strong>
-          <p>Kullanıcı private key'i ayrı bir kasa parolasıyla korunur; bu parola sunucuya gönderilmez.</p>
+          <strong>Tek şifre, iki anahtar</strong>
+          <p>Sunucuya giriş anahtarı gider, kasa anahtarı gitmez. İkisi de aynı şifreden ama yalnızca sizin cihazınızda türetilir.</p>
+        </article>
+        <article>
+          <strong>Kurtarma anahtarı</strong>
+          <p>Şifrenizi unutursanız kasayı geri getiren tek şey budur. Bir kez gösterilir; sunucuda kopyası yoktur.</p>
         </article>
         <article>
           <strong>Project key wrapping</strong>
@@ -199,6 +278,10 @@
         <article>
           <strong>Session hardening</strong>
           <p>Refresh token'lar hashli saklanır; oturumlar ve cihaz erişimleri yönetilebilir.</p>
+        </article>
+        <article>
+          <strong>Cihazda kalıcı kasa</strong>
+          <p>Kasa anahtarı tarayıcıda dışa aktarılamaz biçimde saklanır; sayfa yenilemede şifre tekrar sorulmaz, 8 saat işlemsizlikte kilitlenir.</p>
         </article>
         <article>
           <strong>Production posture</strong>
@@ -230,10 +313,130 @@
         </li>
         <li>
           <span>04</span>
+          <strong>Çalışırken kullan</strong>
+          <p><code>kw run</code> ile komuta enjekte et, <code>kw env pull</code> ile .env üret; değer ekrana düşmez.</p>
+        </li>
+        <li>
+          <span>05</span>
           <strong>Erişimi izle</strong>
-          <p>Erişim/kopyalama/export gibi kritik hareketleri audit log üzerinden takip et.</p>
+          <p>Erişim, kopyalama ve export gibi kritik hareketleri audit log üzerinden takip et.</p>
         </li>
       </ol>
+    </section>
+
+    <section class="section security" id="sss" aria-labelledby="sss-title">
+      <div class="section-copy">
+        <p class="eyebrow"><span></span> Sık sorulanlar</p>
+        <h2 id="sss-title">Sormadan önce merak edilenler</h2>
+        <p>
+          Bir sır yöneticisine güvenmek kolay bir karar değil. Aşağıdakiler en çok
+          sorulan ve cevabı en çok önem taşıyan sorular.
+        </p>
+      </div>
+
+      <div class="faq">
+        <details>
+          <summary>Keywise benim değerlerimi görebiliyor mu?</summary>
+          <p>
+            Hayır. Değerler sizin cihazınızda, sizin şifrenizden türetilen bir anahtarla
+            şifrelenir; sunucuya yalnızca şifreli hâli gider. Veritabanına doğrudan erişen
+            biri de, biz de düz metni göremeyiz. Bu bir söz değil, mimarinin sonucu:
+            çözecek anahtar sunucuda hiç bulunmuyor.
+          </p>
+        </details>
+
+        <details>
+          <summary>Şifremi unutursam ne olur?</summary>
+          <p>
+            Kasanızı yalnızca <strong>kurtarma anahtarı</strong> geri getirir. Hesabınızı
+            ilk kurduğunuzda bir kez gösterilir; güvenli bir yere kaydetmeniz gerekir.
+            Kurtarma anahtarınız yoksa şifre sıfırlama hesabınızı açar ama kasanız
+            <strong>silinir</strong> — çünkü kimse onu çözemez. Bu, sıfır bilgi mimarisinin
+            kaçınılmaz bedeli; "şifremi unuttum, siz açın" diyebildiğiniz bir sistem,
+            sizin değerlerinizi okuyabilen bir sistemdir.
+          </p>
+        </details>
+
+        <details>
+          <summary>Claude gibi bir yapay zekâ ajanı sırlarımı görüyor mu?</summary>
+          <p>
+            Hayır. Keywise'ın MCP sunucusunda değer döndüren bir araç <em>yoktur</em> ve
+            eklenemez; bu kural kodda ve testlerde sabitlenmiştir. Asistan bir sunucuya
+            bağlanıp komut çalıştırabilir, <code>.env</code> yazabilir, panoya kopyalayabilir —
+            ama gizli değeri kendisi görmez. Ona dönen tek şey adlar, sayılar, yollar ve
+            komut çıktısıdır.
+          </p>
+        </details>
+
+        <details>
+          <summary>Verilerim nerede duruyor?</summary>
+          <p>
+            Kendi kontrolümüzdeki bir sunucuda, PostgreSQL veritabanında ve şifreli olarak.
+            Sunucu ile tarayıcınız arasındaki trafik TLS ile korunur. Veritabanı yedekleri
+            günlük alınır ve saklama süresi sınırlıdır. Değerler bu katmanların hepsinde
+            şifreli kalır.
+          </p>
+        </details>
+
+        <details>
+          <summary>Kendi sunucuma kurabilir miyim?</summary>
+          <p>
+            Evet. Proje MIT lisanslıdır ve Docker Compose ile tek komutta ayağa kalkar:
+            PostgreSQL, API ve web arayüzü. Kurulum adımları depodaki
+            <code>README</code> ve <code>docs/runbooks/self-host-vps.md</code> içinde.
+            Hiçbir aşamada bize bağımlı kalmazsınız.
+          </p>
+        </details>
+
+        <details>
+          <summary>Verilerimi dışarı alabilir miyim? Keywise kapanırsa ne olur?</summary>
+          <p>
+            Ayarlar ekranından hesabınızdaki her şeyi tek bir JSON dosyası olarak
+            indirebilirsiniz: profil, projeler, kayıtlar ve denetim geçmişi. Kayıt değerleri
+            şifreli çıkar ve kendi şifrenizle çözülür. Ayrıca ürünü kendi sunucunuza
+            kurabildiğiniz için, servis dursa bile verinize erişiminiz devam eder.
+          </p>
+        </details>
+
+        <details>
+          <summary>Hesabımı silebilir miyim?</summary>
+          <p>
+            Evet, Ayarlar ekranından kendiniz silersiniz; destek talebine gerek yok.
+            Hesabınız, projeleriniz ve kayıtlarınız kalıcı olarak gider. Silmeden önce
+            verilerinizi indirmenizi öneririz. Ekibinizde başka kullanıcı varsa önce
+            onları kaldırmanız gerekir — aksi halde erişimlerini sessizce kaybederlerdi.
+          </p>
+        </details>
+
+        <details>
+          <summary>Ücretli mi?</summary>
+          <p>
+            Şu an tüm hesaplar ücretsiz ve kullanıcı ile kayıt sayısında bir sınır
+            uygulanmıyor. İleride ücretli bir plan gelirse önceden duyurulur; mevcut
+            verileriniz her hâlükârda indirilebilir durumda kalır.
+          </p>
+        </details>
+
+        <details>
+          <summary>Ekip arkadaşım projeye katıldı ama hiçbir değeri göremiyor. Neden?</summary>
+          <p>
+            Çünkü kimse onun için kasa erişimini paylaşmadı. Değerler uçtan uca şifreli
+            olduğu için sunucu yeni üyeye erişim "veremez"; proje anahtarının o kişinin
+            açık anahtarıyla yeniden sarılması gerekir. Bunu bir proje yöneticisi
+            <strong>Ekip &amp; Erişim</strong> ekranından tek tıkla yapar. Uygulama hem üyeye
+            hem yöneticiye bu durumu açıkça gösterir.
+          </p>
+        </details>
+
+        <details>
+          <summary>Bir güvenlik açığı bulursam ne yapmalıyım?</summary>
+          <p>
+            Lütfen açığı herkese açık bir yerde paylaşmadan önce bize bildirin. Bildirimi
+            aldıktan sonra doğrular, düzeltir ve sizinle birlikte açıklama zamanını
+            belirleriz. Bildirim için proje deposundaki iletişim bilgilerini kullanabilirsiniz.
+          </p>
+        </details>
+      </div>
     </section>
 
     <section class="final-cta" aria-labelledby="cta-title">
@@ -246,7 +449,7 @@
 
   <footer class="site-footer">
     <span>Keywise</span>
-    <span>React, FastAPI, PostgreSQL ve Docker ile geliştirilen self-host friendly key yönetimi.</span>
+    <span>React, FastAPI, PostgreSQL ve Docker ile geliştirilen, self-host edilebilir key yönetimi. MIT lisansli.</span>
   </footer>
 </body>
 </html>

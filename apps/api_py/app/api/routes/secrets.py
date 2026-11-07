@@ -3,7 +3,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db_session, require_roles
+from app.api.deps import get_current_user, get_db_session
 from app.core.rate_limit import check_rate_limit
 from app.db.models.enums import EnvironmentEnum
 from app.schemas.secrets import (
@@ -50,7 +50,7 @@ def get_project_secrets(
 def create_project_secret(
     project_id: str,
     payload: SecretCreateRequest,
-    user=Depends(require_roles(["admin", "member"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     return SecretService(db).create(
@@ -64,7 +64,7 @@ def create_project_secret(
 def patch_secret(
     secret_id: str,
     payload: SecretUpdateRequest,
-    user=Depends(require_roles(["admin", "member"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     return SecretService(db).update(
@@ -77,7 +77,7 @@ def patch_secret(
 @router.delete("/secrets/{secret_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_secret(
     secret_id: str,
-    user=Depends(require_roles(["admin"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     SecretService(db).delete(user_id=str(user.id), secret_id=secret_id)
@@ -154,7 +154,7 @@ def get_versions(
 def restore_version(
     secret_id: str,
     version: int,
-    user=Depends(require_roles(["admin", "member"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     return SecretService(db).restore_version(

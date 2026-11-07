@@ -1,0 +1,3 @@
+# Synthetic palette input copied from the pre-existing main test fixture.
+# Only this historical commit/path/rule/line is suppressed; no path/rule allowlist.
+f6820a681964e4df98efadb64957a9604271dfdc:apps/web/src/test/CommandPalette.test.tsx:stripe-access-token:152

@@ -85,11 +85,7 @@ def test_fold_to_ascii_ve_humanize():
 def test_python_katalogu_detect_provider_ile_ayni_saglayicilari_kapsar():
     """detectProvider.ts'e yeni saglayici eklenirse Python katalogu da guncellenmeli."""
     source = (
-        Path(__file__).resolve().parents[3]
-        / "packages"
-        / "crypto"
-        / "src"
-        / "detectProvider.ts"
+        Path(__file__).resolve().parents[3] / "packages" / "crypto" / "src" / "detectProvider.ts"
     ).read_text(encoding="utf-8")
     ts_providers = set(re.findall(r'provider: "([^"]+)"', source))
     assert ts_providers, "detectProvider.ts icinden saglayici adi okunamadi"
@@ -98,7 +94,7 @@ def test_python_katalogu_detect_provider_ile_ayni_saglayicilari_kapsar():
 
 class TestSecretMetadataNormalization:
     def _setup(self, client, db):
-        admin = _make_user(db, email="admin@test.com", role=RoleEnum.admin)
+        admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj", name="Proje", created_by=str(admin.id))
         _assign_member(db, project_id=project.id, user_id=admin.id)
         return _login(client, "admin@test.com")
@@ -185,9 +181,7 @@ class TestSecretMetadataNormalization:
         secret_id = second.json()["id"]
 
         resp = client.patch(
-            f"/secrets/{secret_id}",
-            json={"keyName": "first key"},
-            headers=_auth_header(token),
+            f"/secrets/{secret_id}", json={"keyName": "first key"}, headers=_auth_header(token)
         )
 
         assert resp.status_code == 409

@@ -114,8 +114,8 @@ def login_with_password(
             },
         )
 
-    access_token = create_access_token(str(user.id), user.role.value, user.email)
-    refresh_token = create_refresh_token(str(user.id), user.role.value, user.email)
+    access_token = create_access_token(str(user.id), user.email)
+    refresh_token = create_refresh_token(str(user.id), user.email)
 
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     refresh_payload = decode_token(refresh_token) or {}
@@ -196,8 +196,8 @@ def refresh_access_token(
             detail="Refresh token expired or revoked",
         )
 
-    access_token = create_access_token(str(user.id), user.role.value, user.email)
-    new_refresh_token = create_refresh_token(str(user.id), user.role.value, user.email)
+    access_token = create_access_token(str(user.id), user.email)
+    new_refresh_token = create_refresh_token(str(user.id), user.email)
     family_id = token_row.family_id or str(token_row.id)
 
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)

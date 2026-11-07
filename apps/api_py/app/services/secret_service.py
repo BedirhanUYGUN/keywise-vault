@@ -14,8 +14,15 @@ from typing import Dict, List, Optional
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.errors import ConflictAppError, ForbiddenAppError, NotFoundAppError, ValidationAppError
+from app.core.errors import (
+    ConflictAppError,
+    ForbiddenAppError,
+    NotFoundAppError,
+    ValidationAppError,
+)
 from app.db.repositories.audit_repo import add_audit_event
+from app.db.repositories.organization_repo import organization_id_for_project
+from app.services.policies import QuotaPolicy
 from app.db.repositories.domain_repo import LegacySecretMigrationRequired
 from app.db.repositories.secret_repo import (
     create_secret,
@@ -69,6 +76,11 @@ class SecretService:
         project_slug: str,
         payload: Dict,
     ) -> Dict:
+        # Kota kontrolu YAZMADAN once: arayuzde butonu gizlemek yetmez, API
+        # dogrudan cagrilabilir (CLI, MCP, script).
+        QuotaPolicy(self.db).assert_can_add_secret(
+            organization_id_for_project(self.db, project_slug)
+        )
         try:
             created = create_secret(self.db, user_id, project_slug, payload)
         except PermissionError as exc:

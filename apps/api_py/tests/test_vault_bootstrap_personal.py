@@ -5,13 +5,7 @@ Production'daki durumu birebir kopyalar: vault profili var, hicbir uyede
 wrapped key yok, kullanici global member ama projesinin admin uyesi.
 """
 
-from tests.conftest import (
-    _assign_member,
-    _auth_header,
-    _login,
-    _make_project,
-    _make_user,
-)
+from tests.conftest import _assign_member, _auth_header, _login, _make_project, _make_user
 
 from app.db.models.enums import RoleEnum
 
@@ -42,7 +36,7 @@ def test_global_member_proje_admini_kendi_keyini_bootstrap_edebilir(client, db):
     Regresyon: slug `_to_uuid`'de patladigi icin vault-key 404 yerine 403
     donuyordu ve zero-knowledge akisi production'da hic calismamisti.
     """
-    user = _make_user(db, email="bireysel@test.com", role=RoleEnum.member)
+    user = _make_user(db, email="bireysel@test.com")
     project = _make_project(db, slug="legacy", name="Legacy", created_by=str(user.id))
     _assign_member(db, project_id=project.id, user_id=user.id, role=RoleEnum.admin)
     token = _login(client, "bireysel@test.com")
@@ -53,9 +47,7 @@ def test_global_member_proje_admini_kendi_keyini_bootstrap_edebilir(client, db):
     )
 
     # 1) Kendi key'i yok -> 404 (frontend isNotFound bunu bekler; 403 DEGIL)
-    missing = client.get(
-        f"/projects/manage/{project.slug}/vault-key", headers=_auth_header(token)
-    )
+    missing = client.get(f"/projects/manage/{project.slug}/vault-key", headers=_auth_header(token))
     assert missing.status_code == 404
 
     # 2) vault-members proje admin'ine acik olmali; kimsede key yok
@@ -85,11 +77,9 @@ def test_global_member_proje_admini_kendi_keyini_bootstrap_edebilir(client, db):
 
 
 def test_vault_key_olmayan_proje_404_doner(client, db):
-    user = _make_user(db, email="bireysel2@test.com", role=RoleEnum.member)
+    user = _make_user(db, email="bireysel2@test.com")
     _make_project(db, slug="baska", name="Baska", created_by=str(user.id))
     token = _login(client, "bireysel2@test.com")
 
-    resp = client.get(
-        "/projects/manage/boyle-bir-proje-yok/vault-key", headers=_auth_header(token)
-    )
+    resp = client.get("/projects/manage/boyle-bir-proje-yok/vault-key", headers=_auth_header(token))
     assert resp.status_code == 404

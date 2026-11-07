@@ -247,7 +247,8 @@ export function secretFieldKeys(type: string): string[] {
 
 /**
  * Gizli OLMAYAN alanlar: baglanti baglami (host, port, user, url, database).
- * Bunlar zaten runbook/not dosyalarinda aciktir; modele donmesi guvenlidir.
+ * URL yalniz HTTP(S) origin olarak acilir; kimlik bilgisi, path, query ve hash
+ * gizli kalir. Ham alan ve sifreli payload degistirilmez.
  * Semada tanimsiz alanlar guvenli tarafta kalmak icin gizli sayilir.
  */
 export function publicStructuredFields(
@@ -259,7 +260,19 @@ export function publicStructuredFields(
   const out: Record<string, string> = {};
   for (const spec of schema.fields) {
     if (spec.secret) continue;
-    const value = (fields[spec.key] ?? "").trim();
+    let value = (fields[spec.key] ?? "").trim();
+    if (schema.type === "login" && spec.key === "url") {
+      // WHATWG also accepts shorthand and repairs backslashes/control characters.
+      // Require an explicit absolute URL before publishing any derived location.
+      if (!/^https?:\/\/[^/\\]/i.test(value) || /[\\\u0000-\u001f\u007f]/.test(value)) continue;
+      try {
+        const url = new URL(value);
+        value = url.protocol === "https:" || url.protocol === "http:" ? url.origin : "";
+      } catch {
+        // Never expose the raw input when parsing fails.
+        value = "";
+      }
+    }
     if (value) out[spec.key] = value;
   }
   return out;

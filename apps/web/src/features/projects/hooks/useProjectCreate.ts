@@ -18,7 +18,8 @@ function slugifyProjectInput(value: string) {
 
 type UseProjectCreateParams = {
   canCreateProject: boolean;
-  refreshProjects: () => Promise<void> | void;
+  refreshUser: () => Promise<void>;
+  refreshProjects: () => Promise<boolean | void> | boolean | void;
   showToast: (message: string, tone?: "success" | "error" | "info" | "warning") => void;
   /** Olusturma basarili olunca yeni projeye gecmek icin cagirilir. */
   onCreated: (slug: string) => void;
@@ -27,6 +28,7 @@ type UseProjectCreateParams = {
 /** "Yeni Proje" modalinin form state'i ve gonderimi (ProjectsPage'den ayrildi). */
 export function useProjectCreate({
   canCreateProject,
+  refreshUser,
   refreshProjects,
   showToast,
   onCreated,
@@ -80,16 +82,23 @@ export function useProjectCreate({
         });
         setOpen(false);
         setForm(emptyProjectForm);
-        showToast("Proje oluşturuldu", "success");
-        await refreshProjects();
+        const refreshResults = await Promise.allSettled([refreshUser(), refreshProjects()]);
+        if (refreshResults.some((result) => result.status === "rejected" || result.value === false)) {
+          showToast(
+            "Proje oluşturuldu, ancak yetkiler veya proje listesi yenilenemedi. Sayfayı yenileyin; projeyi tekrar oluşturmayın.",
+            "warning",
+          );
+          return;
+        }
         onCreated(created.slug);
+        showToast("Proje oluşturuldu", "success");
       } catch (err) {
         if (err instanceof Error) setError(err.message);
       } finally {
         setSubmitting(false);
       }
     },
-    [canCreateProject, submitting, form, refreshProjects, showToast, onCreated],
+    [canCreateProject, submitting, form, refreshUser, refreshProjects, showToast, onCreated],
   );
 
   return { open, form, error, submitting, openModal, closeModal, changeForm, submit };

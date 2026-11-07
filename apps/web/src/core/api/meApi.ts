@@ -1,16 +1,43 @@
-import type { AccountType, Assignment, Role, SessionInfo, User, UserPreferences } from "../types";
-import { request } from "./http";
+import type { AccountType, Assignment, SessionInfo, User, UserPreferences } from "../types";
+import { ApiError, request } from "./http";
 import type { VaultProfileUpsertPayload } from "./vaultApi";
 
 export type MeResponse = {
   id: string;
   email: string;
   name: string;
-  role: Role;
   accountType?: AccountType;
+  organizationId?: string | null;
+  isOwner?: boolean;
   assignments: Assignment[];
   preferences: UserPreferences;
 };
+
+export type ApiCapabilities = {
+  secretContext: boolean;
+  secretContextFilters: boolean;
+  secretIdSearch: boolean;
+  projectVaultKeyInitialization?: boolean;
+};
+
+/** No permanent cache: the same API may be upgraded while the tab stays open. */
+export async function fetchApiCapabilities(signal?: AbortSignal): Promise<ApiCapabilities> {
+  try {
+    const result = await request<ApiCapabilities>("/me/capabilities", { signal });
+    if (!result || [result.secretContext, result.secretContextFilters, result.secretIdSearch].some((value) => typeof value !== "boolean")) {
+      throw new Error("Invalid capability response");
+    }
+    return result;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return { secretContext: false, secretContextFilters: false, secretIdSearch: false };
+    }
+    throw new ApiError("API özellikleri doğrulanamadı. Bağlantıyı ve oturumu kontrol edip yeniden deneyin.", {
+      status: error instanceof ApiError ? error.status : 503,
+      code: "API_CAPABILITY_CHECK_FAILED",
+    });
+  }
+}
 
 /**
  * Sunucu `/me` yanitini `User`'a cevirir. Alanlari tek noktada esler ki
@@ -23,8 +50,9 @@ export function mapMeResponse(response: MeResponse): User {
     id: response.id,
     email: response.email,
     name: response.name,
-    role: response.role,
     accountType: response.accountType,
+    organizationId: response.organizationId ?? null,
+    isOwner: response.isOwner ?? false,
     assignments: response.assignments,
     preferences: response.preferences ?? {},
   };
@@ -106,4 +134,43 @@ export function fetchRecentActivity(params: { limit?: number; since?: string } =
   // tetiklenmez ve AUTH_UNAUTHORIZED_EVENT atilmaz -> feed sonsuza dek olur.
   // http.ts'teki tekil (single-flight) refresh sayesinde refresh firtinasi olmaz.
   return request<RecentActivityEvent[]>("/me/activity", { query });
+}
+
+/**
+ * Bireysel hesabi ekip hesabina yukseltir (tek yonlu).
+ *
+ * Bireysel gorunumde ekip ekranlari gizlidir; kullanici birilerini davet etmek
+ * istediginde bu gecisi yapar.
+ */
+export async function upgradeAccountToCompany(): Promise<User> {
+  return mapMeResponse(
+    await request<MeResponse>("/me/account-type/company", { method: "POST" }),
+  );
+}
+
+export type QuotaUsage = { used: number; limit: number | null };
+
+export type QuotaSnapshot = {
+  plan: string;
+  planLabel: string;
+  members: QuotaUsage;
+  secrets: QuotaUsage;
+};
+
+/** Organizasyonun plan kullanimi; `limit` null ise o kaynak sinirsizdir. */
+export function fetchQuota() {
+  return request<QuotaSnapshot>("/me/quota");
+}
+
+/** Sunucunun hesap hakkinda tuttugu her sey (kayit degerleri sifreli). */
+export function exportMyData() {
+  return request<Record<string, unknown>>("/me/export");
+}
+
+/** Hesabi kalici olarak siler; sifre dogrulamasi zorunlu. */
+export function deleteMyAccount(password: string) {
+  return request<{ deleted: boolean; projects: number; secrets: number }>(
+    "/me/account",
+    { method: "DELETE", body: { password } },
+  );
 }

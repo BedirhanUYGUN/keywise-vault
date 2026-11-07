@@ -1,6 +1,6 @@
 import { Navigate, Outlet } from "react-router-dom";
 import { useAuth } from "./AuthContext";
-import type { Role } from "../types";
+import { managesAnyProject } from "../types";
 import { BootSplash } from "../ui/BootSplash";
 
 export function RequireAuth() {
@@ -14,7 +14,13 @@ export function RequireAuth() {
   return <Outlet />;
 }
 
-export function RequireRole({ allowed }: { allowed: Role[] }) {
+/**
+ * Organizasyon sahibine ozel sayfalar (Kullanicilar, Denetim Kaydi).
+ *
+ * Eskiden global `admin` roluyle korunuyordu; o rol kiraci tanimadigi icin bir
+ * kiracinin admin'i digerinin verisine erisebiliyordu. Artik olcut org sahipligi.
+ */
+export function RequireOrganizationOwner() {
   const { user, initializing } = useAuth();
   if (initializing && !user) {
     return <BootSplash />;
@@ -22,7 +28,27 @@ export function RequireRole({ allowed }: { allowed: Role[] }) {
   if (!user) {
     return <Navigate to="/login" replace />;
   }
-  if (!allowed.includes(user.role)) {
+  if (!user.isOwner) {
+    return <Navigate to="/projects" replace />;
+  }
+  return <Outlet />;
+}
+
+/**
+ * Ekip yonetimi: en az bir projede admin olanlar girer.
+ *
+ * Global rol yerine proje uyeligine bakar; sayfa zaten yalnizca yonetilebilen
+ * projeleri listeler, backend de ayni kurali uygular.
+ */
+export function RequireProjectAdmin() {
+  const { user, initializing } = useAuth();
+  if (initializing && !user) {
+    return <BootSplash />;
+  }
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+  if (!managesAnyProject(user)) {
     return <Navigate to="/projects" replace />;
   }
   return <Outlet />;

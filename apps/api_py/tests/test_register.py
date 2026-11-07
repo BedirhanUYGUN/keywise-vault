@@ -2,14 +2,19 @@ from types import SimpleNamespace
 
 from sqlalchemy import select
 
-from app.db.models import AccountTypeEnum, ProjectInvite, ProjectMember, RoleEnum, User
+from app.db.models import (
+    AccountTypeEnum,
+    Organization,
+    ProjectInvite,
+    ProjectMember,
+    RoleEnum,
+    User,
+)
 from tests.conftest import _make_user
 
 
 class TestRegister:
-    def test_open_registration_kapaliyken_davetsiz_kayit_reddedilir(
-        self, client, monkeypatch
-    ):
+    def test_open_registration_kapaliyken_davetsiz_kayit_reddedilir(self, client, monkeypatch):
         monkeypatch.setattr(
             "app.services.registration_service.get_settings",
             lambda: SimpleNamespace(ALLOW_OPEN_REGISTRATION=False),
@@ -44,7 +49,6 @@ class TestRegister:
 
         assert resp.status_code == 201
         body = resp.json()
-        assert body["role"] == "member"
         assert body["membershipRole"] == "admin"
         assert body["inviteCode"] is None
 
@@ -52,9 +56,7 @@ class TestRegister:
         assert user is not None
         assert user.account_type == AccountTypeEnum.personal
 
-        membership = db.scalar(
-            select(ProjectMember).where(ProjectMember.user_id == user.id)
-        )
+        membership = db.scalar(select(ProjectMember).where(ProjectMember.user_id == user.id))
         assert membership is not None
         assert membership.role == RoleEnum.admin
 
@@ -102,6 +104,15 @@ class TestRegister:
         assert owner_resp.status_code == 201
         invite_code = owner_resp.json()["inviteCode"]
 
+        # Kayitla acilan organizasyon `free` plana duser ve ucretsiz planda tek
+        # kullanici olabilir. Bu test davet akisini olcuyor, kotayi degil:
+        # organizasyona yer aciyoruz. Kota davranisi test_quota.py'de.
+        owner = db.scalar(select(User).where(User.email == "owner@test.com"))
+        org = db.get(Organization, owner.organization_id)
+        org.plan = "team"
+        db.add(org)
+        db.commit()
+
         join_resp = client.post(
             "/auth/register",
             json={
@@ -116,19 +127,13 @@ class TestRegister:
         )
         assert join_resp.status_code == 201
         body = join_resp.json()
-        assert body["role"] == "viewer"
         assert body["membershipRole"] == "viewer"
 
         user = db.scalar(select(User).where(User.email == "can@test.com"))
         assert user is not None
-        assert user.role == RoleEnum.viewer
         assert user.account_type == AccountTypeEnum.company
 
-        membership = db.scalar(
-            select(ProjectMember).where(
-                ProjectMember.user_id == user.id,
-            )
-        )
+        membership = db.scalar(select(ProjectMember).where(ProjectMember.user_id == user.id))
         assert membership is not None
         assert membership.role == RoleEnum.viewer
 
@@ -166,12 +171,7 @@ class TestRegister:
 
     def test_register_inaktif_kullanici_yeniden_kayit_olabilir(self, client, db):
         """Inaktif kayit uzerine yazilir; e-posta dogrulamasi sifirlanir."""
-        _make_user(
-            db,
-            email="legacy@test.com",
-            password="StrongPass1!",
-            is_active=False,
-        )
+        _make_user(db, email="legacy@test.com", password="StrongPass1!", is_active=False)
 
         resp = client.post(
             "/auth/register",
@@ -192,10 +192,7 @@ class TestRegister:
         assert user.email_verified is False
 
     def test_register_rate_limit_asilirsa_429_doner(self, client, monkeypatch):
-        monkeypatch.setattr(
-            "app.api.routes.auth.check_rate_limit",
-            lambda **kwargs: False,
-        )
+        monkeypatch.setattr("app.api.routes.auth.check_rate_limit", lambda **kwargs: False)
 
         resp = client.post(
             "/auth/register",

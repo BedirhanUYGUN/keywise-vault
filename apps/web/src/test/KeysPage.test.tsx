@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -82,6 +82,16 @@ describe("KeysPage", () => {
     mockUpdateProjectSecret.mockResolvedValue({});
   });
 
+  it("aynı sağlayıcının anahtarlarını kullanım amacı ve izinleriyle ayırt ettirir", async () => {
+    mockSearchSecrets.mockResolvedValue({ items: [{ ...secrets[0], provider: "Cloudflare", context: {
+      description: "DNS kayıtlarını yalnız okur", permissions: ["dns:read"], resource: "example.com",
+    } }], total: 1, limit: 50, offset: 0, hasMore: false });
+    render(<MemoryRouter><KeysPage /></MemoryRouter>);
+    expect(await screen.findByText("DNS kayıtlarını yalnız okur")).toBeInTheDocument();
+    expect(screen.getByText("dns:read")).toBeInTheDocument();
+    expect(screen.getByText("example.com")).toBeInTheDocument();
+  });
+
   it("lists all keys across projects with project names, newest first from the API", async () => {
     render(<MemoryRouter><KeysPage /></MemoryRouter>);
 
@@ -94,6 +104,15 @@ describe("KeysPage", () => {
     expect(mockSearchSecrets).toHaveBeenCalledWith(
       expect.objectContaining({ query: "", project: undefined, environment: undefined, limit: 50, offset: 0 }),
     );
+  });
+
+  it("reloads the home list when quick add announces a saved key", async () => {
+    render(<MemoryRouter><KeysPage /></MemoryRouter>);
+    await screen.findByText("Stripe Key");
+    mockSearchSecrets.mockResolvedValue({ items: [...secrets, { ...secrets[0], id: "s3", name: "Yeni Cloudflare", keyName: "CF_NEW" }], total: 3, limit: 50, offset: 0, hasMore: false });
+    act(() => { window.dispatchEvent(new Event("keywise:secrets-changed")); });
+    expect(await screen.findByText("Yeni Cloudflare")).toBeInTheDocument();
+    expect(screen.getByText("3 kayıt")).toBeInTheDocument();
   });
 
   it("filters by project and environment through the API", async () => {

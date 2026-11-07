@@ -9,37 +9,63 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { api } from "./api.js";
+import { api, ApiError, type SecretMeta } from "./api.js";
+import { runForAgent, sshForAgent } from "./agentExecution.js";
+import { contextSchema } from "./context.js";
 import {
   addFileSecret,
   addSecret,
   addStructuredSecret,
   copySecretToClipboard,
   describeSecret,
-  openSshSession,
   findOne,
-  listSecrets,
   readClipboard,
   resolveEnv,
   resolveProject,
-  runWithEnv,
+  runWithSelectedSecret,
   searchSecrets,
   writeEnvFile,
   writeSecretFile,
 } from "./secrets.js";
 import { currentUser } from "./vault.js";
 
-const envSchema = z.enum(["local", "dev", "prod"]).optional().describe("Ortam (varsayilan: son kullanilan / dev)");
-const projectSchema = z.string().optional().describe("Proje adi veya slug (varsayilan: son kullanilan)");
+const envSchema = z.enum(["local", "dev", "prod"]).optional().describe("Ortam. Aramada verilmezse tümü; ekleme/proje çalıştırmada son kullanılan veya dev.");
+const projectSchema = z.string().optional().describe("Proje adı veya slug. Aramada verilmezse tüm yetkili projeler; ekleme/proje çalıştırmada son kullanılan.");
 
 function text(s: string) {
   return { content: [{ type: "text" as const, text: s }] };
 }
 
 function fail(err: unknown) {
-  const msg = err instanceof Error ? err.message : String(err);
+  // Raw errors can contain command output, clipboard contents or API request values.
+  // Only fixed messages cross the MCP boundary.
+  const status = err instanceof ApiError ? err.status : undefined;
+  const msg = status === 401 ? "Oturum yok veya süresi dolmuş. Kendi terminalinizde kw login çalıştırın."
+    : status === 426 ? "Keywise API güncellemesi gerekiyor. Kayıt bağlamı ve sunucu filtreleri için güncel API ile 0021 migration gereklidir."
+    : status === 403 ? "Bu işlem için yetkiniz yok."
+    : status === 409 ? "Bu kayıt zaten var. Farklı bir değişken adı seçin."
+    : status === 422 ? "Girdi geçersiz veya API sürümü bu alanları desteklemiyor. Yeni bağlam alanları için güncel API ve 0021 migration gerekir."
+    : "İşlem tamamlanamadı. Kayıt seçimini ve oturumu kontrol edin; ayrıntıları kendi terminalinizden inceleyin. Birden fazla eşleşmede keywise_list_keys ile kayıt kimliğini seçin.";
   return { content: [{ type: "text" as const, text: `HATA: ${msg}` }], isError: true };
 }
+
+function publicRecord(s: SecretMeta) {
+  const parsed = contextSchema.safeParse(s.context ?? {});
+  return {
+    id: s.id, keyName: s.keyName, name: s.name, projectId: s.projectId,
+    environment: s.environment, provider: s.provider, type: s.type,
+    context: parsed.success ? parsed.data : {}, sourceRef: s.sourceRef ?? null,
+  };
+}
+
+const searchFilters = {
+  project: projectSchema, env: envSchema,
+  provider: z.string().optional().describe("Sağlayıcı, örn. Cloudflare"),
+  type: z.string().optional().describe("Kayıt türü, örn. ssh veya token"),
+  host: z.string().optional().describe("IP veya sunucu adresi; tam eşleşme"),
+  permission: z.string().optional().describe("Beyan edilen izin, örn. dns:read; tam eşleşme"),
+  resource: z.string().optional().describe("Hedef kaynak, örn. example.com"),
+};
 
 export async function startMcpServer(): Promise<void> {
   const server = new McpServer({ name: "keywise", version: "0.1.0" });
@@ -63,29 +89,56 @@ export async function startMcpServer(): Promise<void> {
     "keywise_list_keys",
     {
       description:
-        "Bir projedeki anahtarlarin ADLARINI listeler (deger yok). Hangi key'in nerede oldugunu bulmak icin. " +
-        'Arama cok alanli kayitlarin alan adlarini da kapsar (orn. "port", "known hosts").',
+        "Kayıtları tüm projelerde ad, kullanım amacı, izin, kaynak ve sunucu IP'siyle bulur. " +
+        "Değerleri çözmez; yalnız kayıt kimliği ve açık bağlam döner. Aynı adlı tokenları izin ve kaynakla ayırın; işlemlerde kesin seçim için id kullanın.",
       inputSchema: {
-        project: projectSchema,
-        env: envSchema,
-        query: z.string().optional().describe("Ada/saglayiciya/alan adina gore filtre"),
+        ...searchFilters,
+        query: z.string().optional().describe("Ad / kullanım amacı / sunucu adı / barındırılan proje"),
       },
     },
-    async ({ project, env, query }) => {
+    async ({ project, env, query, provider, type, host, permission, resource }) => {
       try {
-        const e = env ? resolveEnv(env) : undefined;
-        const items = query
-          ? await searchSecrets(query, { project: project ? (await resolveProject(project)).id : undefined, env: e })
-          : await listSecrets(await resolveProject(project), e);
+        const items = await searchSecrets(query ?? "", {
+          project: project ? (await resolveProject(project)).id : undefined,
+          env: env ? resolveEnv(env) : undefined, provider, type, host, permission, resource,
+        });
         if (items.length === 0) return text("Eslesen anahtar yok.");
-        const lines = items.map(
-          (s) =>
-            `${s.keyName}\t${s.projectId}/${s.environment}\t${s.provider || "-"}\t${s.type}\t${s.encryptionMode === "backend" ? "(eski format)" : ""}`,
-        );
-        return text(`${items.length} anahtar:\nKEY\tPROJE/ORTAM\tSAGLAYICI\tTIP\n${lines.join("\n")}`);
+        return text(JSON.stringify({ count: items.length, records: items.map(publicRecord) }));
       } catch (err) {
         return fail(err);
       }
+    },
+  );
+
+  server.registerTool(
+    "keywise_list_servers",
+    {
+      description: "Kayıtlı SSH sunucularını IP, ad veya barındırılan projeyle bulur. Açık envanteri ve proje sayısını verir; canlı sunucuyu taramaz, sırları çözmez.",
+      inputSchema: { query: z.string().optional(), project: projectSchema, env: envSchema, host: searchFilters.host },
+    },
+    async ({ query, project, env, host }) => {
+      try {
+        const rows = await searchSecrets(query ?? "", { project: project ? (await resolveProject(project)).id : undefined, env: env ? resolveEnv(env) : undefined, type: "ssh", host });
+        return text(JSON.stringify({ count: rows.length, servers: rows.map((s) => {
+          const record = publicRecord(s);
+          return { ...record, hostedProjectCount: record.context.hostedProjects?.length ?? 0 };
+        }) }));
+      } catch (err) { return fail(err); }
+    },
+  );
+
+  server.registerTool(
+    "keywise_update_context",
+    {
+      description: "Mevcut kaydın yalnız açık kullanım amacı/izin/kaynak/sunucu/proje bilgilerini değiştirir. Gizli değeri okumaz veya değiştirmez. context tüm açık bağlamın yeni halidir; {} temizler. Token/parola/özel anahtar bu alana yazılmaz.",
+      inputSchema: { query: z.string().describe("Kayıt kimliği veya benzersiz adı"), project: projectSchema, env: envSchema, context: contextSchema },
+    },
+    async ({ query, project, env, context }) => {
+      try {
+        const s = await findOne(query, { project: project ? (await resolveProject(project)).id : undefined, env: env ? resolveEnv(env) : undefined });
+        const updated = await api.updateSecretContext(s.id, context);
+        return text(JSON.stringify(publicRecord(updated)));
+      } catch (err) { return fail(err); }
     },
   );
 
@@ -120,7 +173,7 @@ export async function startMcpServer(): Promise<void> {
     "keywise_run",
     {
       description:
-        "Komutu, projenin anahtarlari ortam degiskeni olarak ENJEKTE edilmis sekilde calistirir (diske yazmaz). Komutun ciktisi doner; secret'lar donmez (komut kendisi yazdirmadigi surece).",
+        "Komutu projenin anahtarları ortam değişkenlerine enjekte edilerek çalıştırır. Yalnız çıkış kodu ve anahtar adları döner; stdout/stderr atılır. Komutun dosya/ağ erişimini izole etmez.",
       inputSchema: {
         project: projectSchema,
         env: envSchema,
@@ -131,11 +184,32 @@ export async function startMcpServer(): Promise<void> {
     },
     async ({ project, env, command, args, cwd }) => {
       try {
-        const r = await runWithEnv(await resolveProject(project), resolveEnv(env), command, args, { cwd });
-        return text(`exit=${r.exitCode} · enjekte edilen: ${r.injected.join(", ")}${r.skipped.length ? ` · atlanan: ${r.skipped.join(", ")}` : ""}\n--- cikti ---\n${r.output}`);
+        const r = await runForAgent(await resolveProject(project), resolveEnv(env), command, args, { cwd });
+        return text(`exit=${r.exitCode} · enjekte edilen: ${r.injected.join(", ")}${r.skipped.length ? ` · atlanan: ${r.skipped.join(", ")}` : ""}`);
       } catch (err) {
         return fail(err);
       }
+    },
+  );
+
+  server.registerTool(
+    "keywise_run_with_key",
+    {
+      description: "Yalnız seçilen tek tokenı/alanı komutun ortamına verir; projenin diğer anahtarlarını açmaz. Değer argüman olmaz, stdout/stderr atılır; yalnız durum döner. Dosya/ağ izolasyonu sağlamaz.",
+      inputSchema: {
+        query: z.string().describe("Kesin kayıt kimliği veya benzersiz ad"),
+        project: projectSchema, env: envSchema,
+        command: z.string(), args: z.array(z.string()).default([]), cwd: z.string().optional(),
+        env_name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).optional().describe("Komutun beklediği değişken adı; varsayılan kaydın keyName alanı"),
+        field: z.string().optional().describe("Çok alanlı kayıtta seçilecek tek alan"),
+      },
+    },
+    async ({ query, project, env, command, args, cwd, env_name, field }) => {
+      try {
+        const s = await findOne(query, { project: project ? (await resolveProject(project)).id : undefined, env: env ? resolveEnv(env) : undefined });
+        const r = await runWithSelectedSecret(s, command, args, { cwd, envName: env_name, field });
+        return text(`exit=${r.exitCode} · enjekte edilen: ${r.injected.join(", ")}`);
+      } catch (err) { return fail(err); }
     },
   );
 
@@ -180,15 +254,16 @@ export async function startMcpServer(): Promise<void> {
         const d = await describeSecret(s);
         const nl = String.fromCharCode(10);
         const source = d.sourceRef ? nl + "Nerede kullaniliyor: " + d.sourceRef : "";
+        const context = nl + "Açık bağlam: " + JSON.stringify(contextSchema.parse(d.context ?? {}));
         if (!d.structured) {
           const file = d.file ? ` · dosya: ${d.file.name} (${d.file.size} bayt)` : " · tek degerli kayit";
-          return text(`${d.keyName} [${d.projectId}/${d.environment}] · tip: ${d.type}${file}.${source}`);
+          return text(`${d.keyName} [${d.projectId}/${d.environment}] · tip: ${d.type}${file}.${source}${context}`);
         }
         const publicLines = Object.entries(d.publicFields).map(([k, v]) => `  ${k} = ${v}`);
         const hidden = d.secretFields.length ? d.secretFields.join(", ") : "yok";
         return text(
           [
-            `${d.keyName} [${d.projectId}/${d.environment}] · tip: ${d.type}${source}`,
+            `${d.keyName} [${d.projectId}/${d.environment}] · tip: ${d.type}${source}${context}`,
             "Baglanti bilgileri:",
             publicLines.length ? publicLines.join(nl) : "  (yok)",
             `Gizli alanlar (deger donmez): ${hidden}`,
@@ -206,7 +281,7 @@ export async function startMcpServer(): Promise<void> {
     {
       description:
         "SSH kaydiyla uzak sunucuda komut calistirir. Ozel anahtar bu surecte gecici bir dosyaya " +
-        "yazilir, is bitince silinir; anahtar/parola modele DONMEZ. Yalnizca komutun ciktisi doner. " +
+        "yazilir, is bitince silinir; anahtar/parola modele DONMEZ. Yalnız hedef ve çıkış kodu döner; stdout/stderr atılır. " +
         "Kayitta ozel anahtar yoksa (sadece parola varsa) otomatiklestirilemez ve hata doner.",
       inputSchema: {
         query: z.string().describe("SSH kaydinin adi, orn. ACMEHUB_PROD_SSH"),
@@ -218,14 +293,8 @@ export async function startMcpServer(): Promise<void> {
     async ({ query, command, project, env }) => {
       try {
         const s = await findOne(query, { project: project ? (await resolveProject(project)).id : undefined, env: env ? resolveEnv(env) : undefined });
-        const r = await openSshSession(s, {
-          remoteCommand: [command],
-          capture: true,
-          extraArgs: ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15"],
-        });
-        return text(`${r.target} · exit=${r.exitCode}
---- cikti ---
-${r.output ?? ""}`);
+        const r = await sshForAgent(s, command);
+        return text(`${r.target} · exit=${r.exitCode}`);
       } catch (err) {
         return fail(err);
       }
@@ -258,9 +327,10 @@ ${r.output ?? ""}`);
         provider: z.string().optional(),
         notes: z.string().optional(),
         source_ref: z.string().optional().describe("Nerede kullanildigi: runbook/dosya isaretcisi, orn. secrets/tbr-project.md#deploy"),
+        context: contextSchema.optional().describe("Gizli olmayan kullanım amacı, izin, kaynak ve sunucu/proje bilgileri"),
       },
     },
-    async ({ key_name, type, fields, secret_field, project, env, name, provider, notes, source_ref }) => {
+    async ({ key_name, type, fields, secret_field, project, env, name, provider, notes, source_ref, context }) => {
       try {
         const r = await addStructuredSecret({
           project: await resolveProject(project),
@@ -273,6 +343,7 @@ ${r.output ?? ""}`);
           provider,
           notes,
           sourceRef: source_ref,
+          context,
         });
         const ignored = r.ignored.length
           ? ` Yok sayilan gizli alan argumanlari: ${r.ignored.join(", ")} (panodan verilmeli).`
@@ -298,9 +369,10 @@ ${r.output ?? ""}`);
         name: z.string().optional(),
         notes: z.string().optional(),
         source_ref: z.string().optional().describe("Nerede kullanildigi: runbook/dosya isaretcisi, orn. secrets/tbr-project.md#deploy"),
+        context: contextSchema.optional(),
       },
     },
-    async ({ key_name, file_path, project, env, name, notes, source_ref }) => {
+    async ({ key_name, file_path, project, env, name, notes, source_ref, context }) => {
       try {
         const r = await addFileSecret({
           project: await resolveProject(project),
@@ -310,6 +382,7 @@ ${r.output ?? ""}`);
           name,
           notes,
           sourceRef: source_ref,
+          context,
         });
         return text(`${r.keyName} kaydedildi (${r.fileName}, ${r.size} bayt). Icerik modele gosterilmedi.`);
       } catch (err) {
@@ -356,13 +429,14 @@ ${r.output ?? ""}`);
         provider: z.string().optional(),
         notes: z.string().optional(),
         source_ref: z.string().optional().describe("Nerede kullanildigi: runbook/dosya isaretcisi, orn. secrets/tbr-project.md#deploy"),
+        context: contextSchema.optional().describe("Kullanım amacı ve beyan edilen izinler; token buraya yazılmaz"),
       },
     },
-    async ({ key_name, project, env, name, provider, notes, source_ref }) => {
+    async ({ key_name, project, env, name, provider, notes, source_ref, context }) => {
       try {
         const value = await readClipboard();
         if (!value) return fail(new Error("Pano bos. Kullanici degeri once kopyalamali."));
-        const r = await addSecret({ project: await resolveProject(project), env: resolveEnv(env), keyName: key_name, value, name, provider, notes, sourceRef: source_ref });
+        const r = await addSecret({ project: await resolveProject(project), env: resolveEnv(env), keyName: key_name, value, name, provider, notes, sourceRef: source_ref, context });
         return text(`${r.keyName} kaydedildi (${r.provider || "saglayici ?"}, ${r.type}). Pano degeri kullanildi; icerik modele gosterilmedi.`);
       } catch (err) {
         return fail(err);

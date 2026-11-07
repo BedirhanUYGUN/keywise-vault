@@ -7,9 +7,10 @@ from app.api.deps import (
     get_current_user,
     get_db_session,
     parse_optional_datetime,
-    require_roles,
 )
+from app.core.errors import ForbiddenAppError
 from app.db.repositories.audit_repo import add_audit_event, list_audit_events
+from app.db.repositories.organization_repo import is_organization_owner
 from app.db.repositories.secret_repo import get_secret_for_user
 from app.services.policies import ProjectAccessPolicy
 from app.schemas.audit import AuditCopyRequest, AuditEventOut
@@ -57,9 +58,14 @@ def get_audit_events(
     userEmail: Optional[str] = Query(default=None),
     from_dt: Optional[str] = Query(default=None, alias="from"),
     to_dt: Optional[str] = Query(default=None, alias="to"),
-    user=Depends(require_roles(["admin"])),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
+    # Denetim kaydi tum organizasyonun hareketini gosterir; bu yuzden org
+    # sahibine ozeldir. Kisi kendi hareketlerini `/me/activity` ile gorur.
+    if not is_organization_owner(db, str(user.id), user.organization_id):
+        raise ForbiddenAppError(public_message="Forbidden")
+
     return list_audit_events(
         db,
         action=action,
@@ -67,4 +73,5 @@ def get_audit_events(
         user_email=userEmail,
         from_dt=parse_optional_datetime(from_dt),
         to_dt=parse_optional_datetime(to_dt),
+        organization_id=user.organization_id,
     )
