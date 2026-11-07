@@ -83,6 +83,9 @@ function renderPalette(onClose = vi.fn()) {
   return onClose;
 }
 
+// Constructed provider-detection input; never a provider credential.
+const syntheticStripeInput = "sk_live_" + "test".repeat(6);
+
 describe("CommandPalette", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -149,7 +152,7 @@ describe("CommandPalette", () => {
     renderPalette();
     const input = screen.getByLabelText(/Ara veya secret yapıştır/i);
     await user.click(input);
-    await user.paste("sk_live_51Hxxxxxxxxxxxxxxxxxxxxx");
+    await user.paste(syntheticStripeInput);
     await user.click(screen.getByRole("button", { name: /^Ekle$/ }));
     expect(input).toHaveValue("");
     await new Promise((resolve) => setTimeout(resolve, 300));
@@ -274,7 +277,7 @@ describe("CommandPalette", () => {
 
     const input = screen.getByLabelText(/Ara veya secret yapıştır/i);
     await user.click(input);
-    await user.paste("sk_live_51Hxxxxxxxxxxxxxxxxxxxxx");
+    await user.paste(syntheticStripeInput);
 
     expect(await screen.findByText(/Stripe olarak tanındı/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Ortam değişken adı/i)).toHaveValue("STRIPE_SECRET_KEY");
@@ -306,7 +309,7 @@ describe("CommandPalette", () => {
       expect.objectContaining({ projectId: "p2", allowCreate: true }),
       expect.any(Function),
     );
-    expect(mockEncryptSecretValue).toHaveBeenCalledWith("sk_live_51Hxxxxxxxxxxxxxxxxxxxxx", expect.anything());
+    expect(mockEncryptSecretValue).toHaveBeenCalledWith(syntheticStripeInput, expect.anything());
     expect(mockShowToast).toHaveBeenCalledWith(expect.stringMatching(/STRIPE_SECRET_KEY kaydedildi/), "success");
     expect(mockRefreshProjects).toHaveBeenCalled();
     expect(eventSpy).toHaveBeenCalledWith(expect.objectContaining({ type: "keywise:secrets-changed" }));
