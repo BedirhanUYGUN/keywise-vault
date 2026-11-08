@@ -13,6 +13,7 @@ type ExportModalProps = {
   projectId: string;
   projectName: string;
   activeEnv: Environment;
+  initialScope?: ExportScope;
   availableTags: string[];
   onBuildExport: (params: {
     scope: ExportScope;
@@ -51,10 +52,11 @@ export function ExportModal({
   activeEnv,
   availableTags,
   onBuildExport,
+  initialScope = "current",
 }: ExportModalProps) {
   const { copyWithTimer, showToast } = useAppUi();
 
-  const [scope, setScope] = useState<ExportScope>("current");
+  const [scope, setScope] = useState<ExportScope>(initialScope);
   const [format, setFormat] = useState<ExportFormat>("env");
   const [selectedTag, setSelectedTag] = useState("all");
   const [loading, setLoading] = useState(false);
@@ -64,7 +66,7 @@ export function ExportModal({
   const needsProdConfirm = (scope === "current" && activeEnv === "prod") || scope === "all";
 
   const resetState = () => {
-    setScope("current");
+    setScope(initialScope);
     setFormat("env");
     setSelectedTag("all");
     setErrorMessage("");

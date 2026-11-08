@@ -1,92 +1,73 @@
-import { lazy, Suspense } from "react";
-import { Key, Plus } from "lucide-react";
+import { useMemo, useState } from "react";
+import { FolderClosed, FolderKey, FolderPlus, KeyRound, LayoutGrid, List, MoreHorizontal, Plus, Search, SearchX } from "lucide-react";
 import type { ProjectSummary } from "@core/api/client";
-import { Badge } from "@core/ui/Badge";
 import { Button } from "@core/ui/Button";
-import { Card, CardContent, CardHeader, CardTitle } from "@core/ui/Card";
+import { Input } from "@core/ui/Input";
+import { Select } from "@core/ui/Select";
 
-const LiveDashboard = lazy(() =>
-  import("@core/ui/LiveDashboard").then((mod) => ({ default: mod.LiveDashboard })),
-);
+const environments = { prod: "Üretim", dev: "Geliştirme", local: "Yerel" } as const;
 
-function LiveDashboardSkeleton() {
-  return (
-    <div
-      className="h-[260px] rounded-xl border border-[var(--border)] bg-[var(--card)]"
-      aria-hidden
-    />
-  );
-}
-
-function handlePlasmaMove(event: React.PointerEvent<HTMLDivElement>) {
-  const rect = event.currentTarget.getBoundingClientRect();
-  const x = ((event.clientX - rect.left) / rect.width) * 100;
-  const y = ((event.clientY - rect.top) / rect.height) * 100;
-  event.currentTarget.style.setProperty("--plasma-x", `${x}%`);
-  event.currentTarget.style.setProperty("--plasma-y", `${y}%`);
-}
-
-export function ProjectCardsGrid({
-  projects,
-  onSelect,
-  canCreateProject = false,
-  onCreateProject,
-}: {
+export function ProjectCardsGrid({ projects, onSelect, canCreateProject = false, onCreateProject, onEditProject, canEditProject, emptyMessage }: {
   projects: ProjectSummary[];
   onSelect: (id: string) => void;
   canCreateProject?: boolean;
   onCreateProject?: () => void;
+  onEditProject?: (project: ProjectSummary) => void;
+  canEditProject?: (project: ProjectSummary) => boolean;
+  emptyMessage?: string;
 }) {
+  const [query, setQuery] = useState("");
+  const [view, setView] = useState<"grid" | "list">("grid");
+  const [sort, setSort] = useState("recent");
+  const visible = useMemo(() => {
+    const term = query.trim().toLocaleLowerCase("tr-TR");
+    return projects.filter(project => [project.name, project.description ?? "", ...project.tags].join(" ").toLocaleLowerCase("tr-TR").includes(term))
+      .sort((a, b) => sort === "name" ? a.name.localeCompare(b.name, "tr") : (Date.parse(b.updatedAt ?? "") || 0) - (Date.parse(a.updatedAt ?? "") || 0) || a.name.localeCompare(b.name, "tr"));
+  }, [projects, query, sort]);
+  const canCreate = canCreateProject && onCreateProject;
+
   return (
-    <div className="flex flex-col gap-6 p-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-[var(--foreground)]">Projeler</h1>
-          <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
-            {projects.length} proje
-          </p>
+    <div className="projects-page">
+      <header className="projects-heading">
+        <div><h1>Projeler</h1><p>Her işin için ayrı bir alan. Anahtarların düzenli kalsın.</p></div>
+        {canCreate && <Button onClick={onCreateProject}><Plus aria-hidden="true" />Yeni proje</Button>}
+      </header>
+      <div className="projects-search-row">
+        <label className="projects-search"><Search aria-hidden="true" /><span className="sr-only">Proje ara</span><Input type="search" placeholder="Proje adı veya açıklama ara…" value={query} onChange={event => setQuery(event.target.value)} /></label>
+        <div className="projects-view" role="group" aria-label="Proje görünümü">
+          <button type="button" aria-label="Kart görünümü" aria-pressed={view === "grid"} onClick={() => setView("grid")}><LayoutGrid aria-hidden="true" /></button>
+          <button type="button" aria-label="Liste görünümü" aria-pressed={view === "list"} onClick={() => setView("list")}><List aria-hidden="true" /></button>
         </div>
-        {canCreateProject && onCreateProject && (
-          <Button onClick={onCreateProject}>
-            <Plus className="h-4 w-4" />
-            Yeni Proje
-          </Button>
-        )}
       </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {projects.map((project) => (
-          <Card
-            key={project.id}
-            className="plasma-card cursor-pointer"
-            onClick={() => onSelect(project.id)}
-            onPointerMove={handlePlasmaMove}
-          >
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">{project.name}</CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-2">
-              {project.tags.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {project.tags.map((tag) => (
-                    <Badge key={tag} variant="secondary">{tag}</Badge>
-                  ))}
-                </div>
-              )}
-              <div className="flex items-center gap-2 text-sm text-[var(--muted-foreground)]">
-                <Key className="h-3.5 w-3.5" />
-                <span>{project.keyCount} anahtar</span>
-              </div>
-              {project.prodAccess && (
-                <Badge variant="outline" className="w-fit text-xs">PROD</Badge>
-              )}
-            </CardContent>
-          </Card>
+      <div className="projects-list-heading"><span aria-live="polite">{visible.length} proje</span><Select aria-label="Proje sıralaması" value={sort} onChange={event => setSort(event.target.value)}><option value="recent">Son güncellenenler</option><option value="name">Ada göre</option></Select></div>
+      <div className={`projects-grid projects-view-${view}`}>
+        {visible.map(project => (
+          <article className="project-card" key={project.id}>
+            <button type="button" className="project-card-open" aria-label={`${project.name} projesi`} onClick={() => onSelect(project.id)}>
+              <span className="project-icon"><FolderKey aria-hidden="true" /></span>
+              <span className="project-card-name">{project.name}</span>
+              <span className="project-description">{project.description || "Bu projeye ait erişim bilgileri."}</span>
+              <span className="project-environments">
+                {Object.entries(environments).map(([env, label]) => {
+                  const count = project.environmentCounts?.[env as keyof typeof environments] ?? 0;
+                  return count > 0 ? <span className={`project-env project-env-${env}`} key={env}>{label} {count}</span> : null;
+                })}
+                {project.tags.map(tag => <span className="project-tag" key={tag}>{tag}</span>)}
+              </span>
+              <span className="project-record-count"><KeyRound aria-hidden="true" />{project.keyCount} kayıt</span>
+            </button>
+            {onEditProject && (!canEditProject || canEditProject(project)) && <button type="button" className="project-edit" aria-label={`${project.name} projesini düzenle`} onClick={() => onEditProject(project)}><MoreHorizontal aria-hidden="true" /></button>}
+          </article>
         ))}
+        {visible.length > 0 && !query.trim() && canCreate && <button type="button" className="project-new-card" onClick={onCreateProject}><FolderPlus aria-hidden="true" /><strong>Yeni proje</strong><span>Bir sonraki işin için ayrı bir alan.</span></button>}
       </div>
-      {/* Canli aktivite proje kartlarinin altinda kalir (2026-06 istegi). */}
-      <Suspense fallback={<LiveDashboardSkeleton />}>
-        <LiveDashboard />
-      </Suspense>
+      {visible.length === 0 && <div className="projects-empty">
+        {projects.length ? <SearchX aria-hidden="true" /> : <FolderKey aria-hidden="true" />}
+        <h2>{projects.length ? "Bir proje bulamadık" : canCreate ? "İlk projenle başla" : "Atanmış proje bulunmuyor"}</h2>
+        <p>{projects.length ? "Başka bir ad veya daha kısa bir kelimeyle tekrar dene." : canCreate ? "Aynı işe ait anahtarları bir arada tut. Proje adını vermen yeterli." : emptyMessage}</p>
+        {projects.length ? <Button variant="outline" onClick={() => setQuery("")}>Aramayı temizle</Button> : canCreate ? <Button onClick={onCreateProject}><Plus aria-hidden="true" />Proje oluştur</Button> : null}
+      </div>}
+      <p className="projects-footnote"><FolderClosed aria-hidden="true" />Proje, aynı işe ait kayıtları ve ortamları bir arada tutar.</p>
     </div>
   );
 }

@@ -120,6 +120,7 @@ class ProfileUpdateRequest(BaseModel):
 
 class SessionOut(BaseModel):
     id: str
+    isCurrent: bool = False
     sessionLabel: str
     userAgent: Optional[str] = None
     ipAddress: Optional[str] = None

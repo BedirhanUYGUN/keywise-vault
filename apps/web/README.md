@@ -43,7 +43,7 @@ apps/web/src/
     users/            UsersPage (admin)
     search/           SearchPage
     not-found/        NotFoundPage
-  test/               Vitest + Testing Library testleri (mevcut: 97 test yesil)
+  test/               Vitest + Testing Library testleri (davranis ve regresyon testleri)
 ```
 
 ## API Modul Sahipligi
@@ -72,6 +72,18 @@ Docker production build icinde `VITE_API_BASE_URL=/api` kullanilir; Nginx `/api/
 - `@features/*` -> `src/features/*`
 
 ## Komutlar
+
+Ayarlar ekrani `features/settings/SettingsPage.tsx`, `SettingsPage.css`, `hooks/useSettings` ve panel bilesenleriyle yonetilir. Guvenlik varsayilandir; mevcut kasa kilitle/ac, `POST /me/credentials` tek-sifre degisimi ve kaydetme onayli kurtarma kit'i kullanilir. Oturum sayisi gercek API listesinden gelir; `isCurrent` refresh cookie ile sunucuda eslestirilir. Sonlandirma refresh yetkisini iptal eder, mevcut access JWT sure sonuna kadar calisabilir. Profilde plan/kota, hesap-veri ve ekip gecisi korunur. Ayrinti: `docs/adr/018-settings-security-and-sessions-screen.md`.
+
+Anahtarlar ekrani features/keys/KeysPage.tsx ve sayfaya ozel KeysPage.css ile yonetilir. Yeni kayit dugmesi mevcut CommandPalette bilesenini initialMode=add ile acar. Kayit adindan detaylara gidilir; tek degerler ayri dugmeden kopyalanir. SSH/veritabani/panel ve dosya kayitlarinda mevcut proje detaylari kullanilir.
+
+Projeler ekrani ayni tasarim dilini `features/projects/ProjectsPage.css` ile kullanir. Kartin tamami tiklanir; ek "Projeyi ac" yazisi/oku yoktur. Proje arama, kart/liste gorunumu, aciklama ve erisilebilir ortam sayaclari vardir. Proje icinde Tumu varsayilandir; arama sunucuda proje kapsami ve sayfalama ile yapilir. Duzenleme mevcut endpoint'e `managementId` UUID'sini gonderir. Yeni kayit penceresinde hedef ortam secilebilir; Tumu'den disa aktarim Tum ortamlar kapsamiyla baslar. Ayrinti: `docs/adr/017-projects-screen.md`.
+
+Yerel Vite sunucusu 127.0.0.1:5173 uzerinde calisir ve /api isteklerini 127.0.0.1:4000 API'sine yonlendirir. Ayni-origin cookie akisini kullanmak icin PowerShell'de $env:VITE_API_BASE_URL='/api' ayarlayip npm run dev:web calistirin. API, veritabani ve e-posta ayarlari ayrica calismalidir; yerel test hesabinin dogrulama e-postalari icin Mailpit kullanilabilir.
+
+8 Kasim 2026 Anahtarlar tasarimi dogrulamasi: 44 dosyada 348 web testi ve npm run build:web gecti. Bu bir yerel dogrulamadir; canli yayin kaydi degildir.
+
+8 Kasim 2026 Projeler tasarimi dogrulamasi: 45 dosyada 356 web testi, son ortam secimi icin 39 ilgili web testi, 59 ilgili API testi, degisen web dosyalarinda ESLint ve npm run build:web gecti. Yerelde proje olusturma, UUID ile proje duzenleme, ilk sifreli kayit, arama ve 390px responsive gorunum tarayicida denendi.
 
 - Gelistirme: `npm run dev -w apps/web` (http://localhost:5173)
 - Lint: `npm run lint -w apps/web`

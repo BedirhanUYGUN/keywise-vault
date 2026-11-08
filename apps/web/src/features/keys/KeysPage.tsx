@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Copy, KeyRound, Loader2, Search, Wand2 } from "lucide-react";
+import { Check, ChevronRight, Clock3, Cloud, Copy, Database, FileKey, FolderClosed, KeyRound, Loader2, Plus, Search, Send, ShieldCheck, Terminal, Wand2 } from "lucide-react";
 import { ApiError, searchSecrets, updateProjectSecret } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
 import { useSecretClipboard } from "@core/palette/useSecretClipboard";
+import { CommandPalette } from "@core/palette/CommandPalette";
 import { useProjectData } from "@core/projects/ProjectDataContext";
 import { upgradeLegacySecrets } from "@core/secrets/upgradeLegacySecret";
 import { needsMetadataFix, normalizeSecretMetadata } from "@core/secrets/normalize";
 import { SECRETS_CHANGED_EVENT } from "@core/secrets/secretEvents";
-import { formatDateTimeTr } from "@core/format";
+import { FILE_SECRET_TYPE, getStructuredSecretSchema } from "@core/secrets/secretFields";
 import { useAppUi } from "@core/ui/AppUiContext";
 import type { Environment, Secret } from "@core/types";
 import { Badge } from "@core/ui/Badge";
@@ -16,19 +17,27 @@ import { Button } from "@core/ui/Button";
 import { Input } from "@core/ui/Input";
 import { Select } from "@core/ui/Select";
 import { UnlockPromptModal, type UnlockPromptState } from "@core/vault/UnlockPromptModal";
+import "./KeysPage.css";
 
 const PAGE_SIZE = 50;
 const ENVIRONMENTS: Array<Environment | "all"> = ["all", "local", "dev", "prod"];
-const envBadge: Record<Environment, "secondary" | "warning" | "destructive"> = {
-  local: "secondary",
-  dev: "warning",
-  prod: "destructive",
-};
+const environmentLabels: Record<Environment, string> = { local: "Yerel", dev: "Geliştirme", prod: "Üretim" };
+
+function RecordIcon({ secret }: { secret: Secret }) {
+  const type = secret.type.toLowerCase();
+  if (type === "ssh") return <Terminal aria-hidden="true" />;
+  if (type === "database") return <Database aria-hidden="true" />;
+  if (type === FILE_SECRET_TYPE) return <FileKey aria-hidden="true" />;
+  if (secret.provider.toLowerCase().includes("cloud")) return <Cloud aria-hidden="true" />;
+  if (secret.provider.toLowerCase().includes("resend")) return <Send aria-hidden="true" />;
+  return <KeyRound aria-hidden="true" />;
+}
 
 /**
  * Ana ekran (plan Faz 2a): tum projelerdeki anahtarlar tek listede, son
  * guncellenen ustte. Proje/ortam/saglayici filtre olarak yanda; hiyerarsi
- * zorunlu adim olmaktan cikar. Satira tikla = kopyala.
+ * zorunlu adim olmaktan cikar. Kayit adi detaylari acar; kopyalama ayri
+ * dugmededir. Cok alanli ve dosya kayitlari mevcut proje detayina gider.
  */
 export function KeysPage() {
   const { user } = useAuth();
@@ -44,6 +53,8 @@ export function KeysPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [copyingId, setCopyingId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
   const [unlockPrompt, setUnlockPrompt] = useState<UnlockPromptState | null>(null);
   const [upgradeProgress, setUpgradeProgress] = useState<{ done: number; total: number } | null>(null);
   const [fixingId, setFixingId] = useState<string | null>(null);
@@ -61,6 +72,12 @@ export function KeysPage() {
     [],
   );
   const { copyValue } = useSecretClipboard(promptUnlockPassword);
+
+  useEffect(() => {
+    if (!copiedId) return;
+    const timer = window.setTimeout(() => setCopiedId(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copiedId]);
 
   useEffect(() => {
     const reload = () => setSecretRevision((current) => current + 1);
@@ -88,8 +105,10 @@ export function KeysPage() {
           offset,
           signal: controller.signal,
         });
-        setItems(page.items);
-        setTotal(page.total);
+        if (!controller.signal.aborted) {
+          setItems(page.items);
+          setTotal(page.total);
+        }
       } catch (err) {
         if (controller.signal.aborted) return;
         setItems([]);
@@ -106,8 +125,8 @@ export function KeysPage() {
   }, [user, query, projectFilter, envFilter, providerFilter, offset, secretRevision]);
 
   const providers = useMemo(
-    () => Array.from(new Set(items.map((item) => item.provider).filter(Boolean))).sort(),
-    [items],
+    () => Array.from(new Set([...items.map((item) => item.provider), providerFilter === "all" ? "" : providerFilter].filter(Boolean))).sort(),
+    [items, providerFilter],
   );
   const projectName = useCallback(
     (id: string) => projects.find((project) => project.id === id)?.name ?? id,
@@ -119,6 +138,7 @@ export function KeysPage() {
     setError("");
     try {
       await copyValue(secret);
+      setCopiedId(secret.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Kopyalanamadı.");
     } finally {
@@ -219,207 +239,123 @@ export function KeysPage() {
 
   if (!user) return null;
 
-  const hasFilters = query.trim() || projectFilter !== "all" || envFilter !== "all" || providerFilter !== "all";
+  const hasFilters = Boolean(query.trim() || projectFilter !== "all" || envFilter !== "all" || providerFilter !== "all");
+  const clearFilters = () => {
+    setQuery("");
+    setProjectFilter("all");
+    setEnvFilter("all");
+    setProviderFilter("all");
+    setOffset(0);
+  };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <KeyRound className="h-6 w-6 text-[var(--muted-foreground)]" />
-          <h1 className="text-2xl font-semibold text-[var(--foreground)]">Anahtarlar</h1>
-          {!loading && <span className="text-sm text-[var(--muted-foreground)]">{total} kayıt</span>}
+    <div className="keys-page">
+      <div className="keys-heading">
+        <div>
+          <h1>Anahtarlar</h1>
+          <p>Kaydet, kolayca bul, ihtiyacın olduğunda kullan.</p>
         </div>
-        <div className="flex items-center gap-3">
-          {fixableItems.length > 0 && (
-            <Button size="sm" variant="outline" onClick={() => void handleFixAll()} disabled={fixingAll || fixingId !== null}>
-              {fixingAll ? "Düzeltiliyor…" : `${fixableItems.length} kaydın adını düzelt`}
-            </Button>
-          )}
-          {legacyItems.length > 0 && (
-            <Button size="sm" variant="outline" onClick={() => void handleUpgradeAll()} disabled={upgradeProgress !== null}>
-              {upgradeProgress
-                ? `Yükseltiliyor ${upgradeProgress.done}/${upgradeProgress.total}…`
-                : `Eski formattaki ${legacyItems.length} kaydı yükselt`}
-            </Button>
-          )}
-          <p className="text-xs text-[var(--muted-foreground)]">
-            Eklemek için <kbd className="rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 text-[11px]">Ctrl K</kbd> ile yapıştır.
-          </p>
-        </div>
+        <Button className="keys-new" onClick={() => setCreateOpen(true)}>
+          <Plus className="h-4 w-4" aria-hidden="true" />Yeni kayıt
+        </Button>
       </div>
 
-      <div className="flex flex-wrap gap-3">
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Ad, kullanım amacı, IP veya proje…"
-            className="pl-8"
-            aria-label="Anahtar ara"
-          />
-        </div>
-        <Select value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)} className="w-auto min-w-[150px]" aria-label="Proje filtresi">
+      <div className="keys-search">
+        <Search aria-hidden="true" />
+        <Input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+          placeholder="Ad, kullanım amacı, IP veya sağlayıcı ara…" aria-label="Anahtar ara" autoComplete="off" spellCheck={false} />
+        <kbd aria-hidden="true">Ctrl K</kbd>
+      </div>
+      <div className="keys-filters">
+        <Select value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)} aria-label="Proje filtresi">
           <option value="all">Tüm projeler</option>
-          {projects.map((project) => (
-            <option key={project.id} value={project.id}>{project.name}</option>
-          ))}
+          {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
         </Select>
-        <Select value={envFilter} onChange={(event) => setEnvFilter(event.target.value as Environment | "all")} className="w-auto min-w-[120px]" aria-label="Ortam filtresi">
-          {ENVIRONMENTS.map((env) => (
-            <option key={env} value={env}>{env === "all" ? "Tüm ortamlar" : env}</option>
-          ))}
+        <Select value={envFilter} onChange={(event) => setEnvFilter(event.target.value as Environment | "all")} aria-label="Ortam filtresi">
+          {ENVIRONMENTS.map((env) => <option key={env} value={env}>{env === "all" ? "Tüm ortamlar" : environmentLabels[env]}</option>)}
         </Select>
-        <Select value={providerFilter} onChange={(event) => setProviderFilter(event.target.value)} className="w-auto min-w-[150px]" aria-label="Sağlayıcı filtresi">
+        <Select value={providerFilter} onChange={(event) => setProviderFilter(event.target.value)} aria-label="Sağlayıcı filtresi">
           <option value="all">Tüm sağlayıcılar</option>
-          {providers.map((provider) => (
-            <option key={provider} value={provider}>{provider}</option>
-          ))}
+          {providers.map((provider) => <option key={provider} value={provider}>{provider}</option>)}
         </Select>
+        <span className="keys-filter-note">Değerler her zaman gizli</span>
       </div>
 
-      {error && (
-        <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive-text)]">
-          {error}
+      {(fixableItems.length > 0 || legacyItems.length > 0) && (
+        <div className="keys-maintenance">
+          {fixableItems.length > 0 && <Button size="sm" variant="outline" onClick={() => void handleFixAll()} disabled={fixingAll || fixingId !== null}>
+            {fixingAll ? "Düzeltiliyor…" : fixableItems.length + " kaydın adını düzelt"}
+          </Button>}
+          {legacyItems.length > 0 && <Button size="sm" variant="outline" onClick={() => void handleUpgradeAll()} disabled={upgradeProgress !== null}>
+            {upgradeProgress ? "Yükseltiliyor " + upgradeProgress.done + "/" + upgradeProgress.total + "…" : "Eski formattaki " + legacyItems.length + " kaydı yükselt"}
+          </Button>}
         </div>
       )}
+      {error && <div className="keys-error" role="alert">{error}<Button variant="ghost" size="sm" onClick={() => setSecretRevision((value) => value + 1)}>Yeniden dene</Button></div>}
 
-      {/* Dar ekranda tablo ezilmek yerine yatay kayar. */}
-      <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-        {loading && items.length === 0 && (
-          <div className="flex items-center justify-center gap-2 py-12 text-sm text-[var(--muted-foreground)]">
-            <Loader2 className="h-4 w-4 animate-spin" /> Yükleniyor…
-          </div>
-        )}
-        {!loading && items.length === 0 && (
-          <div className="space-y-2 py-12 text-center text-sm text-[var(--muted-foreground)]">
-            <p>{hasFilters ? "Eşleşen anahtar yok." : "Henüz anahtar yok."}</p>
-            {!hasFilters && (
-              <p>
-                <kbd className="rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 text-[11px]">Ctrl K</kbd> ile bir API key yapıştır ya da{" "}
-                <Link to="/projects" className="text-[var(--primary-text)] hover:underline">Projeler</Link>'den ekle.
-              </p>
-            )}
-          </div>
-        )}
-        {items.length > 0 && (
-          <table className="w-full min-w-[640px] text-sm">
-            <thead className="bg-[var(--muted)] text-left text-xs uppercase tracking-wide text-[var(--muted-foreground)]">
-              <tr>
-                <th className="px-4 py-2 font-medium">Anahtar</th>
-                <th className="px-4 py-2 font-medium">Proje</th>
-                <th className="px-4 py-2 font-medium">Ortam</th>
-                <th className="hidden px-4 py-2 font-medium md:table-cell">Güncellendi</th>
-                <th className="px-4 py-2" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border)]">
-              {items.map((secret) => (
-                <tr
-                  key={secret.id}
-                  className="cursor-pointer hover:bg-[var(--accent)]/60"
-                  onClick={() => void handleCopy(secret)}
-                  title="Değeri panoya kopyala"
-                >
-                  <td className="px-4 py-2.5">
-                    <div className="font-medium">{secret.name}</div>
-                    <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
-                      <code>{secret.keyName}</code>
-                      {secret.provider && <span>· {secret.provider}</span>}
-                      {secret.encryptionMode === "backend" && (
-                        <Badge variant="warning" className="text-[11px]">eski format</Badge>
-                      )}
-                      {needsMetadataFix({ keyName: secret.keyName, name: secret.name, provider: secret.provider }) && (
-                        <Badge variant="warning" className="text-[11px]">ad standart dışı</Badge>
-                      )}
-                    </div>
-                    {secret.context?.description && (
-                      <p className="mt-1 line-clamp-2 max-w-md text-xs text-[var(--muted-foreground)]">{secret.context.description}</p>
-                    )}
-                    {(secret.context?.permissions?.length || secret.context?.resource || secret.context?.host) && (
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
-                        {secret.context.permissions?.map((permission) => <Badge key={permission} variant="outline" className="text-[11px]">{permission}</Badge>)}
-                        {secret.context.resource && <span>{secret.context.resource}</span>}
-                        {secret.context.host && <span>{secret.context.serverName ? `${secret.context.serverName} · ` : ""}{secret.context.host}</span>}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5 text-[var(--muted-foreground)]">{projectName(secret.projectId)}</td>
-                  <td className="px-4 py-2.5">
-                    <Badge variant={envBadge[secret.environment]}>{secret.environment}</Badge>
-                  </td>
-                  <td className="hidden px-4 py-2.5 text-xs text-[var(--muted-foreground)] md:table-cell">
-                    {formatDateTimeTr(secret.updatedAt)}
-                  </td>
-                  <td className="px-2 py-2.5">
-                    <div className="flex items-center justify-end gap-1">
-                      {needsMetadataFix({ keyName: secret.keyName, name: secret.name, provider: secret.provider }) && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label={`${secret.keyName} adını düzelt`}
-                          title={`→ ${normalizeSecretMetadata({ keyName: secret.keyName, name: secret.name, provider: secret.provider }).keyName}`}
-                          disabled={fixingId === secret.id || fixingAll}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void handleFix(secret);
-                          }}
-                        >
-                          {fixingId === secret.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
-                        </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`${secret.keyName} kopyala`}
-                        disabled={copyingId === secret.id}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          void handleCopy(secret);
-                        }}
-                      >
-                        {copyingId === secret.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Copy className="h-4 w-4" />}
-                      </Button>
-                      <Link
-                        to={`/projects?project=${encodeURIComponent(secret.projectId)}&env=${secret.environment}&secret=${encodeURIComponent(secret.id)}`}
-                        className="rounded p-1.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                        aria-label={`${secret.keyName} kaydını aç`}
-                        onClick={(event) => event.stopPropagation()}
-                      >
-                        <ArrowRight className="h-4 w-4" />
-                      </Link>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+      <div className="keys-list-heading">
+        <span role="status" aria-live="polite">{loading ? "Yükleniyor…" : total + " kayıt"}</span>
+        <span><Clock3 aria-hidden="true" />Son güncellenenler</span>
       </div>
-
-      {total > PAGE_SIZE && (
-        <div className="flex items-center justify-between text-sm text-[var(--muted-foreground)]">
-          <span>{offset + 1}–{Math.min(offset + PAGE_SIZE, total)} / {total}</span>
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Önceki</Button>
-            <Button variant="outline" size="sm" disabled={offset + PAGE_SIZE >= total || loading} onClick={() => setOffset(offset + PAGE_SIZE)}>Sonraki</Button>
+      <div className="keys-list" aria-busy={loading}>
+        {loading && items.length === 0 && <div className="keys-empty" role="status"><Loader2 className="animate-spin" aria-hidden="true" />Anahtarlar yükleniyor…</div>}
+        {!loading && !error && items.length === 0 && (
+          <div className="keys-empty">
+            {hasFilters ? <Search aria-hidden="true" /> : <KeyRound aria-hidden="true" />}
+            <h2>{hasFilters ? "Bir eşleşme bulamadık" : "İlk anahtarını ekle"}</h2>
+            <p>{hasFilters ? "Daha kısa bir ad dene veya proje ve ortam filtrelerini kaldır." : "Kopyaladığın bir API anahtarıyla başlayabilirsin. Diğer ayrıntıları sonra tamamlarsın."}</p>
+            {hasFilters ? <Button variant="outline" onClick={clearFilters}>Aramayı ve filtreleri temizle</Button> : <Button onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" aria-hidden="true" />Yeni kayıt</Button>}
           </div>
-        </div>
-      )}
-
-      <UnlockPromptModal
-        prompt={unlockPrompt}
-        onChange={(value) => setUnlockPrompt((current) => (current ? { ...current, value } : current))}
-        onCancel={() => {
-          unlockPrompt?.resolve(null);
-          setUnlockPrompt(null);
-        }}
-        onSubmit={() => {
-          if (!unlockPrompt) return;
-          unlockPrompt.resolve(unlockPrompt.value);
-          setUnlockPrompt(null);
-        }}
-      />
+        )}
+        {items.length > 0 && <ul aria-label="Anahtar kayıtları" className="keys-records">
+          {items.map((secret) => {
+            const href = "/projects?project=" + encodeURIComponent(secret.projectId) + "&env=" + encodeURIComponent(secret.environment) + "&secret=" + encodeURIComponent(secret.id);
+            const multiField = Boolean(getStructuredSecretSchema(secret.type));
+            const file = secret.type.toLowerCase() === FILE_SECRET_TYPE;
+            return <li key={secret.id} className="keys-record">
+              <div className="keys-record-content">
+                <Link to={href} className="keys-record-main" aria-label={(secret.name || secret.keyName) + " kaydını aç"}>
+                  <span className="keys-record-icon"><RecordIcon secret={secret} /></span>
+                  <span className="keys-record-text">
+                    <span className="keys-record-name">{secret.name || secret.keyName}</span>
+                    <span className="keys-record-key">{secret.provider && <span>{secret.provider}<span aria-hidden="true"> · </span></span>}<code>{secret.keyName}</code></span>
+                    {secret.context?.description && <span className="keys-record-description">{secret.context.description}</span>}
+                  </span>
+                </Link>
+                {(secret.context?.permissions?.length || secret.context?.resource || secret.context?.host || secret.encryptionMode === "backend" || needsMetadataFix(secret)) && <div className="keys-context">
+                  {secret.context?.permissions?.map((permission) => <Badge key={permission} variant="outline">{permission}</Badge>)}
+                  {secret.context?.resource && <span>{secret.context.resource}</span>}
+                  {secret.context?.host && <span>{secret.context.serverName ? secret.context.serverName + " · " : ""}{secret.context.host}</span>}
+                  {secret.encryptionMode === "backend" && <Badge variant="warning">eski format</Badge>}
+                  {needsMetadataFix(secret) && <Badge variant="warning">ad standart dışı</Badge>}
+                </div>}
+              </div>
+              <div className="keys-record-meta">
+                <span className="keys-project"><FolderClosed aria-hidden="true" />{projectName(secret.projectId)}</span>
+                <span className={"keys-env keys-env-" + secret.environment}>{environmentLabels[secret.environment]}</span>
+              </div>
+              <div className="keys-record-actions">
+                {needsMetadataFix(secret) && <Button variant="ghost" size="icon" aria-label={secret.keyName + " adını düzelt"} disabled={fixingId === secret.id || fixingAll} onClick={() => void handleFix(secret)}>
+                  {fixingId === secret.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Wand2 className="h-4 w-4" aria-hidden="true" />}
+                </Button>}
+                {file || multiField ? <Link to={href} className="keys-open-fields" aria-label={secret.keyName + (file ? " dosyasını aç" : " alanlarını gör")}>{file ? "Dosyayı aç" : "Alanları gör"}</Link> :
+                  <Button variant="outline" size="sm" className={"keys-copy" + (copiedId === secret.id ? " keys-copied" : "")} aria-label={secret.keyName + " kopyala"} disabled={copyingId !== null} onClick={() => void handleCopy(secret)}>
+                    {copyingId === secret.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : copiedId === secret.id ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+                    {copiedId === secret.id ? "Kopyalandı" : "Kopyala"}
+                  </Button>}
+                <Link to={href} className="keys-detail-link" aria-label={secret.keyName + " kaydını aç"}><ChevronRight aria-hidden="true" /></Link>
+              </div>
+            </li>;
+          })}
+        </ul>}
+      </div>
+      {total > PAGE_SIZE && <div className="keys-pagination">
+        <span>{offset + 1}–{Math.min(offset + PAGE_SIZE, total)} / {total}</span>
+        <div><Button variant="outline" size="sm" disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Önceki</Button><Button variant="outline" size="sm" disabled={offset + PAGE_SIZE >= total || loading} onClick={() => setOffset(offset + PAGE_SIZE)}>Sonraki</Button></div>
+      </div>}
+      <footer className="keys-footer"><span><ShieldCheck aria-hidden="true" />Gizli değerler listede gösterilmez.</span><span><kbd>Ctrl K</kbd> hızlı ara veya ekle</span></footer>
+      {createOpen && <CommandPalette open initialMode="add" onClose={() => setCreateOpen(false)} />}
+      <UnlockPromptModal prompt={unlockPrompt} onChange={(value) => setUnlockPrompt((current) => current ? { ...current, value } : current)} onCancel={() => { unlockPrompt?.resolve(null); setUnlockPrompt(null); }} onSubmit={() => { if (unlockPrompt) { unlockPrompt.resolve(unlockPrompt.value); setUnlockPrompt(null); } }} />
     </div>
   );
 }

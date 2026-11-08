@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { fetchProjectSecrets } from "@core/api/client";
+import { fetchProjectSecrets, searchSecrets } from "@core/api/client";
 import { SECRETS_CHANGED_EVENT } from "@core/secrets/secretEvents";
 import type { Environment, Secret } from "@core/types";
 
@@ -23,7 +23,8 @@ const EMPTY_PAGE: SecretPageState = {
 type UseSecretsListParams = {
   userId: string | undefined;
   projectId: string | undefined;
-  env: Environment;
+  env: Environment | "all";
+  query?: string;
   providerFilter: string;
   tagFilter: string;
   typeFilter: string;
@@ -38,7 +39,7 @@ type UseSecretsListParams = {
  * yenilenebilir.
  */
 export function useSecretsList(params: UseSecretsListParams) {
-  const { userId, projectId, env, providerFilter, tagFilter, typeFilter, onError } =
+  const { userId, projectId, env, query = "", providerFilter, tagFilter, typeFilter, onError } =
     params;
 
   const [visibleSecrets, setVisibleSecrets] = useState<Secret[]>([]);
@@ -56,15 +57,17 @@ export function useSecretsList(params: UseSecretsListParams) {
       const requestId = ++latestRequest.current;
       setLoading(true);
       try {
-        const page = await fetchProjectSecrets({
-          projectId,
-          env,
+        const filters = {
           provider: providerFilter === "all" ? undefined : providerFilter,
           tag: tagFilter === "all" ? undefined : tagFilter,
           type: typeFilter === "all" ? undefined : typeFilter,
           limit: SECRET_PAGE_SIZE,
           offset: nextOffset,
-        });
+        };
+        const environment = env === "all" ? undefined : env;
+        const page = query.trim()
+          ? await searchSecrets({ ...filters, query: query.trim(), project: projectId, environment })
+          : await fetchProjectSecrets({ ...filters, projectId, env: environment });
         if (requestId !== latestRequest.current) return;
         setLoadError(false);
         setVisibleSecrets(page.items);
@@ -89,13 +92,13 @@ export function useSecretsList(params: UseSecretsListParams) {
         if (requestId === latestRequest.current) setLoading(false);
       }
     },
-    [userId, projectId, env, providerFilter, tagFilter, typeFilter, pageOffset, onError],
+    [userId, projectId, env, query, providerFilter, tagFilter, typeFilter, pageOffset, onError],
   );
 
   // Filtre veya proje degistiginde sayfayi sifirla.
   useEffect(() => {
     setPageOffset(0);
-  }, [projectId, env, providerFilter, tagFilter, typeFilter]);
+  }, [projectId, env, query, providerFilter, tagFilter, typeFilter]);
 
   // pageOffset veya bagimliliklar degistiginde yeniden yukle.
   useEffect(() => {

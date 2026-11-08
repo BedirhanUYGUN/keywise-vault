@@ -87,6 +87,21 @@ function renderPalette(onClose = vi.fn()) {
 const syntheticStripeInput = "sk_live_" + "test".repeat(6);
 
 describe("CommandPalette", () => {
+  it("adds from the new-record form without searching or overwriting the user's name", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><CommandPalette open initialMode="add" onClose={vi.fn()} /></MemoryRouter>);
+    const valueInput = await screen.findByLabelText("Gizli değer");
+    expect(valueInput).toHaveAttribute("type", "password");
+    await user.type(screen.getByLabelText("Kaydın adı"), "Ödeme testi");
+    await user.type(valueInput, "demo-only-value");
+    expect(screen.getByLabelText("Kaydın adı")).toHaveValue("Ödeme testi");
+    await user.click(screen.getByRole("button", { name: "Kaydı ekle" }));
+    await waitFor(() => expect(mockCreateProjectSecret).toHaveBeenCalledWith(expect.objectContaining({
+      payload: expect.objectContaining({ name: "Ödeme testi", keyName: "ODEME_TESTI", encryptedValue: expect.any(Object) }),
+    })));
+    expect(mockSearchSecrets).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();

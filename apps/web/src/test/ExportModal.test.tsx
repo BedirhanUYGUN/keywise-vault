@@ -25,6 +25,15 @@ const defaultProps = {
 };
 
 describe("ExportModal", () => {
+  it("tüm ortamlar görünümünden açıldığında kapsamı daraltmaz", async () => {
+    const user = userEvent.setup();
+    render(<ExportModal {...defaultProps} initialScope="all" />);
+    expect(screen.getByLabelText("Kapsam")).toHaveValue("all");
+    expect(screen.getByRole("button", { name: /Panoya Kopyala/i })).toBeDisabled();
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: /Panoya Kopyala/i }));
+    await waitFor(() => expect(mockBuildExport).toHaveBeenCalledWith(expect.objectContaining({ scope: "all" })));
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     mockBuildExport.mockResolvedValue("API_KEY=sk-local");

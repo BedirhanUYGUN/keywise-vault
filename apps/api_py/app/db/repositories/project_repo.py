@@ -76,6 +76,7 @@ def list_projects_for_user(db: Session, user_id: str) -> List[Dict]:
             Environment.name.label("env_name"),
             Secret.environment_id,
             func.count(Secret.id).label("cnt"),
+            func.max(Secret.updated_at).label("last_updated"),
         )
         .join(Environment, Environment.id == Secret.environment_id)
         .where(Secret.project_id.in_(project_ids))
@@ -83,10 +84,17 @@ def list_projects_for_user(db: Session, user_id: str) -> List[Dict]:
     ).all()
 
     key_count_map: Dict = {}
-    for pid, env_name, env_id, cnt in count_rows:
+    environment_counts: Dict = {}
+    latest_record_update: Dict = {}
+    for pid, env_name, env_id, cnt, last_updated in count_rows:
         if env_name == EnvironmentEnum.prod and env_id not in accessible_prod_env_ids:
             continue
         key_count_map[pid] = key_count_map.get(pid, 0) + cnt
+        environment_counts.setdefault(pid, {})[env_name.value] = cnt
+        if last_updated is not None:
+            previous = latest_record_update.get(pid)
+            if previous is None or last_updated > previous:
+                latest_record_update[pid] = last_updated
 
     prod_env_map = dict(
         db.execute(
@@ -148,7 +156,18 @@ def list_projects_for_user(db: Session, user_id: str) -> List[Dict]:
         output.append(
             {
                 "id": project.slug,
+                "managementId": str(project.id),
                 "name": project.name,
+                "description": project.description or "",
+                "environmentCounts": {
+                    env.value: environment_counts.get(project.id, {}).get(env.value, 0)
+                    for env in EnvironmentEnum
+                },
+                "updatedAt": max(
+                    project.updated_at,
+                    latest_record_update.get(project.id, project.updated_at),
+                    key=lambda date: date.timestamp(),
+                ),
                 "tags": tags_map.get(project.id, []),
                 "keyCount": key_count_map.get(project.id, 0),
                 "prodAccess": prod_access,

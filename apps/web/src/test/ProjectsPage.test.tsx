@@ -52,6 +52,8 @@ const mockSecrets: Secret[] = [
 const mockFetchProjects = vi.fn();
 const mockFetchProjectSecrets = vi.fn();
 const mockCreateProject = vi.fn();
+const mockUpdateProject = vi.fn();
+const mockSearchSecrets = vi.fn();
 const mockCreateProjectSecret = vi.fn();
 const mockDeleteProjectSecret = vi.fn();
 const mockFetchSecretVersions = vi.fn();
@@ -77,6 +79,8 @@ let mockProjectData = {
 vi.mock("@core/api/client", () => ({
   fetchProjects: (...args: unknown[]) => mockFetchProjects(...args),
   createProject: (...args: unknown[]) => mockCreateProject(...args),
+  updateProject: (...args: unknown[]) => mockUpdateProject(...args),
+  searchSecrets: (...args: unknown[]) => mockSearchSecrets(...args),
   fetchProjectSecrets: (...args: unknown[]) => mockFetchProjectSecrets(...args),
   createProjectSecret: (...args: unknown[]) => mockCreateProjectSecret(...args),
   deleteProjectSecret: (...args: unknown[]) => mockDeleteProjectSecret(...args),
@@ -148,6 +152,8 @@ beforeEach(() => {
   mockProjectData = { projects: mockProjectList, loading: false, error: "", refreshProjects: mockRefreshProjects };
   mockFetchProjects.mockResolvedValue(mockProjectList);
   mockRefreshProjects.mockResolvedValue(undefined);
+  mockUpdateProject.mockResolvedValue({ id: "p1", slug: "p1" });
+  mockSearchSecrets.mockResolvedValue({ items: [], total: 0, limit: 20, offset: 0, hasMore: false });
   mockCreateProject.mockResolvedValue({
     id: "uuid-p2",
     slug: "personal-api",
@@ -190,6 +196,46 @@ beforeEach(() => {
 });
 
 describe("ProjectsPage", () => {
+  it("proje bilgilerini kartı açmadan düzenler ve listeyi yeniler", async () => {
+    const user = userEvent.setup();
+    mockProjectData.projects = [{ ...mockProjectList[0], managementId: "uuid-p1" }];
+    renderPage(["/projects"]);
+    await user.click(screen.getByRole("button", { name: "Apollo API projesini düzenle" }));
+    await user.clear(screen.getByLabelText("Proje adı"));
+    await user.type(screen.getByLabelText("Proje adı"), "Apollo yeni");
+    await user.click(screen.getByRole("button", { name: "Değişiklikleri kaydet" }));
+    await waitFor(() => expect(mockUpdateProject).toHaveBeenCalledWith(expect.objectContaining({ projectId: "uuid-p1", name: "Apollo yeni" })));
+    expect(mockRefreshProjects).toHaveBeenCalled();
+    expect(mockFetchProjectSecrets).not.toHaveBeenCalled();
+  });
+
+  it("kayıt adına tek tıklama detay açar, değer kendiliğinden okunmaz", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Stripe Key kaydını aç" }));
+    expect(await screen.findByText("Anahtar Detayları")).toBeInTheDocument();
+    expect(mockRevealSecretValue).not.toHaveBeenCalled();
+  });
+
+  it("proje düzenleme reddedilirse formu ve hata mesajını korur", async () => {
+    const user = userEvent.setup();
+    mockProjectData.projects = [{ ...mockProjectList[0], managementId: "uuid-p1" }];
+    mockUpdateProject.mockRejectedValueOnce(new Error("Proje güncellenemedi."));
+    renderPage(["/projects"]);
+    await user.click(screen.getByRole("button", { name: "Apollo API projesini düzenle" }));
+    await user.click(screen.getByRole("button", { name: "Değişiklikleri kaydet" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Proje güncellenemedi.");
+    expect(screen.getByLabelText("Proje adı")).toHaveValue("Apollo API");
+    expect(mockRefreshProjects).not.toHaveBeenCalled();
+  });
+  it("derin bağlantı seçilen kaydın detayını maskeli açar", async () => {
+    renderPage(["/projects?project=p1&env=dev&secret=s1"]);
+    expect(await screen.findByText("Anahtar Detayları")).toBeInTheDocument();
+    expect(mockFetchSecretVersions).toHaveBeenCalledWith("s1");
+    expect(mockRevealSecretValue).not.toHaveBeenCalled();
+    expect(mockCopyWithTimer).not.toHaveBeenCalled();
+  });
+
   it("proje adı ve ortam tab'lari gorunur", async () => {
     renderPage();
 
@@ -197,9 +243,9 @@ describe("ProjectsPage", () => {
       expect(screen.getByText("Apollo API")).toBeInTheDocument();
     });
     // Environment tabs render as role="tab" (TabsTrigger component)
-    expect(screen.getByRole("tab", { name: "LOCAL" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "DEV" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "PROD" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Yerel/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Geliştirme/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Üretim/ })).toBeInTheDocument();
   });
 
   it("secret listesi gosterilir", async () => {
@@ -248,7 +294,7 @@ describe("ProjectsPage", () => {
     // Secret rows have role="button" and respond to keyboard Enter key to open modal
     const secretRows = screen.getAllByRole("button");
     const stripeRow = secretRows.find(
-      (el) => el.getAttribute("tabindex") === "0" && el.textContent?.includes("Stripe Key"),
+      (el) => el.getAttribute("aria-label") === "Stripe Key kaydını aç",
     );
     expect(stripeRow).toBeTruthy();
     (stripeRow as HTMLElement).focus();
@@ -278,7 +324,7 @@ describe("ProjectsPage", () => {
     await waitFor(() => expect(screen.getAllByText("Stripe Key").length).toBeGreaterThanOrEqual(1));
     const stripeRow = screen
       .getAllByRole("button")
-      .find((el) => el.getAttribute("tabindex") === "0" && el.textContent?.includes("Stripe Key"));
+      .find((el) => el.getAttribute("aria-label") === "Stripe Key kaydını aç");
     (stripeRow as HTMLElement).focus();
     await user.keyboard("{Enter}");
 
@@ -300,7 +346,7 @@ describe("ProjectsPage", () => {
     renderPage();
 
     await waitFor(() => expect(screen.getByText("Apollo API")).toBeInTheDocument());
-    await user.click(screen.getByText("Anahtar Ekle"));
+    await user.click(screen.getByRole("button", { name: "Yeni kayıt" }));
 
     expect(screen.getByPlaceholderText("Örn: Stripe API Key")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Örn: AWS, Stripe")).toBeInTheDocument();
@@ -338,7 +384,7 @@ describe("ProjectsPage", () => {
     renderPage(["/projects"]);
 
     await waitFor(() => {
-      expect(screen.getByText(/henüz size atanmış bir proje yok/i)).toBeInTheDocument();
+      expect(screen.getByText("İlk projenle başla")).toBeInTheDocument();
     });
   });
 
@@ -348,13 +394,13 @@ describe("ProjectsPage", () => {
     await waitFor(() => {
       expect(screen.getByText("Projeler")).toBeInTheDocument();
       expect(screen.getByText("Apollo API")).toBeInTheDocument();
-      expect(screen.getByText("3 anahtar")).toBeInTheDocument();
+      expect(screen.getByText("3 kayıt")).toBeInTheDocument();
     });
   });
 
   it("kart grid'de tag badge'leri ve PROD badge'i gösterir", async () => {
     const multiProjects: ProjectSummary[] = [
-      { id: "p1", name: "Apollo API", tags: ["api", "backend"], keyCount: 3, prodAccess: true },
+      { id: "p1", name: "Apollo API", tags: ["api", "backend"], keyCount: 3, prodAccess: true, environmentCounts: { prod: 3 } },
       { id: "p2", name: "Web App", tags: [], keyCount: 0, prodAccess: false },
     ];
     mockProjectData = { projects: multiProjects, loading: false, error: "", refreshProjects: mockRefreshProjects };
@@ -371,11 +417,11 @@ describe("ProjectsPage", () => {
     expect(screen.getByText("backend")).toBeInTheDocument();
 
     // PROD badge only on Apollo API (prodAccess: true)
-    expect(screen.getByText("PROD")).toBeInTheDocument();
+    expect(screen.getByText("Üretim 3")).toBeInTheDocument();
 
     // Key counts
-    expect(screen.getByText("3 anahtar")).toBeInTheDocument();
-    expect(screen.getByText("0 anahtar")).toBeInTheDocument();
+    expect(screen.getByText("3 kayıt")).toBeInTheDocument();
+    expect(screen.getByText("0 kayıt")).toBeInTheDocument();
   });
 
   it("karta tıklayınca key listesine geçer", async () => {
@@ -391,7 +437,7 @@ describe("ProjectsPage", () => {
 
     // Should now show key list view with env tabs
     await waitFor(() => {
-      expect(screen.getByRole("tab", { name: "DEV" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Geliştirme/ })).toBeInTheDocument();
     });
   });
 
@@ -402,20 +448,20 @@ describe("ProjectsPage", () => {
     // Wait for key list to load
     await waitFor(() => {
       expect(screen.getByText("Apollo API")).toBeInTheDocument();
-      expect(screen.getByRole("tab", { name: "DEV" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Geliştirme/ })).toBeInTheDocument();
     });
 
     // Click back button
-    await user.click(screen.getByTitle("Projelere dön"));
+    await user.click(screen.getByRole("button", { name: "Projelere dön" }));
 
     // Should now show card grid
     await waitFor(() => {
       expect(screen.getByText("Projeler")).toBeInTheDocument();
-      expect(screen.getByText("3 anahtar")).toBeInTheDocument();
+      expect(screen.getByText("3 kayıt")).toBeInTheDocument();
     });
 
     // Env tabs should no longer be visible
-    expect(screen.queryByRole("tab", { name: "DEV" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Geliştirme/ })).not.toBeInTheDocument();
   });
 
   it("atanmis proje yoksa proje olusturma aksiyonu sunar", async () => {
@@ -430,7 +476,7 @@ describe("ProjectsPage", () => {
     renderPage(["/projects"]);
 
     await waitFor(() => expect(screen.getByText("Apollo API")).toBeInTheDocument());
-    await user.click(screen.getByRole("button", { name: /yeni proje/i }));
+    await user.click(screen.getByRole("button", { name: "Yeni proje" }));
     await user.type(screen.getByLabelText(/proje adi|proje adı/i), "Personal API");
     await user.click(screen.getByRole("button", { name: /^olustur$|^oluştur$/i }));
 
@@ -458,10 +504,10 @@ describe("ProjectsPage", () => {
     });
     mockFetchProjectSecrets.mockResolvedValue({ items: [], total: 0, limit: 20, offset: 0, hasMore: false });
     renderPage(["/projects"]);
-    await user.click(screen.getByRole("button", { name: /yeni proje/i }));
+    await user.click(screen.getByRole("button", { name: "Yeni proje" }));
     await user.type(screen.getByLabelText(/proje adı/i), "Personal API");
     await user.click(screen.getByRole("button", { name: /^oluştur$/i }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Anahtar Ekle" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Yeni kayıt" })).toBeEnabled());
     expect(mockRefreshUser).toHaveBeenCalledOnce();
     expect(screen.queryByText(/henüz açamıyorsunuz/i)).not.toBeInTheDocument();
     expect(screen.getByText("İlk anahtarı eklemeye hazırsınız")).toBeInTheDocument();
@@ -478,7 +524,7 @@ describe("ProjectsPage", () => {
       expect(screen.queryByText("İlk anahtarı eklemeye hazırsınız")).not.toBeInTheDocument();
       expect(screen.queryByText(/Ekip & Erişim/)).not.toBeInTheDocument();
       if (role === "viewer" || role === "unassigned") {
-        expect(screen.getByRole("button", { name: "Anahtar Ekle" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Yeni kayıt" })).toBeDisabled();
       }
     },
   );
@@ -491,17 +537,19 @@ describe("ProjectsPage", () => {
       mockProjectData.projects = [{ ...mockProjectList[0], keyCount: 1, vaultKeyReady: true }];
     });
     renderPage();
-    await user.click(screen.getByRole("button", { name: "Anahtar Ekle" }));
+    await user.click(screen.getByRole("button", { name: "Yeni kayıt" }));
     await user.type(screen.getByLabelText(/^anahtar adı$/i), "First token");
     await user.type(screen.getByLabelText(/ortam değişken adı/i), "FIRST_TOKEN");
     await user.selectOptions(screen.getByLabelText(/^tip$/i), "token");
     await user.type(screen.getByPlaceholderText("Gizli anahtar değeri"), "synthetic-first-token");
+    await user.selectOptions(screen.getByLabelText(/^ortam$/i), "local");
     await user.click(screen.getByRole("button", { name: /^oluştur$/i }));
     await waitFor(() => expect(mockCreateProjectSecret).toHaveBeenCalledOnce());
+    expect(mockCreateProjectSecret).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({ environment: "local" }) }));
     await waitFor(() => expect(mockRefreshProjects).toHaveBeenCalledOnce());
     expect(screen.queryByText("İlk anahtarı eklemeye hazırsınız")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /projelere dön/i }));
-    expect(screen.getByText("1 anahtar")).toBeInTheDocument();
+    expect(screen.getByText("1 kayıt")).toBeInTheDocument();
   });
 
   it("vault kilitliyken giris sifresini ister ve nedenini aciklar", async () => {
@@ -524,7 +572,7 @@ describe("ProjectsPage", () => {
 
     await waitFor(() => expect(screen.getAllByText("Stripe Key").length).toBeGreaterThanOrEqual(1));
     const stripeRow = screen.getAllByRole("button").find(
-      (el) => el.getAttribute("tabindex") === "0" && el.textContent?.includes("Stripe Key"),
+      (el) => el.getAttribute("aria-label") === "Stripe Key kaydını aç",
     );
     expect(stripeRow).toBeTruthy();
     (stripeRow as HTMLElement).focus();
