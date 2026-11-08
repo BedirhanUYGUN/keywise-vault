@@ -31,6 +31,14 @@ RUN npm run build -w apps/web \
 FROM nginxinc/nginx-unprivileged:1.27-alpine
 
 COPY --chmod=0644 apps/web/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --chmod=0644 apps/web/nginx-hardening.conf /etc/nginx/keywise/hardening.conf
+COPY --chmod=0644 apps/web/nginx-security-policy.conf /etc/nginx/keywise/security-policy.conf
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
+
+USER root
+# COPY --chmod also creates its new parent with that mode (0644). Only this
+# public config directory needs traversal; runtime stays unprivileged.
+RUN chmod 0755 /etc/nginx/keywise
+USER 101
 
 EXPOSE 8080
