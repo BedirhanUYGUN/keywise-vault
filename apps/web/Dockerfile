@@ -25,11 +25,12 @@ COPY packages/crypto packages/crypto
 ARG VITE_API_BASE_URL=/api
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 
-RUN npm run build -w apps/web
+RUN npm run build -w apps/web \
+  && chmod -R a+rX /app/apps/web/dist
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine
 
-COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --chmod=0644 apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 
 EXPOSE 8080
