@@ -1,5 +1,4 @@
 import { Button } from "@core/ui/Button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@core/ui/Card";
 
 import { SecretFormFields, type SecretFormState } from "./SecretFormFields";
 
@@ -20,24 +19,19 @@ export function SecretCreateForm({
   onCancel: () => void;
 }) {
   return (
-    <Card className="animate-in fade-in-0 slide-in-from-top-2 duration-200">
-      <CardHeader className="pb-4">
-        <CardTitle className="text-base">Yeni Anahtar Oluştur</CardTitle>
-        <CardDescription>
+    <form onSubmit={event => { event.preventDefault(); onSubmit(); }}>
+        <p className="mb-5 text-sm text-[var(--muted-foreground)]">
           Projeye yeni bir API anahtarı, token veya endpoint ekleyin.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="pt-0">
+        </p>
         <SecretFormFields form={form} onChange={onChange} secretTypes={secretTypes} />
         <div className="mt-6 flex items-center gap-2">
-          <Button onClick={onSubmit} disabled={submitting}>
+          <Button type="submit" disabled={submitting}>
             {submitting ? "Oluşturuluyor..." : "Oluştur"}
           </Button>
-          <Button variant="outline" onClick={onCancel} disabled={submitting}>
+          <Button type="button" variant="outline" onClick={onCancel} disabled={submitting}>
             İptal
           </Button>
         </div>
-      </CardContent>
-    </Card>
+    </form>
   );
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Download, Search, ShieldCheck, Upload } from "lucide-react";
 
 import { useAuth } from "@core/auth/AuthContext";
 import { useProjectData } from "@core/projects/ProjectDataContext";
@@ -8,6 +9,10 @@ import { ExportModal } from "@core/ui/ExportModal";
 import { ImportModal } from "@core/ui/ImportModal";
 import { useAppUi } from "@core/ui/AppUiContext";
 import { Spinner } from "@core/ui/Spinner";
+import { Button } from "@core/ui/Button";
+import { Input } from "@core/ui/Input";
+import { Modal } from "@core/ui/Modal";
+import { Select } from "@core/ui/Select";
 import { UnlockPromptModal } from "@core/vault/UnlockPromptModal";
 
 import { NoProjectView } from "./components/NoProjectView";
@@ -23,6 +28,7 @@ import { SecretDetailModal } from "./components/SecretDetailModal";
 import { emptyForm, type SecretFormState } from "./components/SecretFormFields";
 import { SecretTable } from "./components/SecretTable";
 import { useProjectCreate } from "./hooks/useProjectCreate";
+import { useProjectEdit } from "./hooks/useProjectEdit";
 import { useProjectQuery } from "./hooks/useProjectQuery";
 import { useSecretDetailState } from "./hooks/useSecretDetailState";
 import { useProjectTransfer } from "./hooks/useProjectTransfer";
@@ -31,6 +37,7 @@ import { useSecretReveal } from "./hooks/useSecretReveal";
 import { useSecretSorting } from "./hooks/useSecretSorting";
 import { useSecretsList } from "./hooks/useSecretsList";
 import type { CopyMode, SecretModalMode } from "./secretShared";
+import "./ProjectsPage.css";
 
 export { getSecretReadErrorMessage } from "./secretShared";
 
@@ -46,7 +53,9 @@ export function ProjectsPage() {
   const { projects, loading: projectsLoading, error: projectsError, refreshProjects } = useProjectData();
   const { queryProject, querySecret, queryEnv, updateQuery } = useProjectQuery();
 
-  const [activeEnv, setActiveEnv] = useState<Environment>(queryEnv ?? "dev");
+  const [activeEnv, setActiveEnv] = useState<Environment | "all">(queryEnv ?? "all");
+  const [recordQuery, setRecordQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   // Son secilen kopyalama formati hatirlanir (Temizlik plani Adim 5).
   const [snippetFormat, setSnippetFormat] = useState<CopyMode>(readCopyFormat);
   const [selectedSecretId, setSelectedSecretId] = useState<string>(querySecret ?? "");
@@ -60,10 +69,15 @@ export function ProjectsPage() {
   const [createForm, setCreateForm] = useState<SecretFormState>(emptyForm);
   const [showExportModal, setShowExportModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
-  const [showSecretModal, setShowSecretModal] = useState(false);
+  const [showSecretModal, setShowSecretModal] = useState(Boolean(querySecret));
   useEffect(() => {
-    if (queryEnv) setActiveEnv(queryEnv);
+    setActiveEnv(queryEnv ?? "all");
   }, [queryEnv]);
+  useEffect(() => {
+    if (recordQuery === searchQuery) return;
+    const timer = window.setTimeout(() => setSearchQuery(recordQuery), 250);
+    return () => window.clearTimeout(timer);
+  }, [recordQuery, searchQuery]);
 
   const activeProject = queryProject
     ? (projects.find((p) => p.id === queryProject) ?? null)
@@ -75,14 +89,14 @@ export function ProjectsPage() {
   const canCreateProject = Boolean(user?.isOwner);
 
   useEffect(() => {
-    if (activeEnv === "prod" && !canAccessProd) {
+    if (activeProject && activeEnv === "prod" && !canAccessProd) {
       setActiveEnv("dev");
       updateQuery({ env: "dev", secret: null });
       // Sessiz yonlendirme yerine kullaniciyi bilgilendir (ornegin paylasilan
       // bir prod deep-link'i): aksi halde link bozuk/silinmis gibi gorunur.
       showToast("Bu projede prod erişiminiz yok; dev ortamı gösteriliyor.", "info");
     }
-  }, [activeEnv, canAccessProd, updateQuery, showToast]);
+  }, [activeProject, activeEnv, canAccessProd, updateQuery, showToast]);
 
   const handleListError = useCallback((message: string) => {
     setErrorMessage(message);
@@ -101,6 +115,7 @@ export function ProjectsPage() {
     userId: user?.id,
     projectId: activeProject?.id,
     env: activeEnv,
+    query: searchQuery,
     providerFilter,
     tagFilter,
     typeFilter,
@@ -127,6 +142,7 @@ export function ProjectsPage() {
     showToast,
     onCreated: (slug) => updateQuery({ project: slug, env: null, secret: null }),
   });
+  const projectEdit = useProjectEdit({ refreshProjects, showToast });
 
   const reveal = useSecretReveal({
     userId: user?.id,
@@ -152,7 +168,7 @@ export function ProjectsPage() {
   const { submitting, createSecret, editSecret, deleteSecret, restoreVersion } = useSecretMutations({
     userId: user?.id,
     activeProject,
-    activeEnv,
+    activeEnv: activeEnv === "all" ? "dev" : activeEnv,
     existingSecretCount: secretPage.total,
     requestVaultPassword: reveal.requestVaultPassword,
     showToast,
@@ -184,7 +200,7 @@ export function ProjectsPage() {
     if (!selectedSecret) return;
     if (!(await editSecret(selectedSecret, detail.editForm))) return;
     detail.setMode("detail");
-    await reloadSecrets(pageOffset);
+    await Promise.all([reloadSecrets(pageOffset), refreshProjects()]);
   };
 
   const removeSecret = async (target?: Secret) => {
@@ -194,7 +210,7 @@ export function ProjectsPage() {
     setShowSecretModal(false);
     setSelectedSecretId("");
     updateQuery({ secret: null });
-    await reloadSecrets(pageOffset);
+    await Promise.all([reloadSecrets(pageOffset), refreshProjects()]);
   };
 
   const handleRestoreVersion = async (version: number) => {
@@ -211,7 +227,7 @@ export function ProjectsPage() {
   const handleRowSelect = (secret: Secret) => {
     if (!activeProject) return;
     setSelectedSecretId(secret.id);
-    updateQuery({ project: activeProject.id, env: activeEnv, secret: secret.id });
+    updateQuery({ project: activeProject.id, env: activeEnv === "all" ? null : activeEnv, secret: secret.id });
   };
 
   const openSecretModal = (secret: Secret, mode: SecretModalMode) => {
@@ -225,10 +241,19 @@ export function ProjectsPage() {
     setShowSecretModal(false);
     detail.setMode("detail");
     reveal.setShowPlainValue(false);
+    updateQuery({ secret: null });
+  };
+  const openCreateForm = () => {
+    setErrorMessage("");
+    if (activeEnv === "all") {
+      setActiveEnv("dev");
+      updateQuery({ env: "dev", secret: null });
+    }
+    setShowCreateForm(true);
   };
 
   const projectCreateModal = (
-    <ProjectCreateModal
+    <><ProjectCreateModal
       open={projectCreate.open}
       form={projectCreate.form}
       error={projectCreate.error}
@@ -236,7 +261,7 @@ export function ProjectsPage() {
       onChange={projectCreate.changeForm}
       onClose={projectCreate.closeModal}
       onSubmit={(event) => void projectCreate.submit(event)}
-    />
+    /><ProjectCreateModal editing open={projectEdit.open} form={projectEdit.form} error={projectEdit.error} submitting={projectEdit.submitting} onChange={projectEdit.changeForm} onClose={projectEdit.closeModal} onSubmit={event => void projectEdit.submit(event)} /></>
   );
 
   if (!user) return null;
@@ -248,7 +273,12 @@ export function ProjectsPage() {
         loading={projectsLoading}
         error={projectsError}
         canCreateProject={canCreateProject}
-        onSelectProject={(id) => updateQuery({ project: id })}
+        onSelectProject={(id) => {
+          setProviderFilter("all"); setTagFilter("all"); setTypeFilter("all"); setRecordQuery(""); setSearchQuery(""); setShowCreateForm(false); setShowSecretModal(false); setErrorMessage("");
+          updateQuery({ project: id, env: null, secret: null });
+        }}
+        onEditProject={projectEdit.openModal}
+        canEditProject={project => Boolean(project.managementId) && projectRoleOf(user, project.id) === "admin"}
         onCreateProject={projectCreate.openModal}
         projectCreateModal={projectCreateModal}
       />
@@ -260,7 +290,7 @@ export function ProjectsPage() {
   const isViewer = activeProjectRole !== "admin" && activeProjectRole !== "member";
 
   return (
-    <div className="flex flex-col gap-6 p-6">
+    <div className="projects-page projects-detail">
       <VaultAccessNotice
         vaultKeyReady={activeProject.vaultKeyReady !== false}
         pendingVaultKeys={activeProject.pendingVaultKeys ?? 0}
@@ -270,21 +300,25 @@ export function ProjectsPage() {
 
       <ProjectSecretsHeader
         projectName={activeProject.name}
-        secretCount={secretPage.total}
+        description={activeProject.description}
+        counts={activeProject.environmentCounts}
+        secretCount={activeProject.keyCount}
         activeEnv={activeEnv}
         canAccessProd={canAccessProd}
         isViewer={isViewer}
-        onBack={() => updateQuery({ project: null, env: null, secret: null })}
+        onBack={() => { setShowCreateForm(false); setShowSecretModal(false); updateQuery({ project: null, env: null, secret: null }); }}
         onEnvChange={(env) => {
           setActiveEnv(env);
-          updateQuery({ env, secret: null });
+          updateQuery({ env: env === "all" ? null : env, secret: null });
+          setShowCreateForm(false); setShowSecretModal(false); setErrorMessage("");
         }}
-        onImport={() => setShowImportModal(true)}
-        onExport={() => setShowExportModal(true)}
-        onToggleCreateForm={() => setShowCreateForm((prev) => !prev)}
+        onEdit={activeProjectRole === "admin" && activeProject.managementId ? () => projectEdit.openModal(activeProject) : undefined}
+        onToggleCreateForm={openCreateForm}
       />
 
-      {showCreateForm && (
+      <Modal open={showCreateForm} onClose={() => { if (!submitting) setShowCreateForm(false); }} title="Yeni kayıt" busy={submitting} className="max-w-2xl">
+        {errorMessage && <div role="alert" className="projects-error mb-4">{errorMessage}</div>}
+        <div className="mb-5 space-y-2"><p className="text-sm text-[var(--muted-foreground)]">{activeProject.name} projesine ekle.</p><label className="text-sm font-medium" htmlFor="project-record-environment">Ortam</label><Select id="project-record-environment" value={activeEnv === "all" ? "dev" : activeEnv} disabled={submitting} onChange={event => { const env = event.target.value as Environment; setActiveEnv(env); updateQuery({ env, secret: null }); }}><option value="dev">Geliştirme</option><option value="prod" disabled={!canAccessProd}>Üretim</option><option value="local">Yerel</option></Select></div>
         <SecretCreateForm
           form={createForm}
           onChange={(updates) => setCreateForm((prev) => ({ ...prev, ...updates }))}
@@ -293,8 +327,9 @@ export function ProjectsPage() {
           onSubmit={() => void submitCreate()}
           onCancel={() => setShowCreateForm(false)}
         />
-      )}
+      </Modal>
 
+      <label className="projects-search"><Search aria-hidden="true" /><span className="sr-only">Projedeki kayıtlarda ara</span><Input type="search" value={recordQuery} onChange={event => setRecordQuery(event.target.value)} placeholder="Kayıt adı, sağlayıcı veya açıklama ara…" /></label>
       <SecretFilters
         providers={providers}
         tags={tags}
@@ -306,8 +341,9 @@ export function ProjectsPage() {
         onTagChange={setTagFilter}
         onTypeChange={setTypeFilter}
       />
+      <div className="projects-transfer"><span aria-live="polite">{loading ? "Kayıtlar yükleniyor…" : `${secretPage.total} kayıt`}</span><div><Button variant="ghost" size="sm" onClick={() => setShowImportModal(true)} disabled={isViewer}><Upload aria-hidden="true" />İçeri aktar</Button><Button variant="ghost" size="sm" onClick={() => setShowExportModal(true)} disabled={isViewer}><Download aria-hidden="true" />Dışarı aktar</Button></div></div>
 
-      {errorMessage && (
+      {errorMessage && !showCreateForm && (
         <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive-text)]">
           {errorMessage}
         </div>
@@ -320,19 +356,23 @@ export function ProjectsPage() {
           secrets={sortedSecrets}
           selectedSecretId={selectedSecret?.id ?? null}
           isViewer={isViewer}
+          canDelete={activeProjectRole === "admin"}
           sortKey={sortKey}
           sortDir={sortDir}
           onToggleSort={toggleSort}
           showSortNotice={secretPage.total > secretPage.limit}
           loadError={loadError}
           onRetry={() => void reloadSecrets(pageOffset)}
-          onSelect={handleRowSelect}
+          hasFilters={Boolean(searchQuery.trim() || providerFilter !== "all" || tagFilter !== "all" || typeFilter !== "all")}
+          onCreate={openCreateForm}
           onOpenDetail={(secret) => openSecretModal(secret, "detail")}
           onOpenEdit={(secret) => openSecretModal(secret, "edit")}
           onCopy={(secret, mode) => void reveal.copySecret(secret, mode)}
           onDelete={(secret) => void removeSecret(secret)}
         />
       )}
+      <p className="projects-footnote"><ShieldCheck aria-hidden="true" />Gizli değerler listede gösterilmez.</p>
+      {projectCreateModal}
 
       {!loading && secretPage.total > 0 && (
         <SecretPagination
@@ -392,11 +432,13 @@ export function ProjectsPage() {
       />
 
       <ExportModal
+        key={`${activeProject.id}:${activeEnv}`}
+        initialScope={activeEnv === "all" ? "all" : "current"}
         open={showExportModal}
         onClose={() => setShowExportModal(false)}
         projectId={activeProject.id}
         projectName={activeProject.name}
-        activeEnv={activeEnv}
+        activeEnv={activeEnv === "all" ? "dev" : activeEnv}
         availableTags={tags}
         onBuildExport={buildClientSideExport}
       />
@@ -406,11 +448,12 @@ export function ProjectsPage() {
         onClose={() => setShowImportModal(false)}
         projectId={activeProject.id}
         projectName={activeProject.name}
-        activeEnv={activeEnv}
+        activeEnv={activeEnv === "all" ? "dev" : activeEnv}
         onImportPairs={importEncryptedPairs}
         onImported={() => {
           setPageOffset(0);
           void reloadSecrets(0);
+          void refreshProjects();
         }}
       />
     </div>

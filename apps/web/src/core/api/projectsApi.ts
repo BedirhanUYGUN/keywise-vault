@@ -10,6 +10,11 @@ import type {
 import { request } from "./http";
 
 export type ProjectSummary = Project & {
+  /** Liste id'si slug'dir; yonetim endpoint'leri UUID bekler. */
+  managementId?: string;
+  description?: string;
+  environmentCounts?: Partial<Record<Environment, number>>;
+  updatedAt?: string;
   keyCount: number;
   prodAccess: boolean;
   /**

@@ -130,11 +130,11 @@ describe("KeysPage", () => {
     });
   });
 
-  it("clicking a row decrypts and copies the value", async () => {
+  it("the copy button decrypts and copies the value", async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><KeysPage /></MemoryRouter>);
 
-    await user.click(await screen.findByText("Stripe Key"));
+    await user.click(await screen.findByRole("button", { name: "STRIPE_SECRET_KEY kopyala" }));
 
     await waitFor(() => {
       expect(mockCopyWithTimer).toHaveBeenCalledWith(
@@ -162,10 +162,50 @@ describe("KeysPage", () => {
     await waitFor(() => expect(mockCopyWithTimer).toHaveBeenCalled());
   });
 
-  it("shows an empty state that points to Ctrl+K", async () => {
+  it("shows an empty state with a visible way to add the first key", async () => {
     mockSearchSecrets.mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0, hasMore: false });
     render(<MemoryRouter><KeysPage /></MemoryRouter>);
-    expect(await screen.findByText(/Henüz anahtar yok/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "İlk anahtarını ekle" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Yeni kayıt" })).toHaveLength(2);
+  });
+
+  it("opens record details through a link without revealing or copying the value", async () => {
+    render(<MemoryRouter><KeysPage /></MemoryRouter>);
+    const link = await screen.findByRole("link", { name: "Stripe Key kaydını aç" });
+    expect(link).toHaveAttribute("href", "/projects?project=tbr&env=dev&secret=s1");
+    expect(mockRevealSecretValue).not.toHaveBeenCalled();
+    expect(mockCopyWithTimer).not.toHaveBeenCalled();
+  });
+
+  it("opens new record directly in masked add mode", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><KeysPage /></MemoryRouter>);
+    await screen.findByText("Stripe Key");
+    await user.click(screen.getByRole("button", { name: "Yeni kayıt" }));
+    expect(await screen.findByLabelText("Gizli değer")).toHaveAttribute("type", "password");
+    expect(screen.getByLabelText("Kaydın adı")).toBeInTheDocument();
+  });
+
+  it("clears a search with no results and reloads the unfiltered list", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><KeysPage /></MemoryRouter>);
+    await screen.findByText("Stripe Key");
+    mockSearchSecrets.mockResolvedValueOnce({ items: [], total: 0, limit: 50, offset: 0, hasMore: false });
+    await user.type(screen.getByRole("searchbox", { name: "Anahtar ara" }), "bulunamayan");
+    await user.click(await screen.findByRole("button", { name: "Aramayı ve filtreleri temizle" }));
+    await waitFor(() => expect(mockSearchSecrets).toHaveBeenLastCalledWith(expect.objectContaining({
+      query: "", project: undefined, environment: undefined,
+    })));
+    expect(screen.getByRole("searchbox", { name: "Anahtar ara" })).toHaveValue("");
+  });
+
+  it("directs multi-field records to their fields instead of copying an encoded payload", async () => {
+    mockSearchSecrets.mockResolvedValue({ items: [{ ...secrets[0], type: "database", keyName: "DATABASE_URL" }], total: 1, limit: 50, offset: 0, hasMore: false });
+    render(<MemoryRouter><KeysPage /></MemoryRouter>);
+    expect(await screen.findByRole("link", { name: "DATABASE_URL alanlarını gör" }))
+      .toHaveAttribute("href", "/projects?project=tbr&env=dev&secret=s1");
+    expect(screen.queryByRole("button", { name: "DATABASE_URL kopyala" })).not.toBeInTheDocument();
+    expect(mockRevealSecretValue).not.toHaveBeenCalled();
   });
   describe("ad ve sağlayıcı normalizasyonu", () => {
     const messySecrets = [

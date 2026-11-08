@@ -5,8 +5,8 @@ import { SECRETS_CHANGED_EVENT } from "@core/secrets/secretEvents";
 import type { Secret } from "@core/types";
 import { useSecretsList } from "@features/projects/hooks/useSecretsList";
 
-const { fetchSecrets } = vi.hoisted(() => ({ fetchSecrets: vi.fn() }));
-vi.mock("@core/api/client", () => ({ fetchProjectSecrets: fetchSecrets }));
+const { fetchSecrets, searchSecrets } = vi.hoisted(() => ({ fetchSecrets: vi.fn(), searchSecrets: vi.fn() }));
+vi.mock("@core/api/client", () => ({ fetchProjectSecrets: fetchSecrets, searchSecrets }));
 
 const record: Secret = {
   id: "s1", projectId: "project-one", name: "Test token", keyName: "TEST_TOKEN", provider: "Cloudflare",
@@ -20,6 +20,20 @@ const changed = () => act(() => { window.dispatchEvent(new Event(SECRETS_CHANGED
 beforeEach(() => { vi.clearAllMocks(); fetchSecrets.mockResolvedValue(page([])); });
 
 describe("project secrets mutation refresh", () => {
+  it("tüm ortamlarda aramayı sunucuya proje ve filtreleriyle gönderir", async () => {
+    searchSecrets.mockResolvedValue(page([record], 30));
+    const { result } = renderHook(() => useSecretsList({ ...params, env: "all", query: "token", providerFilter: "Cloudflare" }));
+    await waitFor(() => expect(searchSecrets).toHaveBeenCalledWith(expect.objectContaining({
+      query: "token", project: "project-one", environment: undefined, provider: "Cloudflare", offset: 0, limit: 20,
+    })));
+    await waitFor(() => expect(result.current.secretPage.total).toBe(30));
+    expect(fetchSecrets).not.toHaveBeenCalled();
+  });
+
+  it("tüm ortamlar seçildiğinde ortam filtresi göndermez", async () => {
+    renderHook(() => useSecretsList({ ...params, env: "all" }));
+    await waitFor(() => expect(fetchSecrets).toHaveBeenCalledWith(expect.objectContaining({ env: undefined })));
+  });
   it("shows a newly saved palette record without changing the selected project", async () => {
     const { result } = renderHook(() => useSecretsList(params));
     await waitFor(() => expect(result.current.loading).toBe(false));

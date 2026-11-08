@@ -315,9 +315,10 @@ def get_my_activity(
     return events
 
 
-def _session_to_out(session_row) -> SessionOut:
+def _session_to_out(session_row, current_token_hash=None) -> SessionOut:
     return SessionOut(
         id=str(session_row.id),
+        isCurrent=bool(current_token_hash and session_row.token_hash == current_token_hash),
         sessionLabel=session_row.session_label or "Unknown device",
         userAgent=session_row.user_agent,
         ipAddress=session_row.ip_address,
@@ -329,11 +330,14 @@ def _session_to_out(session_row) -> SessionOut:
 
 @router.get("/sessions", response_model=List[SessionOut])
 def list_my_sessions(
+    request: Request,
     user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     rows = list_active_sessions_for_user(db, str(user.id))
-    return [_session_to_out(item) for item in rows]
+    refresh_token = request.cookies.get(get_settings().REFRESH_TOKEN_COOKIE_NAME)
+    current_token_hash = hash_token(refresh_token) if refresh_token else None
+    return [_session_to_out(item, current_token_hash) for item in rows]
 
 
 @router.delete("/sessions")

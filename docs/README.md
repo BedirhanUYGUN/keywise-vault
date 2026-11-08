@@ -29,9 +29,13 @@ Mevcut belge kategorileri:
 - [`adr/012-project-key-initialization-and-command-launch.md`](adr/012-project-key-initialization-and-command-launch.md) — Ilk kasa anahtarinin transaction ile korunmasi, 409 sonrasi kalici anahtar, Windows baslaticisi ve yayin yedek kapisi
 - [`adr/013-backup-publication-and-build-context.md`](adr/013-backup-publication-and-build-context.md) — Atomik yedek dosyasi, hata temizligi ve ozel dizinlerin Docker build disinda kalmasi
 - [`adr/014-jwt-library-migration.md`](adr/014-jwt-library-migration.md) — PyJWT gecisi, mevcut token/hash uyumu ve istisnasiz Python bagimlilik denetimi
+- [ADR-017: Projeler ekranı](adr/017-projects-screen.md) — Tıklanabilir proje kartları, ortam özetleri ve responsive kayıt listesi
+- [ADR-018: Ayarlar ekranı](adr/018-settings-security-and-sessions-screen.md) — Kasa kilidi, tek şifre, kurtarma anahtarı ve gerçek oturum sayacı/iptal sınırı
 - [`runbooks/source-permissions-2026-11-08.md`](runbooks/source-permissions-2026-11-08.md) — Public checkout izinleri, yetkisiz container kullanicisi ve gercek imaj baslangic kontrolu
 
 ## Kilavuzlar
+
+- [ADR-016: Bireysel Anahtarlar ekrani](adr/016-personal-keys-screen.md) — Ayri kopyalama/detay aksiyonlari ve mevcut paletten Yeni kayit girisi
 
 - [`guides/api-quickstart.md`](guides/api-quickstart.md) — Temel API kullanim kilavuzu (login, secret CRUD, vault flow)
 - [`guides/agent-quickstart.md`](guides/agent-quickstart.md) — Panodan ekleme, token izin/kaynak ayrimi, IP ile sunucu arama, CLI/MCP kurulumu ve gizlilik siniri

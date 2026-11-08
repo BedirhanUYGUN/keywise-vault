@@ -8,10 +8,14 @@ from app.db.models.enums import EnvironmentEnum, RoleEnum
 
 class ProjectSummaryOut(BaseModel):
     id: str
+    managementId: Optional[str] = None
     name: str
     tags: List[str]
     keyCount: int
     prodAccess: bool
+    description: str = ""
+    environmentCounts: dict[EnvironmentEnum, int] = Field(default_factory=dict)
+    updatedAt: Optional[datetime] = None
     # Proje anahtari bu kullanici icin sarilmis mi. False ise kullanici
     # projedeki hicbir siri cozemez; arayuz bunu aciklamali.
     vaultKeyReady: bool = True

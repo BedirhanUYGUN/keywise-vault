@@ -6,7 +6,6 @@ import { Modal } from "../ui/Modal";
 import { CommandPalette } from "../palette/CommandPalette";
 import { cn } from "../ui/cn";
 import {
-  FolderKey,
   Lock,
   Plus,
   Search,
@@ -18,6 +17,8 @@ import {
   ChevronRight,
   Moon,
   Sun,
+  Vault,
+  ShieldCheck,
 } from "lucide-react";
 import { managesAnyProject } from "../types";
 import { isCompanyAccount, visibleNavItemsFor } from "./navItems";
@@ -127,7 +128,7 @@ export function MainLayout() {
         type="button"
         className="fixed top-3 left-3 z-50 rounded-md p-2 text-[var(--foreground)] hover:bg-[var(--accent)] lg:hidden cursor-pointer"
         onClick={() => setSidebarOpen((prev) => !prev)}
-        aria-label="Menu"
+        aria-label="Menüyü aç veya kapat"
       >
         {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
       </button>
@@ -143,23 +144,27 @@ export function MainLayout() {
       {/* Sidebar */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-[var(--sidebar-border)] bg-[var(--sidebar-bg)] transition-transform duration-200 lg:static lg:translate-x-0",
+          "fixed inset-y-0 left-0 z-40 flex w-56 flex-col border-r border-[var(--sidebar-border)] bg-[var(--sidebar-bg)] transition-transform duration-200 motion-reduce:transition-none lg:static lg:translate-x-0",
           sidebarOpen ? "translate-x-0" : "-translate-x-full",
         )}
       >
         {/* Brand */}
         <div className="flex items-center gap-3 border-b border-[var(--sidebar-border)] px-4 py-4">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)]">
-            <FolderKey className="h-4 w-4" />
+            <Vault className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="flex flex-col">
             <span className="text-sm font-bold">{brandName}</span>
-            <span className="text-xs text-[var(--muted-foreground)]">Key Management</span>
+            <span className="text-xs text-[var(--muted-foreground)]">{companyAccount ? "Ekip kasası" : "Kişisel kasa"}</span>
           </div>
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 overflow-y-auto px-3 py-3">
+        <div className="flex items-center gap-3 px-5 pb-5 pt-6">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--primary)]/10 text-sm font-medium text-[var(--primary-text)]" aria-hidden="true">{user.name.charAt(0).toLocaleUpperCase("tr-TR")}</span>
+          <div className="min-w-0"><p className="text-xs font-medium">{companyAccount ? "Ekip çalışma alanı" : "Kişisel alanım"}</p><p className="mt-1 text-[11px] text-[var(--muted-foreground)]">{companyAccount ? "Ekip hesabı" : "Bireysel hesap"}</p></div>
+        </div>
+        <nav className="flex-1 overflow-y-auto px-3 py-2" aria-label="Ana navigasyon">
           <div className="space-y-1">
             {visibleNavItems.map((item) => (
               <NavLink
@@ -168,7 +173,7 @@ export function MainLayout() {
                 end={item.to === "/"}
                 className={({ isActive }) =>
                   cn(
-                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                    "flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors",
                     isActive
                       ? "bg-[var(--primary)]/10 text-[var(--sidebar-active)]"
                       : "text-[var(--muted-foreground)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]",
@@ -184,6 +189,7 @@ export function MainLayout() {
 
         {/* Footer */}
         <div className="border-t border-[var(--sidebar-border)] p-3">
+          <p className="mb-4 flex items-center gap-2 px-1 text-xs text-[var(--muted-foreground)]"><ShieldCheck className="h-3.5 w-3.5 text-[var(--primary-text)]" aria-hidden="true" />{vaultStatus === "unlocked" ? "Kasa açık" : "Kasa kilitli"}</p>
           <div className="flex items-center justify-between">
             <div className="flex flex-col truncate">
               <span className="truncate text-sm font-medium">{user.name}</span>
@@ -197,6 +203,7 @@ export function MainLayout() {
                 onClick={toggleTheme}
                 className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)] cursor-pointer"
                 title={theme === "dark" ? "Açık temaya geç" : "Koyu temaya geç"}
+                aria-label={theme === "dark" ? "Açık temaya geç" : "Koyu temaya geç"}
               >
                 {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </button>
@@ -215,6 +222,7 @@ export function MainLayout() {
                 onClick={logout}
                 className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--destructive-text)] cursor-pointer"
                 title="Oturumu kapat"
+                aria-label="Oturumu kapat"
               >
                 <LogOut className="h-4 w-4" />
               </button>
@@ -224,7 +232,7 @@ export function MainLayout() {
       </aside>
 
       {/* Main content */}
-      <main className="flex flex-1 flex-col overflow-hidden" id="main-content">
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden" id="main-content">
         {/* lg altinda sol ustteki menu butonu icin yer birak (aksi halde ekmek kirintisinin uzerine biner). */}
         <header className="flex h-14 items-center justify-between border-b border-[var(--border)] pl-16 pr-6 lg:px-6">
           <div className="flex items-center gap-1 text-sm">
@@ -273,6 +281,7 @@ export function MainLayout() {
               className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)] cursor-pointer"
               onClick={() => setShowShortcuts(true)}
               title="Klavye kısayolları"
+              aria-label="Klavye kısayolları"
             >
               <Keyboard className="h-4 w-4" />
             </button>

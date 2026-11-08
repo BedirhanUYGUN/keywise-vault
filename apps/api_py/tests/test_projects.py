@@ -1,14 +1,36 @@
 """Proje CRUD testleri."""
 
 from datetime import datetime, timedelta, timezone
+import pytest
 
 from tests.conftest import _assign_member, _auth_header, _login, _make_project, _make_user
 
-from app.db.models import AuditEvent, ServiceToken
+from app.db.models import AuditEvent, Environment, Secret, ServiceToken
 from app.db.models.enums import RoleEnum
 
 
 class TestProjectList:
+    @pytest.mark.parametrize("role", [RoleEnum.viewer, RoleEnum.member, RoleEnum.admin])
+    @pytest.mark.parametrize("grant_envs", [False, True])
+    def test_kart_ozeti_aciklama_ve_yalniz_erisilebilir_ortamlari_sayar(self, client, db, role, grant_envs):
+        owner = _make_user(db, email="owner@test.com")
+        member = _make_user(db, email="member@test.com")
+        project = _make_project(db, slug="summary", name="Summary", created_by=str(owner.id))
+        project.description = "Uygulama erişimleri"
+        _assign_member(db, project_id=project.id, user_id=member.id, role=role, grant_envs=grant_envs)
+        for env in db.query(Environment).filter_by(project_id=project.id).all():
+            db.add(Secret(project_id=project.id, environment_id=env.id, name="Sample", provider="Demo", type="key", key_name="DEMO_" + env.name.value, value_encrypted=b"encrypted-only", created_by=owner.id, updated_by=owner.id))
+        db.commit()
+        token = _login(client, "member@test.com")
+        response = client.get("/projects", headers=_auth_header(token))
+        assert response.status_code == 200
+        summary = response.json()[0]
+        assert summary["description"] == "Uygulama erişimleri"
+        assert summary["managementId"] == str(project.id)
+        assert summary["environmentCounts"] == {"local": 1, "dev": 1, "prod": 1 if grant_envs else 0}
+        assert summary["keyCount"] == (3 if grant_envs else 2)
+        assert summary["updatedAt"]
+
     def test_kullaniciya_atanmis_projeleri_listeler(self, client, db):
         admin = _make_user(db, email="admin@test.com")
         project = _make_project(db, slug="proj-1", name="Proje 1", created_by=str(admin.id))

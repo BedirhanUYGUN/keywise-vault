@@ -99,6 +99,7 @@ export type SecretVersion = {
 
 export type SessionInfo = {
   id: string;
+  isCurrent?: boolean;
   sessionLabel: string;
   userAgent: string | null;
   ipAddress: string | null;

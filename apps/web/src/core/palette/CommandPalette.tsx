@@ -49,14 +49,14 @@ type AddForm = {
  * - yapistirirsan daima EKLE'ye gecer: provider/tip/ad
  *   otomatik onerilir, proje/ortam son kullanilan, Enter kaydeder.
  */
-export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function CommandPalette({ open, onClose, initialMode = null }: { open: boolean; onClose: () => void; initialMode?: Mode | null }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { projects, refreshProjects } = useProjectData();
   const { showToast } = useAppUi();
 
   const [input, setInput] = useState("");
-  const [forcedMode, setForcedMode] = useState<Mode | null>(null);
+  const [forcedMode, setForcedMode] = useState<Mode | null>(initialMode);
   const [results, setResults] = useState<Secret[]>([]);
   const [searching, setSearching] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -70,6 +70,8 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const [unlockPrompt, setUnlockPrompt] = useState<{ value: string; resolve: (password: string | null) => void } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const lastSuggestionKey = useRef<string>("");
+  const editedFields = useRef({ name: false, keyName: false });
+  const createMode = initialMode === "add";
   // Acilis efekti yalnizca `open`'a bagli; projects her render'da yeni dizi
   // gelebilir (context refresh) ve paleti kullanici yazarken sifirlamamali.
   const projectsRef = useRef(projects);
@@ -100,7 +102,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   useEffect(() => {
     if (!open) return;
     setInput("");
-    setForcedMode(null);
+    setForcedMode(initialMode);
     setResults([]);
     setActiveIndex(0);
     setError("");
@@ -108,6 +110,8 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     setShowDetails(false);
     setUnlockPrompt(null);
     lastSuggestionKey.current = "";
+    editedFields.current = { name: false, keyName: false };
+    setForm({ name: "", provider: "", type: "key", keyName: "", tags: "", notes: "" });
     const defaults = readQuickAddDefaults();
     const available = projectsRef.current;
     const fallback = available[0]?.id ?? "";
@@ -115,7 +119,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     setEnvironment(defaults.environment);
     const timer = window.setTimeout(() => inputRef.current?.focus(), 30);
     return () => window.clearTimeout(timer);
-  }, [open]);
+  }, [open, initialMode]);
 
   // Oneriyi forma yaz (kullanici elle degistirmisse ezme: sadece girdi degisince).
   useEffect(() => {
@@ -125,14 +129,13 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     lastSuggestionKey.current = key;
     const guess = suggestion.guess;
     const keyName = suggestion.keyNameFromInput ?? guess?.keyName ?? "";
-    setForm({
-      name: suggestion.keyNameFromInput && !guess ? humanizeKeyName(suggestion.keyNameFromInput) : guess?.name ?? (keyName ? humanizeKeyName(keyName) : ""),
+    setForm((current) => ({
+      ...current,
+      name: editedFields.current.name ? current.name : suggestion.keyNameFromInput && !guess ? humanizeKeyName(suggestion.keyNameFromInput) : guess?.name ?? (keyName ? humanizeKeyName(keyName) : ""),
       provider: guess?.provider ?? "",
       type: guess?.type ?? "key",
-      keyName,
-      tags: "",
-      notes: "",
-    });
+      keyName: editedFields.current.keyName ? current.keyName : keyName,
+    }));
   }, [mode, suggestion]);
 
   // Arama: 250ms debounce.
@@ -194,7 +197,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     const value = suggestion.value;
     // Ad/saglayici normalizasyonu (Temizlik plani Adim 2): kayit tek forma girer.
     const normalized = normalizeSecretMetadata({
-      keyName: form.keyName,
+      keyName: form.keyName || (createMode ? form.name : ""),
       name: form.name,
       provider: form.provider,
     });
@@ -277,11 +280,22 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     <Modal
       open={open}
       onClose={onClose}
-      title={mode === "add" ? "Hızlı ekle" : "Ara veya yapıştır"}
-      className="max-w-2xl"
+      title={createMode ? "Yeni kayıt" : mode === "add" ? "Hızlı ekle" : "Ara veya yapıştır"}
+      className={createMode ? "max-w-lg overflow-y-auto" : "max-w-2xl"}
       busy={busy}
     >
       <div className="flex flex-col gap-3" onKeyDown={onKeyDown}>
+        {createMode && (
+          <>
+            <p className="mb-2 text-sm text-[var(--muted-foreground)]">Bir ad ver, değeri yapıştır ve kaydet.</p>
+            <div className="space-y-2">
+              <Label htmlFor="palette-new-name">Kaydın adı</Label>
+              <Input id="palette-new-name" value={form.name} placeholder="Örn. Mağaza ödeme anahtarı" disabled={busy}
+                onChange={(event) => { editedFields.current.name = true; setForm((current) => ({ ...current, name: event.target.value })); }} />
+            </div>
+            <Label htmlFor="palette-value">Gizli değer</Label>
+          </>
+        )}
         <div className="relative">
           {mode === "add" ? (
             <Plus className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
@@ -290,8 +304,9 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
           )}
           <Input
             ref={inputRef}
-            aria-label="Ara veya secret yapıştır"
-            placeholder="Anahtar ara… ya da bir API key / KEY=value yapıştır"
+            id="palette-value"
+            aria-label={createMode ? "Gizli değer" : "Ara veya secret yapıştır"}
+            placeholder={createMode ? "API anahtarını veya KEY=value yapıştır…" : "Anahtar ara… ya da bir API key / KEY=value yapıştır"}
             value={input}
             type={mode === "add" && !showValue ? "password" : "text"}
             onChange={(event) => {
@@ -323,7 +338,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                 {showValue ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             )}
-            <button
+            {!createMode && <button
               type="button"
               className="rounded border border-[var(--border)] px-1.5 py-0.5 text-[11px] uppercase tracking-wide text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
               onClick={() => {
@@ -338,7 +353,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
               title="Ara / Ekle modunu değiştir"
             >
               {mode === "add" ? "Ekle" : "Ara"}
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -445,12 +460,12 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
               </p>
             )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
+              {!createMode && <div className="space-y-1">
                 <Label htmlFor="qa-keyname">Ortam değişken adı</Label>
                 <Input
                   id="qa-keyname"
                   value={form.keyName}
-                  onChange={(event) => setForm((f) => ({ ...f, keyName: event.target.value }))}
+                  onChange={(event) => { editedFields.current.keyName = true; setForm((f) => ({ ...f, keyName: event.target.value })); }}
                   placeholder="STRIPE_SECRET_KEY"
                   className="font-mono text-sm uppercase"
                 />
@@ -459,16 +474,16 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                     → <code className="font-mono">{normalizedPreview.keyName}</code> olarak kaydedilecek
                   </p>
                 )}
-              </div>
-              <div className="space-y-1">
+              </div>}
+              {!createMode && <div className="space-y-1">
                 <Label htmlFor="qa-name">Ad</Label>
                 <Input
                   id="qa-name"
                   value={form.name}
-                  onChange={(event) => setForm((f) => ({ ...f, name: event.target.value }))}
+                  onChange={(event) => { editedFields.current.name = true; setForm((f) => ({ ...f, name: event.target.value })); }}
                   placeholder="Stripe Secret Key"
                 />
-              </div>
+              </div>}
               <div className="space-y-1">
                 <Label htmlFor="qa-project">Proje</Label>
                 <Select id="qa-project" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
@@ -482,7 +497,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                 <Label htmlFor="qa-env">Ortam</Label>
                 <Select id="qa-env" value={environment} onChange={(event) => setEnvironment(event.target.value as Environment)}>
                   {ENVIRONMENTS.map((env) => (
-                    <option key={env} value={env}>{env}</option>
+                    <option key={env} value={env}>{createMode ? ({ local: "Yerel", dev: "Geliştirme", prod: "Üretim" }[env]) : env}</option>
                   ))}
                 </Select>
               </div>
@@ -498,6 +513,11 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
 
             {showDetails && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {createMode && <div className="space-y-1 sm:col-span-2">
+                  <Label htmlFor="qa-keyname">Ortam değişken adı (isteğe bağlı)</Label>
+                  <Input id="qa-keyname" value={form.keyName} placeholder="Boşsa kayıt adından oluşturulur" disabled={busy}
+                    onChange={(event) => { editedFields.current.keyName = true; setForm((current) => ({ ...current, keyName: event.target.value })); }} />
+                </div>}
                 <div className="space-y-1">
                   <Label htmlFor="qa-provider">Sağlayıcı</Label>
                   <Input id="qa-provider" value={form.provider} onChange={(event) => setForm((f) => ({ ...f, provider: event.target.value }))} placeholder="Stripe" />
@@ -537,7 +557,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
               </span>
               <Button onClick={() => void handleSave()} disabled={busy || !suggestion.value}>
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-                {busy ? "Kaydediliyor…" : "Kaydet"}
+                {busy ? "Kaydediliyor…" : createMode ? "Kaydı ekle" : "Kaydet"}
               </Button>
             </div>
           </div>

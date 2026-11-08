@@ -324,6 +324,34 @@ class TestLogout:
 
 
 class TestMe:
+    def test_oturum_listesi_yalniz_gecerli_cookie_oturumunu_isaretler(self, client, db):
+        _make_user(db, email="sessions@test.com", password="pass123")
+        first = client.post("/auth/login", json={"email": "sessions@test.com", "password": "pass123"})
+        first_refresh = first.json()["refreshToken"]
+        second = client.post("/auth/login", json={"email": "sessions@test.com", "password": "pass123"})
+        from app.core.config import get_settings
+        # TestClient uses HTTP while the default cookies are secure.
+        client.cookies.clear()
+        client.cookies.set(get_settings().REFRESH_TOKEN_COOKIE_NAME, second.json()["refreshToken"])
+        headers = _auth_header(second.json()["accessToken"])
+        rows = client.get("/me/sessions", headers=headers).json()
+        assert len(rows) == 2
+        assert sum(item["isCurrent"] for item in rows) == 1
+        current_id = next(item["id"] for item in rows if item["isCurrent"])
+        result = client.delete("/me/sessions", headers=headers)
+        assert result.status_code == 200
+        remaining = client.get("/me/sessions", headers=headers).json()
+        assert [item["id"] for item in remaining] == [current_id]
+        assert remaining[0]["isCurrent"] is True
+        assert client.post("/auth/refresh", json={"refreshToken": first_refresh}).status_code == 401
+
+    def test_refresh_cookie_yokken_mevcut_oturum_uydurulmaz(self, client, db):
+        _make_user(db, email="sessions@test.com", password="pass123")
+        login = client.post("/auth/login", json={"email": "sessions@test.com", "password": "pass123"})
+        client.cookies.clear()
+        rows = client.get("/me/sessions", headers=_auth_header(login.json()["accessToken"])).json()
+        assert rows and all(item["isCurrent"] is False for item in rows)
+
     def test_me_basarili(self, client, db):
         _make_user(db, email="admin@test.com", display_name="Admin")
         token = _login(client, "admin@test.com")
