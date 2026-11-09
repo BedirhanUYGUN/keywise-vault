@@ -1,0 +1,10 @@
+.orbital-fallback { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; pointer-events: none; background: radial-gradient(ellipse at center, color-mix(in srgb, var(--primary) 15%, transparent), transparent 70%); }
+.orbital-fallback > span { grid-area: 1 / 1; }
+.orbital-fallback-ring { width: min(75%, 320px); height: 130px; border: 1px solid color-mix(in srgb, var(--primary-text) 35%, transparent); border-radius: 50%; }
+.orbital-fallback-ring::after { content: ""; position: absolute; right: 0; top: 50%; width: 6px; height: 6px; border-radius: 50%; background: var(--primary-text); box-shadow: 0 0 14px var(--primary); }
+.orbital-fallback-ring-one { transform: rotate(-18deg); animation: orbital-drift-one 24s linear infinite; }
+.orbital-fallback-ring-two { width: min(60%, 260px); height: 100px; transform: rotate(40deg); animation: orbital-drift-two 32s linear infinite; }
+.orbital-fallback-core { width: 46px; height: 46px; border: 1px solid var(--primary-text); transform: rotate(45deg); background: color-mix(in srgb, var(--primary) 20%, transparent); box-shadow: 0 0 45px color-mix(in srgb, var(--primary) 28%, transparent); }
+@keyframes orbital-drift-one { to { transform: rotate(342deg); } }
+@keyframes orbital-drift-two { to { transform: rotate(-320deg); } }
+@media (prefers-reduced-motion: reduce) { .orbital-fallback-ring { animation: none; } }
