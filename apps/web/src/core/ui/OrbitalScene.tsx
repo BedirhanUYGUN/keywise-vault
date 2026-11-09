@@ -1,5 +1,6 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import * as THREE from "three";
+import "./OrbitalScene.css";
 
 export type OrbitalSceneHandle = {
   pulse: (strength?: number) => void;
@@ -22,15 +23,18 @@ type Pulse = {
 };
 
 export const OrbitalScene = forwardRef<OrbitalSceneHandle, Props>(function OrbitalScene(
-  { className, ariaLabel = "Aktivite gorseli" },
+  { className, ariaLabel = "Aktivite görseli" },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pulseQueueRef = useRef<Pulse[]>([]);
+  const renderingRef = useRef(false);
+  const [fallback, setFallback] = useState(false);
 
   useImperativeHandle(ref, () => ({
     pulse: (strength = 1) => {
+      if (!renderingRef.current) return;
       pulseQueueRef.current.push({
         ring: null!,
         material: null!,
@@ -51,12 +55,14 @@ export const OrbitalScene = forwardRef<OrbitalSceneHandle, Props>(function Orbit
 
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      alpha: true,
-      antialias: true,
-      powerPreference: "high-performance",
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
+    } catch {
+      setFallback(true);
+      return;
+    }
+    renderingRef.current = true;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
     const scene = new THREE.Scene();
@@ -240,6 +246,7 @@ export const OrbitalScene = forwardRef<OrbitalSceneHandle, Props>(function Orbit
     animate();
 
     return () => {
+      renderingRef.current = false;
       mounted = false;
       window.cancelAnimationFrame(frame);
       container.removeEventListener("pointermove", handlePointer);
@@ -264,7 +271,11 @@ export const OrbitalScene = forwardRef<OrbitalSceneHandle, Props>(function Orbit
 
   return (
     <div ref={containerRef} className={className} role="img" aria-label={ariaLabel}>
-      <canvas ref={canvasRef} className="block h-full w-full" />
+      {fallback ? <div className="orbital-fallback" data-testid="orbital-fallback" aria-hidden="true">
+        <span className="orbital-fallback-ring orbital-fallback-ring-one" />
+        <span className="orbital-fallback-ring orbital-fallback-ring-two" />
+        <span className="orbital-fallback-core" />
+      </div> : <canvas ref={canvasRef} className="block h-full w-full" />}
     </div>
   );
 });

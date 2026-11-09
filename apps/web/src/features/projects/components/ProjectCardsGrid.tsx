@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { FolderClosed, FolderKey, FolderPlus, KeyRound, LayoutGrid, List, MoreHorizontal, Plus, Search, SearchX } from "lucide-react";
 import type { ProjectSummary } from "@core/api/client";
 import { Button } from "@core/ui/Button";
@@ -6,6 +6,7 @@ import { Input } from "@core/ui/Input";
 import { Select } from "@core/ui/Select";
 
 const environments = { prod: "Üretim", dev: "Geliştirme", local: "Yerel" } as const;
+const LiveDashboard = lazy(() => import("@core/ui/LiveDashboard").then(module => ({ default: module.LiveDashboard })));
 
 export function ProjectCardsGrid({ projects, onSelect, canCreateProject = false, onCreateProject, onEditProject, canEditProject, emptyMessage }: {
   projects: ProjectSummary[];
@@ -66,6 +67,11 @@ export function ProjectCardsGrid({ projects, onSelect, canCreateProject = false,
         <h2>{projects.length ? "Bir proje bulamadık" : canCreate ? "İlk projenle başla" : "Atanmış proje bulunmuyor"}</h2>
         <p>{projects.length ? "Başka bir ad veya daha kısa bir kelimeyle tekrar dene." : canCreate ? "Aynı işe ait anahtarları bir arada tut. Proje adını vermen yeterli." : emptyMessage}</p>
         {projects.length ? <Button variant="outline" onClick={() => setQuery("")}>Aramayı temizle</Button> : canCreate ? <Button onClick={onCreateProject}><Plus aria-hidden="true" />Proje oluştur</Button> : null}
+      </div>}
+      {projects.length > 0 && <div className="mt-6">
+        <Suspense fallback={<div className="h-[260px] rounded-xl border border-[var(--border)] bg-[var(--card)]" role="status" aria-label="Canlı aktivite yükleniyor" />}>
+          <LiveDashboard />
+        </Suspense>
       </div>}
       <p className="projects-footnote"><FolderClosed aria-hidden="true" />Proje, aynı işe ait kayıtları ve ortamları bir arada tutar.</p>
     </div>

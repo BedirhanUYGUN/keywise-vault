@@ -55,7 +55,7 @@ export function LoginPage() {
         return;
       }
       if (error instanceof ApiError && error.status === 401) {
-        setErrorMessage("E-posta veya ÅŸifre hatalÄ±.");
+        setErrorMessage("E-posta veya şifre hatalı.");
         return;
       }
       if (error instanceof Error) {
@@ -120,7 +120,7 @@ export function LoginPage() {
         </CardHeader>
         <CardContent>
           {errorMessage && (
-            <div className="mb-4 rounded-md border border-danger-500/30 bg-danger-500/10 px-3 py-2 text-sm text-danger-400">
+            <div role="alert" className="mb-4 rounded-md border border-danger-500/30 bg-danger-500/10 px-3 py-2 text-sm text-danger-400">
               {errorMessage}
             </div>
           )}

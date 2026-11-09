@@ -3,12 +3,23 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ProjectCardsGrid } from "@features/projects/components/ProjectCardsGrid";
 
+vi.mock("@core/ui/LiveDashboard", () => ({
+  LiveDashboard: () => <section aria-label="Canlı aktivite">Yörünge ve aktivite</section>,
+}));
+
 const projects = [
   { id: "keywise", name: "Keywise", description: "E-posta ve uygulama erişimleri", tags: [], keyCount: 4, prodAccess: true, environmentCounts: { prod: 3, dev: 0, local: 1 }, updatedAt: "2026-11-08T12:00:00Z" },
   { id: "shop", name: "Mağaza", description: "Ödeme servisleri", tags: ["ticaret"], keyCount: 1, prodAccess: false, environmentCounts: { prod: 0, dev: 1, local: 0 }, updatedAt: "2026-11-07T12:00:00Z" },
 ];
 
 describe("ProjectCardsGrid", () => {
+  it("canlı yörünge panelini proje kartlarının altında korur", async () => {
+    render(<ProjectCardsGrid projects={projects} onSelect={vi.fn()} />);
+    const activity = await screen.findByRole("region", { name: "Canlı aktivite" });
+    const card = screen.getByRole("button", { name: "Keywise projesi" });
+    expect(card.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("kartın kendisi klavyeyle açılır, ayrıca aç yazısı göstermez", async () => {
     const user = userEvent.setup();
     const select = vi.fn();
