@@ -1,9 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingsPage } from "@features/settings/SettingsPage";
 import type { SessionInfo } from "@core/types";
+import { invalidateVaultLifecycle } from "@core/crypto/vaultLifecycle";
 
 const mocks = vi.hoisted(() => ({
   preferences: vi.fn(), profile: vi.fn(), sessions: vi.fn(), revoke: vi.fn(), revokeOthers: vi.fn(),
@@ -118,6 +119,63 @@ describe("SettingsPage", () => {
     expect(finish).toBeEnabled();
     await user.click(finish);
     expect(screen.queryByTestId("recovery-key")).not.toBeInTheDocument();
+  });
+
+  it("kasa kilidi açık şifre formunu kapatır ve yeniden açıldığında parolaları temizler", async () => {
+    const user = userEvent.setup(); renderPage(); await openPassword(user); await fillPassword(user);
+    await act(async () => { invalidateVaultLifecycle(); });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await openPassword(user);
+    expect(screen.getByLabelText("Mevcut şifre", { exact: true })).toHaveValue("");
+    expect(screen.getByLabelText("Yeni şifre", { exact: true })).toHaveValue("");
+    expect(screen.getByLabelText("Yeni şifre tekrar", { exact: true })).toHaveValue("");
+  });
+
+  it("kasa kilidi gösterilmiş kurtarma anahtarını kaldırır", async () => {
+    const user = userEvent.setup(); renderPage();
+    await user.click(await screen.findByRole("button", { name: "Yeni anahtar oluştur" }));
+    await user.type(screen.getByLabelText("Giriş şifren", { exact: true }), "Mevcut-Sifre-1!");
+    await user.click(screen.getByRole("button", { name: "Yeni anahtarı üret" }));
+    expect(await screen.findByTestId("recovery-key")).toHaveTextContent("DEMO-DEMO");
+    await act(async () => { invalidateVaultLifecycle(); });
+    expect(screen.queryByTestId("recovery-key")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("kilitten sonra tamamlanan kurtarma üretimi anahtarı yeniden göstermez", async () => {
+    let complete!: (value: string) => void;
+    mocks.rotate.mockReturnValueOnce(new Promise<string>((resolve) => { complete = resolve; }));
+    const user = userEvent.setup(); renderPage();
+    await user.click(await screen.findByRole("button", { name: "Yeni anahtar oluştur" }));
+    await user.type(screen.getByLabelText("Giriş şifren", { exact: true }), "Mevcut-Sifre-1!");
+    await user.click(screen.getByRole("button", { name: "Yeni anahtarı üret" }));
+    await act(async () => { invalidateVaultLifecycle(); complete("LATE-SYNTHETIC-RECOVERY-KEY"); });
+    expect(screen.queryByTestId("recovery-key")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("kilitten sonra hazırlanan şifre değişimi sunucuya gönderilmez", async () => {
+    let complete!: (value: { currentAuthKey: string; newAuthKey: string; profile: typeof vault }) => void;
+    mocks.prepare.mockReturnValueOnce(new Promise((resolve) => { complete = resolve; }));
+    const user = userEvent.setup(); renderPage(); await openPassword(user); await fillPassword(user);
+    await user.click(screen.getByRole("button", { name: "Şifreyi güncelle" }));
+    await act(async () => {
+      invalidateVaultLifecycle();
+      complete({ currentAuthKey: "kw2.current", newAuthKey: "kw2.next", profile: vault });
+    });
+    expect(mocks.credentials).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("kilit sırasında tamamlanan şifre isteği eski başarı durumunu yayımlamaz", async () => {
+    let complete!: () => void;
+    mocks.credentials.mockReturnValueOnce(new Promise<void>((resolve) => { complete = resolve; }));
+    const user = userEvent.setup(); renderPage(); await openPassword(user); await fillPassword(user);
+    await user.click(screen.getByRole("button", { name: "Şifreyi güncelle" }));
+    await waitFor(() => expect(mocks.credentials).toHaveBeenCalledOnce());
+    await act(async () => { invalidateVaultLifecycle(); complete(); });
+    expect(mocks.toast).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("kasa durumu okunamadığında eksik anahtar varmış gibi davranmaz", async () => {

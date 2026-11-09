@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { Check, Copy, Download, KeyRound } from "lucide-react";
 import { Button } from "@core/ui/Button";
 import { Modal } from "@core/ui/Modal";
+import { getVaultGeneration, subscribeVaultLock } from "@core/crypto/vaultLifecycle";
 
 type RecoveryKitModalProps = {
   open: boolean;
@@ -17,23 +18,45 @@ type RecoveryKitModalProps = {
  * sifresini unutan biri bu anahtar olmadan vault'u geri alamaz.
  */
 export function RecoveryKitModal({ open, recoveryKey, email, onDone }: RecoveryKitModalProps) {
+  // A retained prop cannot become current again merely by reopening the modal.
+  // A newly generated key establishes a new disclosure lifetime.
+  const [snapshot, setSnapshot] = useState(() => ({ value: recoveryKey, generation: getVaultGeneration() }));
+  const currentDisclosure = useRef<typeof snapshot | null>(null);
+  const [, redrawAfterLock] = useState(0);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
 
+  // React retries this render before committing children. Save/ack state belongs
+  // to one actual key, never to a memo cache or a previous disclosure's async work.
+  if (snapshot.value !== recoveryKey) {
+    setSnapshot({ value: recoveryKey, generation: getVaultGeneration() });
+    setCopied(false); setSaved(false); setAcknowledged(false); setQrDataUrl("");
+  }
+
+  useLayoutEffect(() => {
+    currentDisclosure.current = open ? snapshot : null;
+    return () => { currentDisclosure.current = null; };
+  }, [open, snapshot]);
+
+  useLayoutEffect(() => {
+    const clear = () => {
+      setCopied(false); setSaved(false); setAcknowledged(false); setQrDataUrl("");
+      redrawAfterLock(value => value + 1);
+    };
+    const unsubscribe = subscribeVaultLock(clear);
+    if (snapshot.generation !== getVaultGeneration()) clear();
+    return unsubscribe;
+  }, [snapshot]);
+
   useEffect(() => {
-    if (!open) {
-      setCopied(false);
-      setSaved(false);
-      setAcknowledged(false);
-      setQrDataUrl("");
-      return;
-    }
+    setCopied(false); setSaved(false); setAcknowledged(false); setQrDataUrl("");
+    if (!open || snapshot.generation !== getVaultGeneration()) return;
     let cancelled = false;
-    QRCode.toDataURL(recoveryKey, { errorCorrectionLevel: "M", margin: 1, width: 180 })
+    QRCode.toDataURL(snapshot.value, { errorCorrectionLevel: "M", margin: 1, width: 180 })
       .then((url) => {
-        if (!cancelled) setQrDataUrl(url);
+        if (!cancelled && snapshot.generation === getVaultGeneration()) setQrDataUrl(url);
       })
       .catch(() => {
         // QR opsiyonel; metin ve indirme yeterli.
@@ -41,11 +64,15 @@ export function RecoveryKitModal({ open, recoveryKey, email, onDone }: RecoveryK
     return () => {
       cancelled = true;
     };
-  }, [open, recoveryKey]);
+  }, [open, snapshot]);
+
+  const usable = () => open && currentDisclosure.current === snapshot && snapshot.generation === getVaultGeneration();
 
   const handleCopy = async () => {
+    if (!usable()) return;
     try {
-      await navigator.clipboard.writeText(recoveryKey);
+      await navigator.clipboard.writeText(snapshot.value);
+      if (!usable()) return;
       setCopied(true);
       setSaved(true);
     } catch {
@@ -54,6 +81,7 @@ export function RecoveryKitModal({ open, recoveryKey, email, onDone }: RecoveryK
   };
 
   const handleDownload = () => {
+    if (!usable()) return;
     const content = [
       "Keywise Kurtarma Anahtarı",
       "==========================",
@@ -61,7 +89,7 @@ export function RecoveryKitModal({ open, recoveryKey, email, onDone }: RecoveryK
       `Hesap: ${email}`,
       `Tarih: ${new Date().toISOString()}`,
       "",
-      recoveryKey,
+      snapshot.value,
       "",
       "Bu anahtar şifrenizi unuttuğunuzda vault'unuzu geri almanın TEK yoludur.",
       "Güvenli bir yerde saklayın (şifre yöneticisi, kasa). Kimseyle paylaşmayın.",
@@ -79,7 +107,7 @@ export function RecoveryKitModal({ open, recoveryKey, email, onDone }: RecoveryK
   };
 
   return (
-    <Modal open={open} onClose={() => undefined} title="Kurtarma Anahtarınız" busy>
+    <Modal open={open && snapshot.generation === getVaultGeneration()} onClose={() => undefined} title="Kurtarma Anahtarınız" busy>
       <div className="flex flex-col gap-4">
         <div className="flex items-start gap-3 rounded-md border border-warning-500/40 bg-warning-500/10 px-3 py-2 text-sm">
           <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-warning-400" />
@@ -95,7 +123,7 @@ export function RecoveryKitModal({ open, recoveryKey, email, onDone }: RecoveryK
               data-testid="recovery-key"
               className="block break-all rounded-md border border-[var(--border)] bg-[var(--muted)] px-3 py-3 text-center font-mono text-base tracking-wider text-[var(--foreground)]"
             >
-              {recoveryKey}
+              {snapshot.value}
             </code>
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="outline" size="sm" onClick={() => void handleCopy()}>
@@ -130,7 +158,7 @@ export function RecoveryKitModal({ open, recoveryKey, email, onDone }: RecoveryK
         </label>
 
         <div className="flex justify-end border-t border-[var(--border)] pt-4">
-          <Button type="button" onClick={onDone} disabled={!acknowledged || !saved}>
+          <Button type="button" onClick={() => { if (usable()) onDone(); }} disabled={!acknowledged || !saved}>
             Devam Et
           </Button>
         </div>

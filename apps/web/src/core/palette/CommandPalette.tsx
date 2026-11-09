@@ -4,6 +4,7 @@ import { ArrowRight, Eye, EyeOff, Loader2, Plus, Search, Sparkles } from "lucide
 import { createProjectSecret, searchSecrets } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
 import { encryptSecretValue } from "@core/crypto/vaultCrypto";
+import { assertVaultGeneration, getVaultGeneration, subscribeVaultLock } from "@core/crypto/vaultLifecycle";
 import { getProjectVaultKey } from "@core/crypto/vaultSession";
 import { useProjectData } from "@core/projects/ProjectDataContext";
 import { humanizeKeyName, suggestFromInput } from "@core/secrets/detectProvider";
@@ -97,6 +98,16 @@ export function CommandPalette({ open, onClose, initialMode = null }: { open: bo
     [],
   );
   const { copyValue } = useSecretClipboard(promptUnlockPassword);
+  useEffect(() => subscribeVaultLock(() => {
+    setInput("");
+    setForcedMode(null);
+    setForm({ name: "", provider: "", type: "key", keyName: "", tags: "", notes: "" });
+    setShowValue(false);
+    setShowDetails(false);
+    setUnlockPrompt(current => { current?.resolve(null); return null; });
+    lastSuggestionKey.current = "";
+    onClose();
+  }), [onClose]);
 
   // Acilista sifirla ve son kullanilan proje/ortami yukle.
   useEffect(() => {
@@ -193,6 +204,7 @@ export function CommandPalette({ open, onClose, initialMode = null }: { open: bo
 
   const handleSave = async () => {
     if (!user) return;
+    const generation = getVaultGeneration();
     const project = projects.find((p) => p.id === projectId);
     const value = suggestion.value;
     // Ad/saglayici normalizasyonu (Temizlik plani Adim 2): kayit tek forma girer.
@@ -218,7 +230,9 @@ export function CommandPalette({ open, onClose, initialMode = null }: { open: bo
         { projectId: project.id, userId: user.id, allowCreate: (project.keyCount ?? 0) === 0 },
         promptUnlockPassword,
       );
+      assertVaultGeneration(generation);
       const encryptedValue = await encryptSecretValue(value, projectKey);
+      assertVaultGeneration(generation);
       await createProjectSecret({
         projectId: project.id,
         payload: {

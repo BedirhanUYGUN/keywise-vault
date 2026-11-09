@@ -44,6 +44,12 @@ class Secret(Base):
     source_ref: Mapped[str | None] = mapped_column(String(300), nullable=True)
     # Public discovery fields only; encrypted credentials stay in encrypted_payload.
     context: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
+    # Derived PUBLIC metadata only. Python normalization preserves Unicode
+    # casefold/search semantics identically on PostgreSQL and SQLite.
+    search_document: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    search_host: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    search_permissions: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    search_resource: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     key_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True

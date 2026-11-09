@@ -1,6 +1,8 @@
 x-api-build: &api-build
   context: .
   dockerfile: Dockerfile
+  args:
+    GIT_COMMIT: ${GIT_COMMIT:-development}
 
 services:
   db:
@@ -72,6 +74,10 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       COOKIE_SAMESITE: ${COOKIE_SAMESITE:-lax}
       ALLOW_OPEN_REGISTRATION: ${ALLOW_OPEN_REGISTRATION:-true}
+      RESOURCE_MAX_SECRETS_PER_ORG: ${RESOURCE_MAX_SECRETS_PER_ORG:-10000}
+      RESOURCE_MAX_BYTES_PER_ORG: ${RESOURCE_MAX_BYTES_PER_ORG:-268435456}
+      RESOURCE_MAX_TOTAL_BYTES: ${RESOURCE_MAX_TOTAL_BYTES:-2147483648}
+      RESOURCE_WRITES_PER_MINUTE: ${RESOURCE_WRITES_PER_MINUTE:-120}
     ports:
       - "${API_PORT:-4000}:4000"
     mem_limit: 512m
@@ -91,6 +97,7 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
       args:
+        GIT_COMMIT: ${GIT_COMMIT:-development}
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
     image: secret-dashboard-web:local
     restart: unless-stopped

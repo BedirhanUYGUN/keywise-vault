@@ -2,6 +2,7 @@
 
 import logging
 import smtplib
+import ssl
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from typing import Optional
@@ -34,13 +35,13 @@ class SmtpEmailProvider(EmailProvider):
         msg.attach(MIMEText(html, "html", "utf-8"))
 
         try:
-            server = smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT)
+            server = smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15)
             if settings.SMTP_USE_TLS:
-                server.starttls()
+                server.starttls(context=ssl.create_default_context())
             if settings.SMTP_USER:
                 server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
             server.sendmail(msg["From"], [to], msg.as_string())
             server.quit()
-        except Exception as exc:
-            logger.exception("SMTP gonderim hatasi: %s", to)
-            raise EmailSendError(f"SMTP hatasi: {exc}") from exc
+        except Exception:
+            logger.error("SMTP_DELIVERY_FAILED")
+            raise EmailSendError("SMTP e-posta gönderimi tamamlanamadı.") from None

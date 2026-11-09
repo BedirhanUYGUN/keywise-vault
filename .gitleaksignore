@@ -1,3 +1,8 @@
 # Synthetic palette input copied from the pre-existing main test fixture.
 # Only this historical commit/path/rule/line is suppressed; no path/rule allowlist.
 f6820a681964e4df98efadb64957a9604271dfdc:apps/web/src/test/CommandPalette.test.tsx:stripe-access-token:152
+
+# Fixed AES test fixture, reachable only after the named disposable PostgreSQL
+# guard; decoded value contains an explicit test marker. No production key.
+# Suppress only this historical finding, never the file or generic-api-key rule.
+e461e9f0d27173c958088d413944f0d14badf6f2:apps/api_py/tests/resource_postgres_validation.py:generic-api-key:30

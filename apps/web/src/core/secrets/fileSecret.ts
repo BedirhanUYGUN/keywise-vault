@@ -10,6 +10,7 @@ import {
   MAX_FILE_SECRET_BYTES,
   type FileSecretContent,
 } from "@core/secrets/secretFields";
+import { assertVaultGeneration, getVaultGeneration } from "@core/crypto/vaultLifecycle";
 
 /** Bayti okunabilir birime cevirir (12,3 KB gibi). */
 export function formatFileSize(bytes: number): string {
@@ -38,12 +39,14 @@ export function base64ToBytes(base64: string): Uint8Array {
 
 /** Secilen dosyayi sifrelenmeye hazir zarf dizesine cevirir. */
 export async function readFileAsSecretValue(file: File): Promise<string> {
+  const generation = getVaultGeneration();
   if (file.size > MAX_FILE_SECRET_BYTES) {
     throw new Error(
       `Dosya çok büyük (${formatFileSize(file.size)}). Sınır ${formatFileSize(MAX_FILE_SECRET_BYTES)}.`,
     );
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
+  assertVaultGeneration(generation);
   return encodeFileSecret({
     name: file.name,
     mime: file.type,

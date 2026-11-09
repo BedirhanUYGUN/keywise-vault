@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
-  ApiError,
   AUTH_UNAUTHORIZED_EVENT,
   bootstrapSession,
   changeCredentials,
@@ -18,6 +17,7 @@ import {
   getVaultStatus,
   lockVault,
   migrateLegacyVaultProfile,
+  prepareCredentialChange,
   resetVaultSession,
   restoreVaultSession,
   subscribeVaultStatus,
@@ -25,6 +25,7 @@ import {
   type VaultStatus,
 } from "../crypto/vaultSession";
 import type { User } from "../types";
+import { assertVaultGeneration, getVaultGeneration, subscribeVaultLock } from "../crypto/vaultLifecycle";
 
 /**
  * Login sonrasi kullanicinin gormesi gereken engelleyici adim (ADR-009):
@@ -48,7 +49,7 @@ type AuthContextValue = {
   user: User | null;
   loading: boolean;
   initializing: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, options?: { legacyMigration: boolean }) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   vaultStatus: VaultStatus;
@@ -69,6 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [vaultPending, setVaultPending] = useState<VaultPending | null>(null);
 
   useEffect(() => subscribeVaultStatus(setVaultStatus), []);
+  useEffect(() => subscribeVaultLock(() => setVaultPending(null)), []);
 
   // Sayfa yenilendiginde mevcut token ile oturum kontrolu.
   // Bootstrap anonim kullanici icin 200 + authenticated:false doner; bu yuzden
@@ -83,7 +85,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void (async () => {
       for (let attempt = 1; attempt <= MAX_ATTEMPTS && !cancelled; attempt += 1) {
         try {
+          const generation = getVaultGeneration();
           const session = await bootstrapSession();
+          if (generation !== getVaultGeneration()) break;
           if (!cancelled && session.authenticated && session.user) {
             setUser(session.user);
             configureVaultIdentity({ userId: session.user.id, email: session.user.email });
@@ -126,33 +130,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string, options?: { legacyMigration: boolean }) => {
+    let generation = getVaultGeneration();
     setLoading(true);
     try {
       const credentials = await deriveCredentialKeys(password, email);
+      assertVaultGeneration(generation);
 
-      // Once turetilmis authKey ile dene (zkn-v2). 401 ise hesap henuz tasinmamis
-      // olabilir: ham sifreyle dene (legacy). Bu ikinci deneme yalnizca tasinmamis
-      // hesaplar icin anlamlidir ve migrasyon bitince bir daha calismaz.
-      let legacyAuth = false;
-      try {
-        await loginWithCredentials(email, credentials.authKey);
-      } catch (error) {
-        if (!(error instanceof ApiError) || error.status !== 401) throw error;
-        await loginWithCredentials(email, password);
-        legacyAuth = true;
-      }
+      // An HTTP failure can never authorize sending the vault password.
+      // The explicitly selected legacy migration is the only raw-login path.
+      const legacyAuth = options?.legacyMigration === true;
+      await loginWithCredentials(email, legacyAuth ? password : credentials.authKey);
+      assertVaultGeneration(generation);
 
       const profile = await fetchMe();
+      assertVaultGeneration(generation);
       setUser(profile);
       configureVaultIdentity({ userId: profile.id, email: profile.email });
+      generation = getVaultGeneration();
 
       const result = await establishVaultSession(credentials);
+      assertVaultGeneration(generation);
       if (result.kind === "legacy") {
         setVaultPending({ kind: "legacy-migration", legacyProfile: result.profile, password, credentials });
         return;
       }
       if (legacyAuth) {
+        if (result.kind === "unlocked") {
+          // Historic raw resets/admin writes may coexist with a v2 vault.
+          // Preserve that identity and recovery envelope instead of replacing it.
+          const next = await prepareCredentialChange({ currentPassword: password, newPassword: password });
+          assertVaultGeneration(generation);
+          await changeCredentials({ currentPassword: password, newPassword: next.newAuthKey, vaultProfile: next.profile });
+          assertVaultGeneration(generation);
+          return;
+        }
         // Sunucu hala ham sifre hash'ini tutuyor. Profil yok/v2 fark etmez:
         // credentials degisimi kullanici onayi olmadan yapilamaz cunku
         // kurtarma anahtari uretilip gosterilmeli -> migrasyon ekranina git.
@@ -161,7 +173,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       if (result.kind === "unconfigured") {
         const identity = await createVaultIdentityForSession(credentials, { save: true });
-        await completeVaultUnlock(identity.profile, identity.privateKey);
+        assertVaultGeneration(generation);
+        await completeVaultUnlock(identity.profile, identity.privateKey, generation);
+        assertVaultGeneration(generation);
         setVaultPending({ kind: "recovery-kit", recoveryKey: identity.recoveryKey });
       }
     } finally {
@@ -172,6 +186,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const completeLegacyMigration = useCallback(
     async (params: { legacyVaultPassword?: string; resetIdentity?: boolean }) => {
       if (!vaultPending || vaultPending.kind !== "legacy-migration") return;
+      const generation = getVaultGeneration();
       const { legacyProfile, password, credentials } = vaultPending;
 
       let identity: { profile: VaultProfilePayload; privateKey: CryptoKey; recoveryKey: string };
@@ -187,6 +202,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } else {
         identity = await createVaultIdentityForSession(credentials, { save: false });
       }
+      assertVaultGeneration(generation);
 
       // Sifre hash'i (ham -> authKey) ve vault profili tek istekte degisir;
       // biri olmadan digeri kullaniciyi kilitler.
@@ -195,7 +211,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         newPassword: credentials.authKey,
         vaultProfile: identity.profile,
       });
-      await completeVaultUnlock(identity.profile, identity.privateKey);
+      assertVaultGeneration(generation);
+      await completeVaultUnlock(identity.profile, identity.privateKey, generation);
+      assertVaultGeneration(generation);
       setVaultPending({ kind: "recovery-kit", recoveryKey: identity.recoveryKey });
     },
     [vaultPending],
@@ -209,15 +227,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       initializing,
       login,
       logout: async () => {
+        // Local secrets must disappear even when server logout stalls or fails.
+        resetVaultSession();
+        configureVaultIdentity(null);
+        setVaultPending(null);
+        setUser(null);
         try {
           await logoutSession();
         } catch {
           // ignore network errors on logout
         }
-        resetVaultSession();
-        configureVaultIdentity(null);
-        setVaultPending(null);
-        setUser(null);
       },
       refreshUser: async () => {
         const profile = await fetchMe();

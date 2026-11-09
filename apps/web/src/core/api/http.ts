@@ -23,6 +23,7 @@ export type RequestOptions = {
   responseType?: "json" | "text";
   skipAuthRefresh?: boolean;
   _isRetry?: boolean;
+  _rateLimitRetries?: number;
   signal?: AbortSignal;
 };
 
@@ -31,10 +32,11 @@ export class ApiError extends Error {
   code?: string;
   requestId?: string;
   detail?: unknown;
+  retryAfterSeconds?: number;
 
   constructor(
     message: string,
-    options: { status: number; code?: string; requestId?: string; detail?: unknown },
+    options: { status: number; code?: string; requestId?: string; detail?: unknown; retryAfterSeconds?: number },
   ) {
     super(formatErrorMessage(message, options.requestId));
     this.name = "ApiError";
@@ -42,6 +44,7 @@ export class ApiError extends Error {
     this.code = options.code;
     this.requestId = options.requestId;
     this.detail = options.detail;
+    this.retryAfterSeconds = options.retryAfterSeconds;
   }
 }
 
@@ -105,6 +108,32 @@ function getPayloadCode(payload: { detail?: unknown; code?: unknown } | null) {
   return undefined;
 }
 
+function retryDelay(value: string | null): number | undefined {
+  if (!value) return undefined;
+  if (/^\d+$/.test(value.trim())) {
+    const seconds = Number(value);
+    return Number.isSafeInteger(seconds) && seconds >= 0 ? seconds : undefined;
+  }
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? Math.max(0, Math.ceil((date - Date.now()) / 1000)) : undefined;
+}
+
+function overloadWait(milliseconds: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      reject(new DOMException("İstek iptal edildi.", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolve();
+    }, milliseconds);
+    if (signal?.aborted) abort();
+    else signal?.addEventListener("abort", abort, { once: true });
+  });
+}
+
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = {};
 
@@ -119,6 +148,22 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     signal: options.signal,
     credentials: "include",
   });
+
+  if (response.status === 429) {
+    const seconds = retryDelay(response.headers.get("Retry-After"));
+    const attempts = options._rateLimitRetries ?? 0;
+    // A proxy-rejected read is safe to repeat. Never replay a mutation or an
+    // uncertain transport failure, and never shorten a long server delay.
+    if ((options.method ?? "GET") === "GET" && attempts < 2 && seconds !== undefined && seconds <= 5) {
+      await response.body?.cancel();
+      await overloadWait(Math.max(100, seconds * 1000) + Math.floor(Math.random() * 100), options.signal);
+      return request<T>(path, { ...options, _rateLimitRetries: attempts + 1 });
+    }
+    await response.body?.cancel();
+    throw new ApiError("Çok fazla istek gönderildi. Biraz bekleyip yeniden deneyin; kayıt işlemini tekrarlamadan önce listeyi kontrol edin.", {
+      status: 429, code: "RATE_LIMITED", retryAfterSeconds: seconds,
+    });
+  }
 
   if (response.status === 401 && !options._isRetry && !options.skipAuthRefresh) {
     try {

@@ -1,6 +1,7 @@
 import { fetchLegacyUpgradeValue, updateProjectSecret } from "@core/api/client";
 import { encryptSecretValue } from "@core/crypto/vaultCrypto";
 import { getProjectVaultKey, type PromptUnlockPassword } from "@core/crypto/vaultSession";
+import { assertVaultGeneration, getVaultGeneration } from "@core/crypto/vaultLifecycle";
 import type { Secret } from "@core/types";
 
 /**
@@ -13,12 +14,16 @@ export async function upgradeLegacySecret(
   userId: string,
   promptUnlockPassword?: PromptUnlockPassword,
 ): Promise<void> {
+  const generation = getVaultGeneration();
   const projectKey = await getProjectVaultKey(
     { projectId: secret.projectId, userId, allowCreate: true },
     promptUnlockPassword,
   );
+  assertVaultGeneration(generation);
   const legacy = await fetchLegacyUpgradeValue(secret.id);
+  assertVaultGeneration(generation);
   const encryptedValue = await encryptSecretValue(legacy.value, projectKey);
+  assertVaultGeneration(generation);
   await updateProjectSecret({ secretId: secret.id, payload: { encryptedValue } });
 }
 
@@ -32,8 +37,10 @@ export async function upgradeLegacySecrets(
   const upgraded: string[] = [];
   const failed: Array<{ keyName: string; error: string }> = [];
   let done = 0;
+  const generation = getVaultGeneration();
   for (const secret of secrets) {
     try {
+      assertVaultGeneration(generation);
       await upgradeLegacySecret(secret, userId, promptUnlockPassword);
       upgraded.push(secret.keyName);
     } catch (error) {

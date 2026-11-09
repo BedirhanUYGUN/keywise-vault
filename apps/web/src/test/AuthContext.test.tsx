@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { render, screen, waitFor, act } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { AuthProvider, useAuth } from "@core/auth/AuthContext";
+import { invalidateVaultLifecycle } from "@core/crypto/vaultLifecycle";
 
 // --- Mock'lar ---
 const mockFetchMe = vi.fn();
@@ -10,6 +12,7 @@ const mockLogoutSession = vi.fn();
 const mockClearTokens = vi.fn();
 const mockResetVaultSession = vi.fn();
 const mockEstablishVaultSession = vi.fn();
+const mockPrepareCredentialChange = vi.fn();
 
 vi.mock("@core/api/client", () => ({
   ApiError: class ApiError extends Error {
@@ -40,6 +43,7 @@ vi.mock("@core/crypto/vaultSession", () => ({
   completeVaultUnlock: vi.fn(),
   migrateLegacyVaultProfile: vi.fn(),
   unlockVaultWithPassword: vi.fn(),
+  prepareCredentialChange: (...args: unknown[]) => mockPrepareCredentialChange(...args),
 }));
 
 vi.mock("@core/crypto/vaultIdentity", () => ({
@@ -54,6 +58,7 @@ function PendingProbe() {
 
 // Test için AuthContext kullanan yardimci component
 function TestConsumer() {
+  const [failure, setFailure] = useState("");
   const { isAuthenticated, user, loading, initializing, login, logout } = useAuth();
   return (
     <div>
@@ -61,7 +66,9 @@ function TestConsumer() {
       <span data-testid="user">{user?.name ?? "yok"}</span>
       <span data-testid="loading">{loading ? "yükleniyor" : "hazir"}</span>
       <span data-testid="initializing">{initializing ? "kontrol-ediliyor" : "kontrol-bitti"}</span>
-      <button onClick={() => void login("a@b.com", "pass")}>login</button>
+      <span data-testid="login-error">{failure}</span>
+      <button onClick={() => void login("a@b.com", "pass").catch(() => setFailure("failed"))}>login</button>
+      <button onClick={() => void login("a@b.com", "pass", { legacyMigration: true }).catch(() => setFailure("failed"))}>legacy-login</button>
       <button onClick={logout}>logout</button>
     </div>
   );
@@ -167,12 +174,9 @@ describe("AuthContext", () => {
     expect(mockEstablishVaultSession).toHaveBeenCalledOnce();
   });
 
-  it("legacy hesapta authKey 401 alirsa ham sifreyle dener ve migrasyon adimini bekletir", async () => {
-    const { ApiError } = await import("@core/api/client");
+  it("legacy giris yalniz acik kullanici tercihiyle ham sifreyi gonderir", async () => {
     mockBootstrapSession.mockResolvedValueOnce({ authenticated: false, user: null, tokens: null });
-    mockLoginWithCredentials
-      .mockRejectedValueOnce(new ApiError("Invalid credentials", { status: 401 }))
-      .mockResolvedValueOnce(undefined);
+    mockLoginWithCredentials.mockResolvedValueOnce(undefined);
     mockFetchMe.mockResolvedValueOnce({
       id: "2",
       email: "user@test.com",
@@ -191,13 +195,57 @@ describe("AuthContext", () => {
     await waitFor(() => expect(screen.getByTestId("loading")).toHaveTextContent("hazir"));
 
     await act(async () => {
-      screen.getByText("login").click();
+      screen.getByText("legacy-login").click();
     });
 
     await waitFor(() => expect(screen.getByTestId("auth")).toHaveTextContent("giriş-yapildi"));
-    expect(mockLoginWithCredentials).toHaveBeenNthCalledWith(1, "a@b.com", "kw2.derived-auth-key");
-    expect(mockLoginWithCredentials).toHaveBeenNthCalledWith(2, "a@b.com", "pass");
+    expect(mockLoginWithCredentials).toHaveBeenCalledExactlyOnceWith("a@b.com", "pass");
     expect(screen.getByTestId("pending")).toHaveTextContent("legacy-migration");
+  });
+
+  it("modern 401 hatasinda ham sifreyi tekrar gondermez", async () => {
+    const { ApiError } = await import("@core/api/client");
+    mockLoginWithCredentials.mockRejectedValueOnce(new ApiError("Invalid credentials", { status: 401 }));
+    render(<AuthProvider><TestConsumer /></AuthProvider>);
+    await act(async () => { screen.getByText("login").click(); });
+    await waitFor(() => expect(screen.getByTestId("login-error")).toHaveTextContent("failed"));
+    expect(mockLoginWithCredentials).toHaveBeenCalledExactlyOnceWith("a@b.com", "kw2.derived-auth-key");
+    expect(mockFetchMe).not.toHaveBeenCalled();
+  });
+
+  it("giris surerken kilitlenince gec gelen yanit oturumu geri acmaz", async () => {
+    let finish!: () => void;
+    mockLoginWithCredentials.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    mockFetchMe.mockResolvedValueOnce({ id: "2", email: "a@b.com", name: "Late", assignments: [], preferences: {} });
+    render(<AuthProvider><TestConsumer /></AuthProvider>);
+    await act(async () => { screen.getByText("login").click(); });
+    await act(async () => { invalidateVaultLifecycle(); finish(); });
+    await waitFor(() => expect(screen.getByTestId("login-error")).toHaveTextContent("failed"));
+    expect(screen.getByTestId("auth")).toHaveTextContent("giriş-yapilmadı");
+    expect(mockFetchMe).not.toHaveBeenCalled();
+  });
+
+  it("kasa kilitlenince bekleyen eski parola gecis bilgisi temizlenir", async () => {
+    mockLoginWithCredentials.mockResolvedValueOnce(undefined);
+    mockFetchMe.mockResolvedValueOnce({ id: "2", email: "a@b.com", name: "Legacy", assignments: [], preferences: {} });
+    mockEstablishVaultSession.mockResolvedValueOnce({ kind: "unconfigured" });
+    render(<AuthProvider><TestConsumer /><PendingProbe /></AuthProvider>);
+    await act(async () => { screen.getByText("legacy-login").click(); });
+    expect(screen.getByTestId("pending")).toHaveTextContent("legacy-migration");
+    await act(async () => { invalidateVaultLifecycle(); });
+    expect(screen.getByTestId("pending")).toHaveTextContent("none");
+  });
+
+  it("acik legacy giriste mevcut modern kasa kimligini degistirmeden authKeye tasir", async () => {
+    const { changeCredentials } = await import("@core/api/client");
+    mockLoginWithCredentials.mockResolvedValueOnce(undefined);
+    mockFetchMe.mockResolvedValueOnce({ id: "2", email: "a@b.com", name: "Mixed", assignments: [], preferences: {} });
+    mockPrepareCredentialChange.mockResolvedValueOnce({ newAuthKey: "kw2.derived-auth-key", profile: { publicKey: "same-public-key" } });
+    render(<AuthProvider><TestConsumer /><PendingProbe /></AuthProvider>);
+    await act(async () => { screen.getByText("legacy-login").click(); });
+    expect(mockPrepareCredentialChange).toHaveBeenCalledWith({ currentPassword: "pass", newPassword: "pass" });
+    expect(changeCredentials).toHaveBeenCalledWith({ currentPassword: "pass", newPassword: "kw2.derived-auth-key", vaultProfile: { publicKey: "same-public-key" } });
+    expect(screen.getByTestId("pending")).toHaveTextContent("none");
   });
 
   it("logout yapildiginda kullanıcı temizlenir", async () => {
@@ -229,6 +277,29 @@ describe("AuthContext", () => {
 
     expect(screen.getByTestId("auth")).toHaveTextContent("giriş-yapilmadı");
     expect(screen.getByTestId("user")).toHaveTextContent("yok");
+  });
+
+  it("logout yerel kasayi ve kullaniciyi sunucu yanitini beklemeden temizler", async () => {
+    mockBootstrapSession.mockResolvedValueOnce({
+      authenticated: true,
+      tokens: null,
+      user: { id: "1", email: "admin@test.com", name: "Admin", assignments: [], preferences: {} },
+    });
+    let finishLogout!: () => void;
+    mockLogoutSession.mockReturnValueOnce(new Promise<void>((resolve) => { finishLogout = resolve; }));
+    render(<AuthProvider><TestConsumer /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId("auth")).toHaveTextContent("giriş-yapildi"));
+    const resetsBeforeLogout = mockResetVaultSession.mock.calls.length;
+
+    try {
+      await act(async () => { screen.getByText("logout").click(); });
+      expect(mockLogoutSession).toHaveBeenCalledTimes(1);
+      expect(mockResetVaultSession).toHaveBeenCalledTimes(resetsBeforeLogout + 1);
+      expect(screen.getByTestId("auth")).toHaveTextContent("giriş-yapilmadı");
+      expect(screen.getByTestId("user")).toHaveTextContent("yok");
+    } finally {
+      await act(async () => { finishLogout(); });
+    }
   });
 
   it("token gecersiz oldugunda kullanıcı set edilmez", async () => {

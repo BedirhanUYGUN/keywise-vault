@@ -65,3 +65,4 @@ apps/api_py/.pytest_cache/
 apps/*/dist/
 packages/*/dist/
 downloads/
+.local-validation/

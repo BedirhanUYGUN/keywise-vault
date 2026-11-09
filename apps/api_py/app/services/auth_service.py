@@ -15,6 +15,7 @@ from app.core.security import (
     decode_token,
     get_password_hash,
     hash_token,
+    is_current_session,
     verify_password,
 )
 from app.db.repositories.users_repo import (
@@ -114,8 +115,8 @@ def login_with_password(
             },
         )
 
-    access_token = create_access_token(str(user.id), user.email)
-    refresh_token = create_refresh_token(str(user.id), user.email)
+    access_token = create_access_token(str(user.id), user.email, auth_epoch=user.auth_epoch)
+    refresh_token = create_refresh_token(str(user.id), user.email, auth_epoch=user.auth_epoch)
 
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     refresh_payload = decode_token(refresh_token) or {}
@@ -179,7 +180,7 @@ def refresh_access_token(
         )
 
     user = get_user_by_id(db, str(token_row.user_id))
-    if not user or not user.is_active:
+    if not is_current_session(payload, user):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found"
         )
@@ -196,8 +197,8 @@ def refresh_access_token(
             detail="Refresh token expired or revoked",
         )
 
-    access_token = create_access_token(str(user.id), user.email)
-    new_refresh_token = create_refresh_token(str(user.id), user.email)
+    access_token = create_access_token(str(user.id), user.email, auth_epoch=user.auth_epoch)
+    new_refresh_token = create_refresh_token(str(user.id), user.email, auth_epoch=user.auth_epoch)
     family_id = token_row.family_id or str(token_row.id)
 
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)

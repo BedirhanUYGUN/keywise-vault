@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db_session, user_profile_response
 from app.core.config import get_settings
 from app.core.cookies import clear_auth_cookies, set_auth_cookies
-from app.core.security import decode_token
+from app.core.security import decode_token, is_current_session
 from app.db.repositories.users_repo import get_user_by_id
 from app.schemas.auth import (
     BootstrapOut,
@@ -165,7 +165,7 @@ def bootstrap(
         if access_payload and access_payload.get("type") == "access":
             user_id = access_payload.get("sub")
             user = get_user_by_id(db, user_id) if user_id else None
-            if user and user.is_active:
+            if is_current_session(access_payload, user):
                 return {
                     "authenticated": True,
                     "user": user_profile_response(user, db),
@@ -187,7 +187,7 @@ def bootstrap(
         next_payload = decode_token(token_data["accessToken"])
         user_id = next_payload.get("sub") if next_payload else None
         user = get_user_by_id(db, user_id) if user_id else None
-        if not user or not user.is_active:
+        if not is_current_session(next_payload or {}, user):
             return _anonymous_bootstrap_response()
     except HTTPException:
         return _anonymous_bootstrap_response()

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, Search, ShieldCheck, Upload } from "lucide-react";
 
 import { useAuth } from "@core/auth/AuthContext";
+import { subscribeVaultLock } from "@core/crypto/vaultLifecycle";
 import { useProjectData } from "@core/projects/ProjectDataContext";
 import { readCopyFormat, writeCopyFormat } from "@core/secrets/copyFormatPreference";
 import { projectRoleOf, type Environment, type Secret } from "@core/types";
@@ -70,6 +71,13 @@ export function ProjectsPage() {
   const [showExportModal, setShowExportModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showSecretModal, setShowSecretModal] = useState(Boolean(querySecret));
+  useEffect(() => subscribeVaultLock(() => {
+    setCreateForm(emptyForm);
+    setShowCreateForm(false);
+    setShowSecretModal(false);
+    setShowExportModal(false);
+    setShowImportModal(false);
+  }), []);
   useEffect(() => {
     setActiveEnv(queryEnv ?? "all");
   }, [queryEnv]);

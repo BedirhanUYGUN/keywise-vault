@@ -6,9 +6,9 @@ kullaniciyi silmek veya disa aktarmak bu servisin isi degildir.
 """
 
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any, Dict
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import ConflictAppError, NotFoundAppError
@@ -27,6 +27,7 @@ from app.db.models import (
 )
 from app.db.models.enums import EnvironmentEnum
 from app.services.policies.project_access_policy import ProjectAccessPolicy
+from app.services.policies.resource_budget_policy import ResourceBudgetPolicy
 
 
 def _iso(value: Any) -> Any:
@@ -40,87 +41,26 @@ class AccountService:
 
     # ---- Veri disa aktarma ---------------------------------------------
 
-    def export_data(self, *, user: User) -> Dict:
-        """Sunucunun bu kullanici hakkinda tuttugu her seyi tek JSON'da doner.
+    def iter_export_data(self, *, user: User):
+        """Stream the existing JSON shape using bounded keyset batches.
 
-        Sir DEGERLERI sifreli olarak cikar: zero-knowledge mimaride sunucu
-        onlari zaten cozemez. Kullanici kendi kasasiyla cozebilsin diye sifreli
-        payload oldugu gibi verilir; bu, tasinabilirlik icin yeterlidir ve
-        sunucunun bilmedigi bir seyi bildigi izlenimi vermez.
+        No decrypted values or unbounded payload/audit collections are built.
+        The HTTP adapter must keep its DB dependency alive until completion.
         """
+        import json
+
+        def encode(value):
+            return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
         organization = (
             self.db.get(Organization, user.organization_id) if user.organization_id else None
         )
-
-        membership_rows = self.db.execute(
-            select(ProjectMember, Project)
-            .join(Project, Project.id == ProjectMember.project_id)
-            .where(ProjectMember.user_id == user.id)
-        ).all()
-
-        projects: List[Dict] = []
-        for membership, project in membership_rows:
-            # Ciphertext and public metadata share the same authorization boundary.
-            # Export permission alone must not bypass a restricted environment's read gate.
-            allowed_envs = [
-                env
-                for env in EnvironmentEnum
-                if self.policy.can_read_env(str(user.id), project.slug, env)
-                and self.policy.can_export_env(str(user.id), project.slug, env)
-            ]
-            secrets = self.db.execute(
-                select(Secret, Environment.name)
-                .join(Environment, Environment.id == Secret.environment_id)
-                .where(Secret.project_id == project.id, Environment.name.in_(allowed_envs))
-                .order_by(Secret.key_name.asc())
-            ).all()
-            projects.append(
-                {
-                    "slug": project.slug,
-                    "name": project.name,
-                    "description": project.description,
-                    "myRole": membership.role.value,
-                    "joinedAt": _iso(membership.created_at),
-                    "secrets": [
-                        {
-                            "name": secret.name,
-                            "keyName": secret.key_name,
-                            "provider": secret.provider,
-                            "type": secret.type,
-                            "environment": getattr(env_name, "value", str(env_name)),
-                            "sourceRef": secret.source_ref,
-                            "context": secret.context or {},
-                            "version": secret.key_version,
-                            "updatedAt": _iso(secret.updated_at),
-                            # Sifreli payload: kullanici kendi kasasiyla cozer.
-                            "encryptedValue": secret.encrypted_payload,
-                            "encryptionMode": secret.encryption_mode,
-                        }
-                        for secret, env_name in secrets
-                    ],
-                }
-            )
-
-        audit_rows = (
-            self.db.execute(
-                select(AuditEvent)
-                .where(AuditEvent.actor_user_id == user.id)
-                .order_by(AuditEvent.created_at.desc())
-            )
-            .scalars()
-            .all()
-        )
-
         vault_profile = self.db.scalar(
             select(UserVaultProfile).where(UserVaultProfile.user_id == user.id)
         )
-
-        return {
+        header = {
             "exportedAt": datetime.now().astimezone().isoformat(),
-            "notice": (
-                "Kayıt değerleri şifreli olarak yer alır; sunucu bunları çözemez. "
-                "Çözmek için Keywise şifreniz veya kurtarma anahtarınız gerekir."
-            ),
+            "notice": "Kayıt değerleri şifreli olarak yer alır; sunucu bunları çözemez. Çözmek için Keywise şifreniz veya kurtarma anahtarınız gerekir.",
             "user": {
                 "id": str(user.id),
                 "email": user.email,
@@ -130,32 +70,143 @@ class AccountService:
                 "createdAt": _iso(user.created_at),
                 "preferences": user.preferences or {},
             },
-            "organization": (
-                {
-                    "name": organization.name,
-                    "slug": organization.slug,
-                    "plan": organization.plan,
-                    "isOwner": organization.owner_user_id == user.id,
-                }
-                if organization
-                else None
-            ),
+            "organization": {
+                "name": organization.name,
+                "slug": organization.slug,
+                "plan": organization.plan,
+                "isOwner": organization.owner_user_id == user.id,
+            }
+            if organization
+            else None,
             "vault": {
                 "configured": vault_profile is not None,
                 "publicKey": vault_profile.public_key if vault_profile else None,
                 "hasRecoveryEnvelope": bool(vault_profile and vault_profile.recovery_envelope),
             },
-            "projects": projects,
-            "auditEvents": [
-                {
-                    "action": event.action,
-                    "targetType": event.target_type,
-                    "createdAt": _iso(event.created_at),
-                    "metadata": event.meta or {},
-                }
-                for event in audit_rows
-            ],
         }
+        yield encode(header)[:-1] + b',"projects":['
+        project_cursor = None
+        first_project = True
+        while True:
+            query = (
+                select(ProjectMember, Project)
+                .join(Project, Project.id == ProjectMember.project_id)
+                .where(ProjectMember.user_id == user.id)
+                .order_by(Project.id)
+                .limit(25)
+            )
+            if project_cursor is not None:
+                query = query.where(Project.id > project_cursor)
+            memberships = self.db.execute(query).all()
+            if not memberships:
+                break
+            for membership, project in memberships:
+                allowed_envs = [
+                    env
+                    for env in EnvironmentEnum
+                    if self.policy.can_read_env(str(user.id), project.slug, env)
+                    and self.policy.can_export_env(str(user.id), project.slug, env)
+                ]
+                if not first_project:
+                    yield b","
+                first_project = False
+                yield (
+                    encode(
+                        {
+                            "slug": project.slug,
+                            "name": project.name,
+                            "description": project.description,
+                            "myRole": membership.role.value,
+                            "joinedAt": _iso(membership.created_at),
+                        }
+                    )[:-1]
+                    + b',"secrets":['
+                )
+                secret_cursor = None
+                first_secret = True
+                while True:
+                    query = (
+                        select(Secret, Environment.name)
+                        .join(Environment, Environment.id == Secret.environment_id)
+                        .where(Secret.project_id == project.id, Environment.name.in_(allowed_envs))
+                        .order_by(Secret.key_name, Secret.id)
+                        .limit(5)
+                    )
+                    if secret_cursor is not None:
+                        name, identifier = secret_cursor
+                        query = query.where(
+                            or_(
+                                Secret.key_name > name,
+                                and_(Secret.key_name == name, Secret.id > identifier),
+                            )
+                        )
+                    rows = self.db.execute(query).all()
+                    if not rows:
+                        break
+                    for secret, env_name in rows:
+                        if not first_secret:
+                            yield b","
+                        first_secret = False
+                        yield encode(
+                            {
+                                "name": secret.name,
+                                "keyName": secret.key_name,
+                                "provider": secret.provider,
+                                "type": secret.type,
+                                "environment": getattr(env_name, "value", str(env_name)),
+                                "sourceRef": secret.source_ref,
+                                "context": secret.context or {},
+                                "version": secret.key_version,
+                                "updatedAt": _iso(secret.updated_at),
+                                "encryptedValue": secret.encrypted_payload,
+                                "encryptionMode": secret.encryption_mode,
+                            }
+                        )
+                    secret_cursor = (rows[-1][0].key_name, rows[-1][0].id)
+                yield b"]}"
+            project_cursor = memberships[-1][1].id
+        yield b'],"auditEvents":['
+        audit_cursor = None
+        first_event = True
+        while True:
+            query = (
+                select(AuditEvent)
+                .where(AuditEvent.actor_user_id == user.id)
+                .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+                .limit(100)
+            )
+            if audit_cursor is not None:
+                # Compare stored timestamps to stored timestamps. SQLite's
+                # server NOW may omit fractional zeros whereas datetime binds
+                # include them; a Python timestamp cursor can repeat a batch.
+                stored_time = (
+                    select(AuditEvent.created_at)
+                    .where(AuditEvent.id == audit_cursor)
+                    .scalar_subquery()
+                )
+                query = query.where(
+                    or_(
+                        AuditEvent.created_at < stored_time,
+                        and_(AuditEvent.created_at == stored_time, AuditEvent.id < audit_cursor),
+                    )
+                )
+            events = list(self.db.scalars(query))
+            if not events:
+                break
+            for event in events:
+                if not first_event:
+                    yield b","
+                first_event = False
+                yield encode(
+                    {
+                        "action": event.action,
+                        "targetType": event.target_type,
+                        "createdAt": _iso(event.created_at),
+                        "metadata": event.meta or {},
+                    }
+                )
+            audit_cursor = events[-1].id
+        yield b"]}"
 
     # ---- Hesap silme ----------------------------------------------------
 
@@ -169,6 +220,8 @@ class AccountService:
         Tek basina olan sahip silindiginde organizasyonun tamami gider:
         projeler, sirlar ve denetim kaydi. Geri donusu yoktur.
         """
+        if user.organization_id is not None:
+            ResourceBudgetPolicy(self.db).lock(user.organization_id)
         organization = (
             self.db.get(Organization, user.organization_id) if user.organization_id else None
         )

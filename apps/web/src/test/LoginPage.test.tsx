@@ -95,6 +95,18 @@ describe("LoginPage", () => {
     });
   });
 
+  it("eski hesap girisi acik tercih ve uyaridan sonra yapilir", async () => {
+    mockLogin.mockResolvedValueOnce(undefined);
+    const user = userEvent.setup();
+    renderPage();
+    await user.type(screen.getByPlaceholderText(/ornek@sirket/i), "legacy@test.com");
+    await user.type(screen.getByPlaceholderText(/Şifrenizi girin/i), "synthetic-password");
+    await user.click(screen.getByRole("checkbox", { name: /Eski hesabımı taşıyorum/i }));
+    expect(screen.getByText(/şifreniz sunucuya gönderilir/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Giriş Yap/i }));
+    expect(mockLogin).toHaveBeenCalledWith("legacy@test.com", "synthetic-password", { legacyMigration: true });
+  });
+
   it("mevcut oturum dogrulaninca ana sayfaya yonlendirir", async () => {
     const { rerender } = renderPage();
 

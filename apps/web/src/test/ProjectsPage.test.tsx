@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { invalidateVaultLifecycle } from "@core/crypto/vaultLifecycle";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi, beforeEach } from "vitest";
@@ -144,6 +145,17 @@ function renderPage(initialEntries: string[] = ["/projects?project=p1"]) {
     </MemoryRouter>,
   );
 }
+
+it("clears and closes an unfinished secret form when vault locks", async () => {
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Yeni kayıt" }));
+  await user.type(screen.getByPlaceholderText("Gizli anahtar değeri"), "SYNTHETIC_UNSAVED_SECRET");
+  act(() => invalidateVaultLifecycle());
+  expect(screen.queryByPlaceholderText("Gizli anahtar değeri")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Yeni kayıt" }));
+  expect(screen.getByPlaceholderText("Gizli anahtar değeri")).toHaveValue("");
+});
 
 beforeEach(() => {
   vi.clearAllMocks();

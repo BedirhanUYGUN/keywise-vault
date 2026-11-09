@@ -9,8 +9,9 @@ from typing import Union
 from sqlalchemy.orm import Session
 
 from app.core.errors import ForbiddenAppError
-from app.db.models.enums import EnvironmentEnum
+from app.db.models.enums import EnvironmentEnum, RoleEnum
 from app.db.repositories.membership_repo import (
+    get_project_member_role,
     has_environment_export_access,
     has_environment_read_access,
     has_project_access,
@@ -55,6 +56,12 @@ class ProjectAccessPolicy:
     def assert_can_access_project(self, user_id: str, project_slug: str) -> None:
         if not self.can_access_project(user_id, project_slug):
             raise ForbiddenAppError(public_message="Forbidden")
+
+    def assert_can_write_env(self, user_id: str, project_slug: str, env) -> None:
+        """Authorize before inspecting tenant budget or write-rate state."""
+        if get_project_member_role(self.db, user_id, project_slug) not in (RoleEnum.admin, RoleEnum.member):
+            raise ForbiddenAppError(public_message="Forbidden")
+        self.assert_can_read_env(user_id, project_slug, env)
 
     # ---- Environment-level access --------------------------------------
     def can_read_env(

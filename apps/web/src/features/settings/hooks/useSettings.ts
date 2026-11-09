@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchSessions, fetchVaultProfile, revokeAllSessions, revokeSession, updatePreferences, updateProfile, upgradeAccountToCompany } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
 import { getVaultLockMode, setVaultLockMode, type VaultLockMode } from "@core/crypto/vaultSession";
+import { subscribeVaultLock } from "@core/crypto/vaultLifecycle";
 import { usePolling } from "@core/hooks/usePolling";
 import type { SessionInfo, UserPreferences } from "@core/types";
 import { useAppUi } from "@core/ui/AppUiContext";
@@ -27,6 +28,11 @@ export function useSettings() {
   const [vault, setVault] = useState<{ configured: boolean; recovery: boolean } | null>(null);
   const [vaultError, setVaultError] = useState("");
   const sessionRequest = useRef(0);
+
+  useEffect(() => subscribeVaultLock(() => {
+    setModal(null);
+    setRecoveryKit(null);
+  }), []);
 
   useEffect(() => { setDisplayName(user?.name ?? ""); }, [user?.name]);
   useEffect(() => { setMaskValues(user?.preferences.maskValues ?? true); }, [user?.preferences.maskValues]);

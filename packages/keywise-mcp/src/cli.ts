@@ -140,11 +140,12 @@ program
   .option("-e, --env <env>")
   .option("-f, --field <field>", "Cok alanli kayitta hangi alan (orn. password, host)")
   .option("-o, --out <file>", "Dosya sirrini diske yaz (izin 600)")
+  .option("--overwrite", "--out hedefindeki mevcut dosyanın üzerine açıkça yaz")
   .option("--stdout", "Panoya degil stdout'a yaz (dikkat: terminal gecmisine dusebilir)")
-  .action(async (query: string, opts: { project?: string; env?: string; field?: string; out?: string; stdout?: boolean }) => {
+  .action(async (query: string, opts: { project?: string; env?: string; field?: string; out?: string; stdout?: boolean; overwrite?: boolean }) => {
     const s = await locate(query, opts);
     if (opts.out) {
-      const r = await writeSecretFile(s, opts.out);
+      const r = await writeSecretFile(s, opts.out, { overwrite: opts.overwrite });
       console.error(`${r.fileName} (${r.size} bayt) -> ${r.path}`);
       return;
     }

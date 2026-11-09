@@ -119,7 +119,7 @@ class SecretCreateRequest(BaseModel):
     keyName: str
     value: Optional[str] = None
     encryptedValue: Optional[SecretEncryptedPayload] = None
-    tags: List[str] = Field(default_factory=list)
+    tags: List[str] = Field(default_factory=list, max_length=50)
     notes: str = ""
     sourceRef: Optional[str] = Field(default=None, max_length=300)
     context: SecretContext = Field(
@@ -172,7 +172,7 @@ class SecretUpdateRequest(BaseModel):
     keyName: Optional[str] = None
     value: Optional[str] = None
     encryptedValue: Optional[SecretEncryptedPayload] = None
-    tags: Optional[List[str]] = None
+    tags: Optional[List[str]] = Field(default=None, max_length=50)
     notes: Optional[str] = None
     sourceRef: Optional[str] = Field(default=None, max_length=300)
     context: Optional[SecretContext] = Field(

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 import jwt
 from jwt import InvalidTokenError
@@ -21,7 +21,7 @@ def get_password_hash(password: str) -> str:
     return pwd_context.hash(password)
 
 
-def _create_token(payload: Dict[str, str], expires_delta: timedelta) -> str:
+def _create_token(payload: Dict[str, Any], expires_delta: timedelta) -> str:
     settings = get_settings()
     to_encode = payload.copy()
     expire = datetime.now(timezone.utc) + expires_delta
@@ -31,18 +31,18 @@ def _create_token(payload: Dict[str, str], expires_delta: timedelta) -> str:
     )
 
 
-def create_access_token(user_id: str, email: str) -> str:
+def create_access_token(user_id: str, email: str, *, auth_epoch: int = 0) -> str:
     settings = get_settings()
     return _create_token(
-        payload={"sub": user_id, "email": email, "type": "access"},
+        payload={"sub": user_id, "email": email, "type": "access", "authEpoch": auth_epoch},
         expires_delta=timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
     )
 
 
-def create_refresh_token(user_id: str, email: str) -> str:
+def create_refresh_token(user_id: str, email: str, *, auth_epoch: int = 0) -> str:
     settings = get_settings()
     return _create_token(
-        payload={"sub": user_id, "email": email, "type": "refresh"},
+        payload={"sub": user_id, "email": email, "type": "refresh", "authEpoch": auth_epoch},
         expires_delta=timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
     )
 
@@ -63,7 +63,7 @@ def create_password_reset_token(user_id: str, email: str) -> str:
     )
 
 
-def decode_token(token: str) -> Optional[Dict[str, str]]:
+def decode_token(token: str) -> Optional[Dict[str, Any]]:
     settings = get_settings()
     try:
         payload = jwt.decode(
@@ -76,3 +76,12 @@ def decode_token(token: str) -> Optional[Dict[str, str]]:
 
 def hash_token(token: str) -> str:
     return sha256(token.encode("utf-8")).hexdigest()
+
+
+def is_current_session(payload: dict, user) -> bool:
+    """An absent epoch is compatible only with an untouched pre-migration user."""
+    epoch = payload.get("authEpoch", 0)
+    return bool(
+        user and user.is_active and user.suspended_at is None
+        and type(epoch) is int and epoch == user.auth_epoch
+    )

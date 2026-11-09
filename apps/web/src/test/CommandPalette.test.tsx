@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandPalette } from "@core/palette/CommandPalette";
+import { invalidateVaultLifecycle } from "@core/crypto/vaultLifecycle";
 
 const mockSearchSecrets = vi.fn();
 const mockCreateProjectSecret = vi.fn();
@@ -102,6 +103,16 @@ describe("CommandPalette", () => {
     expect(mockSearchSecrets).not.toHaveBeenCalled();
   });
 
+  it("clears pasted secret state when vault locks", async () => {
+    const user = userEvent.setup();
+    const close = renderPalette();
+    const input = screen.getByLabelText(/Ara veya secret yapıştır/i);
+    await user.click(input);
+    await user.paste("SYNTHETIC_PASTED_SECRET");
+    act(() => invalidateVaultLifecycle());
+    expect(input).toHaveValue("");
+    expect(close).toHaveBeenCalled();
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();

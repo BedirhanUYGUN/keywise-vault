@@ -225,8 +225,7 @@ def create_user(
         is_active=True,
     )
     db.add(user)
-    db.commit()
-    db.refresh(user)
+    db.flush()
     return _user_to_dict(user)
 
 
@@ -238,18 +237,25 @@ def update_user(
     is_active: Optional[bool] = None,
     password: Optional[str] = None,
 ) -> Optional[Dict]:
-    user = get_user_by_id(db, user_id)
+    user = db.scalar(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True))
     if not user:
         return None
 
     if display_name is not None:
         user.display_name = display_name
     if is_active is not None:
+        if not is_active:
+            user.suspended_at = datetime.now(timezone.utc)
+            user.auth_epoch += 1
+            revoke_all_refresh_tokens_for_user(db, str(user.id))
+        else:
+            user.suspended_at = None
         user.is_active = is_active
     if password is not None:
         user.password_hash = get_password_hash(password)
+        user.auth_epoch += 1
+        revoke_all_refresh_tokens_for_user(db, str(user.id))
 
     db.add(user)
-    db.commit()
-    db.refresh(user)
+    db.flush()
     return _user_to_dict(user)

@@ -42,3 +42,6 @@ RUN chmod 0755 /etc/nginx/keywise
 USER 101
 
 EXPOSE 8080
+
+ARG GIT_COMMIT=development
+LABEL org.opencontainers.image.revision=${GIT_COMMIT}

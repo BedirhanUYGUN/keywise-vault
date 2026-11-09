@@ -10,9 +10,15 @@ Mevcut belge kategorileri:
 
 ## Runbook'lar (ek)
 
+- [`runbooks/security-package-2026-11-09.md`](runbooks/security-package-2026-11-09.md) — Yerel guvenlik paketi, kaynak butceleri, izole testler ve ayri yayin onayi kapisi
+- [`runbooks/security-package-validation-2026-11-09.md`](runbooks/security-package-validation-2026-11-09.md) — Paket regresyonlari, PostgreSQL/Nginx/geri alma kanitlari ve kalan yayin kapilari
+- [`runbooks/security-release-2026-11-09.md`](runbooks/security-release-2026-11-09.md) — Onayli yayin sirasi, mevcut korumadan gecis, imaj kimligi ve geri alma
+
 - [`runbooks/self-host-vps.md`](runbooks/self-host-vps.md) — Tek VPS'e tasima: kurulum, veri gocu, cutover, isletme (plan Faz 3)
 
 ## Mimari Karar Kayitlari (ADR)
+
+- [`adr/019-abuse-budgets-and-local-consumer-boundaries.md`](adr/019-abuse-budgets-and-local-consumer-boundaries.md) — Kaynak kabul siniri, askida oturum epoch'u, guvenli yerel tuketim ve kademeli Nginx modu
 
 - [`adr/000-sablon.md`](adr/000-sablon.md) — Yeni ADR icin sablon
 - [`adr/001-public-route-auth-bootstrap.md`](adr/001-public-route-auth-bootstrap.md)
