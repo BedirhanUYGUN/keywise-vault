@@ -29,3 +29,7 @@ HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD python -c "import urllib
 # and surface the error in logs, which is the correct behavior: we'd rather
 # fail loud than serve traffic against a schema the code can't read.
 CMD ["sh", "-c", "python scripts/migrate.py && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-4000} --proxy-headers --forwarded-allow-ips \"${FORWARDED_ALLOW_IPS:-127.0.0.1}\""]
+
+# Revision metadata is last so a new release preserves dependency build caches.
+ARG GIT_COMMIT=development
+LABEL org.opencontainers.image.revision=${GIT_COMMIT}

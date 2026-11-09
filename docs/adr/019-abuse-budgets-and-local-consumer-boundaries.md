@@ -65,8 +65,10 @@ payload'ları Python'a taşımaz; yine de büyüyen veritabanında ölçüm gere
 
 Migration 0022 ve 0023 eklemelidir. Canlı yayın öncesi mevcut kullanım,
 inaktif hesaplar, imaj/kaynak hash'leri ve koruma marker'ı yeniden ölçülür.
-Mevcut V1 korumanın yeni kaynaklara geçişi ayrı onaylı aktivasyon planıdır;
-yalnız renderer dosyasını değiştirerek veya marker'ı silerek geçiş yapılmaz.
+V1 renderer byte'ları korunur; V2 politika üretimi hash'i planla sabitlenen
+aktivasyon betiğindedir. Mevcut V1 korumanın V2 moduna geçişi, önceki marker ve
+policy hash'lerine bağlı açık `transition` işlemidir. Tarihsel journal yeniden
+hedeflenmez; güncel korumalı baseline yedeklenir. Marker silerek geçiş yapılmaz.
 Epoch bilmeyen eski uygulamaya dönüşte eski JWT'ler tekrar kabul edilebileceği
 için oturum iptali ve imzalama anahtarı rotasyonu ayrıca planlanmalıdır.
 

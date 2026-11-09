@@ -12,6 +12,7 @@ Mevcut belge kategorileri:
 
 - [`runbooks/security-package-2026-11-09.md`](runbooks/security-package-2026-11-09.md) — Yerel guvenlik paketi, kaynak butceleri, izole testler ve ayri yayin onayi kapisi
 - [`runbooks/security-package-validation-2026-11-09.md`](runbooks/security-package-validation-2026-11-09.md) — Paket regresyonlari, PostgreSQL/Nginx/geri alma kanitlari ve kalan yayin kapilari
+- [`runbooks/security-release-2026-11-09.md`](runbooks/security-release-2026-11-09.md) — Onayli yayin sirasi, mevcut korumadan gecis, imaj kimligi ve geri alma
 
 - [`runbooks/self-host-vps.md`](runbooks/self-host-vps.md) — Tek VPS'e tasima: kurulum, veri gocu, cutover, isletme (plan Faz 3)
 
