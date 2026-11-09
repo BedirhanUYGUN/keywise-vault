@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { invalidateVaultLifecycle } from "@core/crypto/vaultLifecycle";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ImportModal } from "@core/ui/ImportModal";
 
 const mockShowToast = vi.fn();
@@ -21,6 +22,32 @@ const defaultProps = {
 };
 
 describe("ImportModal", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("ignores a file read completed after vault lock", () => {
+    let finish!: () => void;
+    vi.stubGlobal("FileReader", class {
+      result = "API_KEY=SYNTHETIC_LATE_FILE";
+      onload: (() => void) | null = null;
+      readAsText() { finish = () => this.onload?.(); }
+    });
+    const { container } = render(<ImportModal {...defaultProps} />);
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: { files: [new File(["synthetic"], "example.env")] },
+    });
+    act(() => invalidateVaultLifecycle());
+    act(() => finish());
+    expect(screen.getByPlaceholderText(/API_KEY/)).toHaveValue("");
+  });
+  it("forgets pasted import content when vault locks", async () => {
+    const user = userEvent.setup();
+    render(<ImportModal {...defaultProps} />);
+    const input = screen.getByPlaceholderText(/API_KEY/);
+    await user.click(input);
+    await user.paste("API_KEY=SYNTHETIC_IMPORT_VALUE");
+    act(() => invalidateVaultLifecycle());
+    expect(input).toHaveValue("");
+    expect(defaultProps.onClose).toHaveBeenCalled();
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     mockImportPairs.mockResolvedValue({

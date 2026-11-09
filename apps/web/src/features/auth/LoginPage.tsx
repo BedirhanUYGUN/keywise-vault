@@ -19,6 +19,7 @@ export function LoginPage() {
   const redirectTo = nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : "/";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [legacyMigration, setLegacyMigration] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [resetEmail, setResetEmail] = useState("");
   const [showResetForm, setShowResetForm] = useState(false);
@@ -45,7 +46,8 @@ export function LoginPage() {
     }
 
     try {
-      await login(email.trim(), password);
+      if (legacyMigration) await login(email.trim(), password, { legacyMigration: true });
+      else await login(email.trim(), password);
       navigate(redirectTo, { replace: true });
     } catch (error) {
       if (error instanceof ApiError && error.code === "email_not_verified") {
@@ -68,6 +70,8 @@ export function LoginPage() {
           setErrorMessage(msg || "Giriş başarısız.");
         }
       }
+    } finally {
+      setPassword("");
     }
   };
 
@@ -175,6 +179,18 @@ export function LoginPage() {
                 autoComplete="current-password"
                 disabled={loading}
               />
+            </div>
+
+            <div className="space-y-2 text-sm">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={legacyMigration} onChange={(event) => setLegacyMigration(event.target.checked)} disabled={loading} />
+                Eski hesabımı taşıyorum
+              </label>
+              {legacyMigration && (
+                <p className="text-[var(--muted-foreground)]">
+                  Yalnız önceki sürüm hesabınız için seçin. Eski giriş doğrulaması için şifreniz sunucuya gönderilir; ardından tek şifre modeline geçiş tamamlanır.
+                </p>
+              )}
             </div>
 
             <Button type="submit" className="w-full" disabled={loading}>

@@ -241,11 +241,16 @@ def join_project_by_invite(db: Session, *, user: User, code: str) -> Project:
     if len(normalized) != INVITE_LENGTH:
         raise ValueError("Davet kodu geçersiz")
 
+    # Serialize this user's joins too: parallel invitations must not migrate one
+    # empty identity into two different tenants.
+    user = db.scalar(select(User).where(User.id == user.id).with_for_update().execution_options(populate_existing=True))
+    if user is None:
+        raise ValueError("Davet kodu geçersiz")
     invite = db.scalar(
         select(ProjectInvite).where(
             ProjectInvite.code_hash == _hash_invite_code(normalized),
             ProjectInvite.is_active.is_(True),
-        )
+        ).with_for_update().execution_options(populate_existing=True)
     )
     if not invite:
         raise ValueError("Davet kodu geçersiz")
@@ -257,12 +262,17 @@ def join_project_by_invite(db: Session, *, user: User, code: str) -> Project:
             expires_at = expires_at.replace(tzinfo=timezone.utc)
         if expires_at <= now:
             raise ValueError("Davet kodunun süresi dolmuş")
-    if invite.max_uses > 0 and invite.used_count >= invite.max_uses:
-        raise ValueError("Davet kodu kullanım sınırına ulaşmış")
-
     project = db.get(Project, invite.project_id)
     if not project:
         raise ValueError("Davetin bağlı olduğu proje bulunamadı")
+
+    existing = db.scalar(select(ProjectMember).where(
+        ProjectMember.project_id == invite.project_id, ProjectMember.user_id == user.id,
+    ))
+    if existing:
+        return project
+    if invite.max_uses > 0 and invite.used_count >= invite.max_uses:
+        raise ValueError("Davet kodu kullanım sınırına ulaşmış")
 
     # Kiraci siniri: bir kullanici tam olarak bir organizasyona aittir. Baska
     # bir organizasyona gecis, ancak mevcut hesap bombosken guvenlidir; aksi
@@ -283,15 +293,6 @@ def join_project_by_invite(db: Session, *, user: User, code: str) -> Project:
         user.account_type = AccountTypeEnum.company
         db.add(user)
         db.flush()
-
-    existing = db.scalar(
-        select(ProjectMember).where(
-            ProjectMember.project_id == invite.project_id,
-            ProjectMember.user_id == user.id,
-        )
-    )
-    if existing:
-        return project
 
     db.add(ProjectMember(project_id=invite.project_id, user_id=user.id, role=RoleEnum.viewer))
     grant_joined_viewer_access(db, invite.project_id, user.id)

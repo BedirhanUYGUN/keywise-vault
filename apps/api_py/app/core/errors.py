@@ -59,3 +59,15 @@ class ExternalServiceAppError(AppError):
     status_code = 502
     code = "EXTERNAL_SERVICE_ERROR"
     public_message = "Harici servis yanit vermedi."
+
+
+class ResourceStorageLimitAppError(AppError):
+    status_code = 413
+    code = "RESOURCE_STORAGE_LIMIT"
+    public_message = "Güvenli depolama sınırına ulaşıldı. Kayıtları azaltın veya yöneticiyle iletişime geçin."
+
+
+class ResourceWriteRateAppError(AppError):
+    status_code = 429
+    code = "RESOURCE_WRITE_RATE_LIMIT"
+    public_message = "Çok fazla kayıt değişikliği yapıldı. Bir dakika sonra tekrar deneyin."

@@ -23,6 +23,14 @@ export const copyFormatOptions: Array<{ value: CopyMode; label: string; helper: 
   { value: "node", label: "Node.js", helper: "process.env ataması" },
 ];
 
+const pythonKeywords = new Set("False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield".split(" "));
+
+function codeString(value: string) {
+  // JSON string escaping is also valid for a Python string literal. Escape
+  // line separators explicitly so copied assignments remain single-line.
+  return JSON.stringify(value).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+}
+
 export function getSecretReadErrorMessage(error: unknown) {
   const message = error instanceof Error ? error.message : "";
   if (
@@ -54,8 +62,13 @@ export function formatSecretSnippet(keyName: string, value: string, mode: CopyMo
   }
   if (mode === "env") return `${keyName}=${value}`;
   if (mode === "json") return JSON.stringify({ [keyName]: value }, null, 2);
-  if (mode === "python") return `${keyName} = "${value}"`;
-  if (mode === "node") return `process.env.${keyName} = "${value}";`;
+  if (mode === "python") {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(keyName) || pythonKeywords.has(keyName)) {
+      throw new Error("Python değişken adı geçersiz; JSON veya düz değer biçimini seçin.");
+    }
+    return `${keyName} = ${codeString(value)}`;
+  }
+  if (mode === "node") return `process.env[${JSON.stringify(keyName)}] = ${JSON.stringify(value)};`;
   return value;
 }
 

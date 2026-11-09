@@ -97,7 +97,31 @@ function onlyAutomaticContext(context: object): boolean {
     || (emptyAllowed.has(key) && (value === undefined || value === "" || (Array.isArray(value) && value.length === 0))));
 }
 
-async function raw<T>(path: string, init: RequestInit & { auth?: boolean } = {}): Promise<T> {
+function retryDelay(header: string | null, attempt: number): number {
+  if (header) {
+    const seconds = /^\d+(?:\.\d+)?$/.test(header.trim()) ? Number(header) : NaN;
+    const milliseconds = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header) - Date.now();
+    if (Number.isFinite(milliseconds)) return Math.max(250, milliseconds);
+  }
+  return 250 * 2 ** attempt;
+}
+
+function waitForRetry(milliseconds: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException("İstek iptal edildi.", "AbortError"));
+    const abort = () => {
+      clearTimeout(timer);
+      reject(new DOMException("İstek iptal edildi.", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolve();
+    }, milliseconds);
+    signal?.addEventListener("abort", abort, { once: true });
+  });
+}
+
+async function raw<T>(path: string, init: RequestInit & { auth?: boolean } = {}, rateAttempt = 0): Promise<T> {
   const { apiUrl } = readConfig();
   const headers: Record<string, string> = { "Content-Type": "application/json", ...(init.headers as Record<string, string>) };
   if (init.auth !== false) {
@@ -106,6 +130,18 @@ async function raw<T>(path: string, init: RequestInit & { auth?: boolean } = {})
     headers.Authorization = `Bearer ${s.accessToken}`;
   }
   const res = await fetch(apiUrl + path, { ...init, headers });
+  if (res.status === 429) {
+    const delay = retryDelay(res.headers.get("Retry-After"), rateAttempt);
+    await res.body?.cancel();
+    const method = (init.method ?? "GET").toUpperCase();
+    if ((method === "GET" || method === "HEAD") && rateAttempt < 2 && delay <= 5000) {
+      await waitForRetry(delay, init.signal);
+      return raw<T>(path, init, rateAttempt + 1);
+    }
+    // A proxy or application error body can contain reflected input. Never
+    // return it, and never automatically replay uncertain secret mutations.
+    throw new ApiError("Sunucu yoğun. Bir süre bekleyip yeniden deneyin; yazma işlemini tekrar göndermeden önce kayıt listesini kontrol edin.", 429);
+  }
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   let body: unknown = null;

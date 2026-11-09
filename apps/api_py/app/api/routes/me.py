@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_session, user_profile_response
@@ -152,7 +153,11 @@ def export_my_data(
 
     Kayit degerleri sifreli cikar: sunucu onlari zaten cozemez.
     """
-    return AccountService(db).export_data(user=user)
+    return StreamingResponse(
+        AccountService(db).iter_export_data(user=user),
+        media_type="application/json",
+        headers={"Content-Disposition": "attachment; filename=keywise-account.json", "Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.delete("/account")

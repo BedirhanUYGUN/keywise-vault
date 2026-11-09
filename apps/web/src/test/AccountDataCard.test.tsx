@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { invalidateVaultLifecycle } from "@core/crypto/vaultLifecycle";
 
 const mockExport = vi.fn();
 const mockDelete = vi.fn();
@@ -13,11 +14,15 @@ vi.mock("@core/api/client", () => ({
 }));
 
 vi.mock("@core/auth/AuthContext", () => ({
-  useAuth: () => ({ logout: mockLogout }),
+  useAuth: () => ({ logout: mockLogout, user: { email: "synthetic@keywise.test" } }),
 }));
 
 vi.mock("@core/ui/AppUiContext", () => ({
   useAppUi: () => ({ showToast: mockShowToast }),
+}));
+
+vi.mock("@core/crypto/vaultIdentity", () => ({
+  deriveCredentialKeys: vi.fn(async () => ({ authKey: "kw2.synthetic-delete-key" })),
 }));
 
 import { AccountDataCard } from "@features/settings/AccountDataCard";
@@ -31,7 +36,9 @@ describe("AccountDataCard", () => {
     // jsdom'da blob indirme yok; sadece cagrildigini dogruluyoruz.
     URL.createObjectURL = vi.fn(() => "blob:test");
     URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
   });
+  afterEach(() => vi.restoreAllMocks());
 
   it("verileri indirir", async () => {
     mockExport.mockResolvedValueOnce({ user: { email: "a@b.com" } });
@@ -62,6 +69,17 @@ describe("AccountDataCard", () => {
     expect(mockDelete).not.toHaveBeenCalled();
   });
 
+  it("kasa kilitlenince silme onayindaki parola temizlenir", async () => {
+    const user = userEvent.setup();
+    render(<AccountDataCard />);
+    await user.click(screen.getByRole("button", { name: /Hesabımı silmek istiyorum/i }));
+    const password = screen.getByLabelText(/şifrenizi girin/i);
+    await user.type(password, "synthetic-password");
+    invalidateVaultLifecycle();
+    await waitFor(() => expect(password).toHaveValue(""));
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
   it("sifre girilince siler ve oturumu kapatir", async () => {
     mockDelete.mockResolvedValueOnce({ deleted: true, projects: 1, secrets: 3 });
     const user = userEvent.setup();
@@ -72,7 +90,8 @@ describe("AccountDataCard", () => {
     await user.click(screen.getByRole("button", { name: /kalıcı olarak sil/i }));
 
     await waitFor(() => {
-      expect(mockDelete).toHaveBeenCalledWith("gizli123");
+      expect(mockDelete).toHaveBeenCalledWith("kw2.synthetic-delete-key");
+      expect(mockDelete).not.toHaveBeenCalledWith("gizli123");
       expect(mockLogout).toHaveBeenCalled();
     });
   });

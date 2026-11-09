@@ -8,6 +8,7 @@ import {
 } from "@core/api/client";
 import { encryptSecretValue } from "@core/crypto/vaultCrypto";
 import { getProjectVaultKey } from "@core/crypto/vaultSession";
+import { assertVaultGeneration, getVaultGeneration } from "@core/crypto/vaultLifecycle";
 import { formatSecretExport, type ImportSecretPair, type SecretExportRow } from "@core/crypto/secretTransfer";
 import { decodeSecretValue } from "@core/secrets/secretFields";
 import type { ProjectSummary } from "@core/api/client";
@@ -47,6 +48,7 @@ export function useProjectTransfer({
       tags: string[];
     }): Promise<ImportCommitResponse> => {
       if (!activeProject || !userId) throw new Error("Aktif proje bulunamadı.");
+      const generation = getVaultGeneration();
       const projectKey = await getProjectVaultKey(
         {
           projectId: activeProject.id,
@@ -55,13 +57,19 @@ export function useProjectTransfer({
         },
         requestVaultPassword,
       );
+      assertVaultGeneration(generation);
 
       let inserted = 0;
       let skipped = 0;
       let failed = 0;
-      for (const pair of params.pairs) {
+      for (const [index, pair] of params.pairs.entries()) {
+        if (generation !== getVaultGeneration()) {
+          failed += params.pairs.length - index;
+          break;
+        }
         try {
           const encryptedValue = await encryptSecretValue(pair.value, projectKey);
+          assertVaultGeneration(generation);
           await createProjectSecret({
             projectId: activeProject.id,
             payload: {
@@ -81,6 +89,10 @@ export function useProjectTransfer({
           });
           inserted += 1;
         } catch (error) {
+          if (generation !== getVaultGeneration()) {
+            failed += params.pairs.length - index;
+            break;
+          }
           // Yalnizca gercek cakismayi (409 = key zaten var) "atlandi" say. Diger
           // tum hatalar (network/encryption/validation/5xx) "failed" olur; aksi
           // halde sessizce kaybolan key'ler basariyla atlanmis gibi gorunur ve
@@ -110,6 +122,7 @@ export function useProjectTransfer({
   const buildClientSideExport = useCallback(
     async (params: { scope: "current" | "all"; env: Environment; format: "env" | "json"; tag?: string }) => {
       if (!activeProject || !userId) throw new Error("Aktif proje bulunamadı.");
+      const generation = getVaultGeneration();
       const environments = params.scope === "all" ? ALL_ENVIRONMENTS : [params.env];
       const rows: SecretExportRow[] = [];
       const skippedKeys: string[] = [];
@@ -128,9 +141,11 @@ export function useProjectTransfer({
             limit: 100,
             offset,
           });
+          assertVaultGeneration(generation);
           for (const secret of page.items) {
             try {
               const value = await readSecretValue(secret.id);
+              assertVaultGeneration(generation);
               if (decodeSecretValue(value).kind !== "single") {
                 structuredKeys.push(secret.keyName);
                 continue;
@@ -142,6 +157,7 @@ export function useProjectTransfer({
                 value,
               });
             } catch {
+              assertVaultGeneration(generation);
               // Tek bir eski/bozuk kayit tum export'u cokertmesin: bu key'i atla,
               // geri kalanini disari aktar ve atlananlari kullaniciya bildir.
               skippedKeys.push(secret.keyName);
@@ -151,6 +167,7 @@ export function useProjectTransfer({
           offset += page.limit;
         }
       }
+      assertVaultGeneration(generation);
 
       if (skippedKeys.length > 0) {
         const preview = skippedKeys.slice(0, 5).join(", ");

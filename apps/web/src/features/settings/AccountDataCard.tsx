@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Download, Trash2, TriangleAlert } from "lucide-react";
 import { deleteMyAccount, exportMyData } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
+import { deriveCredentialKeys } from "@core/crypto/vaultIdentity";
+import { assertVaultGeneration, getVaultGeneration, subscribeVaultLock } from "@core/crypto/vaultLifecycle";
 import { Button } from "@core/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/ui/Card";
 import { Input } from "@core/ui/Input";
@@ -15,7 +17,7 @@ import { useAppUi } from "@core/ui/AppUiContext";
  * islem kullanicinin kendi elinde olmali; destek talebine baglanmamali.
  */
 export function AccountDataCard() {
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
   const { showToast } = useAppUi();
 
   const [indiriliyor, setIndiriliyor] = useState(false);
@@ -23,6 +25,7 @@ export function AccountDataCard() {
   const [sifre, setSifre] = useState("");
   const [siliniyor, setSiliniyor] = useState(false);
   const [hata, setHata] = useState("");
+  useEffect(() => subscribeVaultLock(() => setSifre("")), []);
 
   const handleExport = async () => {
     setIndiriliyor(true);
@@ -46,16 +49,20 @@ export function AccountDataCard() {
   };
 
   const handleDelete = async () => {
-    if (!sifre.trim()) return;
+    if (!sifre.trim() || !user?.email) return;
+    const generation = getVaultGeneration();
     setSiliniyor(true);
     setHata("");
     try {
-      await deleteMyAccount(sifre);
+      const credentials = await deriveCredentialKeys(sifre, user.email);
+      assertVaultGeneration(generation);
+      await deleteMyAccount(credentials.authKey);
       // Hesap gitti; oturumu da kapatip giris ekranina donuyoruz.
       await logout();
     } catch (error) {
       if (error instanceof Error) setHata(error.message);
     } finally {
+      setSifre("");
       setSiliniyor(false);
     }
   };

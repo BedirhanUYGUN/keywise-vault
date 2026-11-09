@@ -19,6 +19,7 @@ from app.db.repositories.membership_repo import (
     remove_member_from_project,
     set_environment_access,
 )
+from app.db.repositories.organization_repo import organization_id_for_project
 from app.db.repositories.project_repo import (
     create_project,
     delete_project,
@@ -27,6 +28,7 @@ from app.db.repositories.project_repo import (
     update_project,
 )
 from app.services.policies import ProjectAccessPolicy
+from app.services.policies.resource_budget_policy import ResourceBudgetPolicy
 
 
 class ProjectService:
@@ -146,6 +148,8 @@ class ProjectService:
         project = self.db.get(Project, project_id)
         if not project:
             raise NotFoundAppError(public_message="Project not found")
+
+        ResourceBudgetPolicy(self.db).lock(organization_id_for_project(self.db, project_id))
 
         add_audit_event(
             self.db,

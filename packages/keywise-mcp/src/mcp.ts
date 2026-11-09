@@ -399,16 +399,17 @@ export async function startMcpServer(): Promise<void> {
       inputSchema: {
         query: z.string().describe("Anahtar adi / ad"),
         path: z.string().optional().describe("Hedef dosya veya dizin (varsayilan: kayittaki dosya adi)"),
+        overwrite: z.boolean().optional().describe("Yalnız kullanıcı mevcut dosyanın üzerine yazılmasını açıkça istediyse true"),
         cwd: z.string().optional().describe("Goreli yolun cozulecegi dizin"),
         project: projectSchema,
         env: envSchema,
       },
     },
-    async ({ query, path: target, cwd, project, env }) => {
+    async ({ query, path: target, cwd, project, env, overwrite }) => {
       try {
         const s = await findOne(query, { project: project ? (await resolveProject(project)).id : undefined, env: env ? resolveEnv(env) : undefined });
         const resolved = target && cwd ? `${cwd.replace(/[\/]+$/, "")}/${target}` : target;
-        const r = await writeSecretFile(s, resolved);
+        const r = await writeSecretFile(s, resolved, { overwrite });
         return text(`${r.fileName} (${r.size} bayt) -> ${r.path}`);
       } catch (err) {
         return fail(err);

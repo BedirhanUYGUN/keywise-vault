@@ -6,13 +6,27 @@ fonksiyonlari `db.flush()` ile veri tabanina yazimi tetikler ama transaction'i
 kapatmaz.
 """
 
-from datetime import datetime, timezone
 import json
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, cast
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.secret_search import public_context_values, search_keys
+from app.db.models import (
+    Environment,
+    EnvironmentAccess,
+    EnvironmentEnum,
+    Project,
+    ProjectMember,
+    RoleEnum,
+    Secret,
+    SecretNote,
+    SecretTag,
+    SecretVersion,
+    User,
+)
 from app.db.repositories.audit_repo import (
     get_secret_last_copied_at,
     get_secret_last_copied_map,
@@ -31,19 +45,6 @@ from app.db.repositories.membership_repo import (
     has_environment_export_access,
     has_environment_read_access,
     has_project_access,
-)
-from app.db.models import (
-    Environment,
-    EnvironmentAccess,
-    EnvironmentEnum,
-    Project,
-    ProjectMember,
-    RoleEnum,
-    Secret,
-    SecretNote,
-    SecretTag,
-    SecretVersion,
-    User,
 )
 
 
@@ -144,7 +145,8 @@ def list_secrets(
     )
 
     if project_slug:
-        query = query.where(Project.slug == project_slug)
+        project_id = resolve_project_id(db, project_slug)
+        query = query.where(Project.id == project_id)
     if env:
         query = query.where(Environment.name == env)
     normalized_provider = provider.strip().lower() if provider else ""
@@ -161,78 +163,30 @@ def list_secrets(
             ).exists()
         )
 
-    rows = db.execute(query.order_by(Secret.updated_at.desc())).all()
-
-    if not rows:
-        return {
-            "items": [],
-            "total": 0,
-            "limit": limit,
-            "offset": offset,
-            "hasMore": False,
-        }
-
-    accessible_prod_env_ids = set(
-        db.execute(
-            select(EnvironmentAccess.environment_id).where(
-                EnvironmentAccess.user_id == user_uuid,
-                EnvironmentAccess.can_read.is_(True),
-            )
-        ).scalars()
-    )
-
-    filtered_rows = []
+    # Authorization is a SQL predicate shared by count and page. Never fetch
+    # ciphertext for an inaccessible environment, even into temporary memory.
+    query = query.where(or_(
+        Environment.name != EnvironmentEnum.prod,
+        select(EnvironmentAccess.environment_id).where(
+            EnvironmentAccess.environment_id == Secret.environment_id,
+            EnvironmentAccess.user_id == user_uuid,
+            EnvironmentAccess.can_read.is_(True),
+        ).exists(),
+    ))
     normalized_host = host.strip().casefold() if host else ""
     normalized_permission = " ".join(permission.split()).casefold() if permission else ""
     normalized_resource = " ".join(resource.split()).casefold() if resource else ""
-    for secret, env_name, slug in rows:
-        if env_name == EnvironmentEnum.prod and secret.environment_id not in accessible_prod_env_ids:
-            continue
-        context = secret.context or {}
-        if normalized_host and context.get("host", "").casefold() != normalized_host:
-            continue
-        if normalized_permission and normalized_permission not in {
-            item.casefold() for item in context.get("permissions", [])
-        }:
-            continue
-        if normalized_resource and normalized_resource not in context.get("resource", "").casefold():
-            continue
-        filtered_rows.append((secret, env_name, slug))
-
-    # The existing access-aware pagination already materializes authorized rows.
-    # Search only explicit public values, never serialized JSON keys or ciphertext.
+    if normalized_host:
+        query = query.where(Secret.search_host == normalized_host)
+    if normalized_permission:
+        query = query.where(Secret.search_permissions.contains("\n" + normalized_permission + "\n", autoescape=True))
+    if normalized_resource:
+        query = query.where(Secret.search_resource.contains(normalized_resource, autoescape=True))
     normalized_q = " ".join(q.split()).casefold() if q else ""
-    if normalized_q and filtered_rows:
-        search_tags: Dict = {}
-        for secret_id, value in db.execute(
-            select(SecretTag.secret_id, SecretTag.tag).where(
-                SecretTag.secret_id.in_([secret.id for secret, _, _ in filtered_rows])
-            )
-        ):
-            search_tags.setdefault(secret_id, []).append(value)
-        filtered_rows = [
-            row for row in filtered_rows
-            if any(
-                normalized_q in " ".join(value.split()).casefold()
-                for value in [
-                    str(row[0].id), row[0].name, row[0].provider, row[0].key_name,
-                    *search_tags.get(row[0].id, []),
-                    *_public_context_search_values(row[0].context or {}),
-                ]
-            )
-        ]
-
-    if not filtered_rows:
-        return {
-            "items": [],
-            "total": 0,
-            "limit": limit,
-            "offset": offset,
-            "hasMore": False,
-        }
-
-    total = len(filtered_rows)
-    page_rows = filtered_rows[offset : offset + limit]
+    if normalized_q:
+        query = query.where(Secret.search_document.contains(normalized_q, autoescape=True))
+    total = db.scalar(select(func.count()).select_from(query.with_only_columns(Secret.id).order_by(None).subquery())) or 0
+    page_rows = db.execute(query.order_by(Secret.updated_at.desc(), Secret.id.desc()).limit(limit).offset(offset)).all()
     if not page_rows:
         return {
             "items": [],
@@ -306,11 +260,16 @@ def list_secrets(
 
 
 def _public_context_search_values(context: Dict) -> List[str]:
-    values = [context.get(key, "") for key in ("description", "resource", "serverName", "host")]
-    values.extend(context.get("permissions", []))
-    for project in context.get("hostedProjects", []):
-        values.extend(project.get(key, "") for key in ("name", "path", "url"))
-    return values
+    return public_context_values(context)
+
+
+def _refresh_search_keys(db: Session, secret: Secret) -> None:
+    tags = list(db.scalars(select(SecretTag.tag).where(SecretTag.secret_id == secret.id)))
+    keys = search_keys(record_id=secret.id, name=secret.name, provider=secret.provider,
+                       key_name=secret.key_name, context=secret.context or {}, tags=tags)
+    for field, value in keys.items():
+        setattr(secret, field, value)
+    db.flush()
 
 
 def get_secret_for_user(db: Session, user_id: str, secret_id: str) -> Optional[Secret]:
@@ -530,6 +489,7 @@ def create_secret(db: Session, user_id: str, project_slug: str, payload: Dict) -
         )
     )
     db.flush()
+    _refresh_search_keys(db, secret)
 
     env_name = db.scalar(
         select(Environment.name).where(Environment.id == secret.environment_id)
@@ -608,6 +568,7 @@ def update_secret(
 
     db.add(secret)
     db.flush()
+    _refresh_search_keys(db, secret)
 
     env_name = db.scalar(
         select(Environment.name).where(Environment.id == secret.environment_id)

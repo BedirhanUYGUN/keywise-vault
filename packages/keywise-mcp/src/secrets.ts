@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isIP } from "node:net";
 import { fileURLToPath } from "node:url";
 import spawnCommand from "cross-spawn";
 import {
@@ -534,14 +535,22 @@ export async function openSshSession(
   } = {},
 ): Promise<SshSessionResult> {
   const fields = await readStructuredFields(secret, "ssh");
-  const host = fields.host?.trim();
+  const rawHost = fields.host?.trim() ?? "";
+  const host = rawHost.startsWith("[") && rawHost.endsWith("]") ? rawHost.slice(1, -1) : rawHost;
   const user = fields.user?.trim();
-  if (!host || !user) throw new Error(`${secret.keyName}: sunucu ve kullanici alanlari dolu olmali.`);
+  const hostname = host.endsWith(".") ? host.slice(0, -1) : host;
+  // Preserve local SSH Host aliases (including underscores), as well as DNS
+  // and IP destinations. Option/shell/control characters are never names.
+  const validHost = isIP(host) !== 0 || /^[a-z0-9_][a-z0-9_.-]{0,252}$/i.test(hostname);
   const port = fields.port?.trim() || "22";
+  if (!validHost || !user || user.length > 255 || user.startsWith("-") || !/^[\p{L}\p{N}_.@\\-]+\$?$/u.test(user)
+      || !/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
+    throw new Error("SSH sunucu, kullanıcı veya port alanı geçersiz.");
+  }
   const target = `${user}@${host}`;
   const clipboardSeconds = opts.clipboardSeconds ?? 30;
 
-  const args = ["-p", port];
+  const args = ["-p", port, "-l", user];
   let keyFile: string | null = null;
   let auth: "key" | "password" = "password";
 
@@ -565,7 +574,7 @@ export async function openSshSession(
   }
 
   // ssh secenekleri -> hedef -> uzak komut. Hedeften sonrasi uzak kabuga gider.
-  args.push(...(opts.extraArgs ?? []), target, ...(opts.remoteCommand ?? []));
+  args.push(...(opts.extraArgs ?? []), "--", host, ...(opts.remoteCommand ?? []));
 
   try {
     let output = "";
@@ -710,17 +719,46 @@ function guessMimeType(fileName: string): string {
 export async function writeSecretFile(
   secret: SecretMeta,
   target?: string,
+  opts: { overwrite?: boolean } = {},
 ): Promise<{ path: string; fileName: string; size: number }> {
   const decoded = decodeSecretValue(await readValue(secret));
   if (decoded.kind !== "file") {
     throw new Error(`${secret.keyName} bir dosya sirri degil; ${decoded.kind === "fields" ? "kw get -f <alan>" : "kw get"} kullanin.`);
   }
+  const name = decoded.file.name;
+  // The producer may be another project member. Validate at the OS boundary,
+  // including Windows forms even when this client runs on Unix.
+  if (!name || name === "." || name === ".." || /[<>:"/\\|?*\u0000-\u001f\u007f]/.test(name)
+      || /[. ]$/.test(name) || /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(name)) {
+    throw new Error("Kayıttaki dosya adı geçersiz.");
+  }
   const bytes = Buffer.from(decoded.file.data, "base64");
+  if (bytes.length > MAX_FILE_SECRET_BYTES || bytes.toString("base64") !== decoded.file.data) {
+    throw new Error("Dosya içeriği veya boyutu geçersiz.");
+  }
   const resolved = target ? path.resolve(target) : path.resolve(decoded.file.name);
   const abs = fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()
-    ? path.join(resolved, decoded.file.name)
+    ? path.join(resolved, name)
     : resolved;
-  fs.writeFileSync(abs, bytes, { mode: 0o600 });
+  if (opts.overwrite && fs.existsSync(abs) && fs.lstatSync(abs).isSymbolicLink()) {
+    throw new Error("Hedef dosya bir bağlantı olamaz.");
+  }
+  try {
+    const flags = opts.overwrite
+      ? fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | (fs.constants.O_NOFOLLOW ?? 0)
+      : "wx";
+    const descriptor = fs.openSync(abs, flags, 0o600);
+    try {
+      fs.writeFileSync(descriptor, bytes);
+    } finally {
+      fs.closeSync(descriptor);
+    }
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") {
+      throw new Error("Hedef dosya mevcut. Üzerine yazmak için açıkça overwrite seçin.");
+    }
+    throw new Error("Dosya yazılamadı. Hedef yolu ve izinleri kendi terminalinizden kontrol edin.");
+  }
   return { path: abs, fileName: decoded.file.name, size: bytes.length };
 }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { fetchSecretVersions } from "@core/api/client";
+import { subscribeVaultLock } from "@core/crypto/vaultLifecycle";
 import { upgradeLegacySecret } from "@core/secrets/upgradeLegacySecret";
 import type { Secret, SecretVersion } from "@core/types";
 
@@ -37,6 +38,11 @@ export function useSecretDetailState({
   const [versions, setVersions] = useState<SecretVersion[]>([]);
   const [loadingVersions, setLoadingVersions] = useState(false);
   const [upgrading, setUpgrading] = useState(false);
+
+  useEffect(() => subscribeVaultLock(() => {
+    setEditForm((previous) => ({ ...previous, value: "", fields: {} }));
+    setMode("detail");
+  }), []);
 
   // Secim degistiginde duzenleme formu secili kayitla eslesir.
   useEffect(() => {

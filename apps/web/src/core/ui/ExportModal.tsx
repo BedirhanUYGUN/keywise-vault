@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { assertVaultGeneration, getVaultGeneration, subscribeVaultLock } from "@core/crypto/vaultLifecycle";
 import type { Environment } from "../types";
 import { useAppUi } from "./AppUiContext";
 import { Modal } from "./Modal";
@@ -65,14 +66,18 @@ export function ExportModal({
 
   const needsProdConfirm = (scope === "current" && activeEnv === "prod") || scope === "all";
 
-  const resetState = () => {
+  const resetState = useCallback(() => {
     setScope(initialScope);
     setFormat("env");
     setSelectedTag("all");
     setErrorMessage("");
     setProdConfirmed(false);
     setLoading(false);
-  };
+  }, [initialScope]);
+  useEffect(() => subscribeVaultLock(() => {
+    resetState();
+    onClose();
+  }), [onClose, resetState]);
 
   const handleClose = () => {
     resetState();
@@ -89,6 +94,7 @@ export function ExportModal({
   };
 
   const handleCopyToClipboard = async () => {
+    const generation = getVaultGeneration();
     if (needsProdConfirm && !prodConfirmed) {
       setErrorMessage("Prod ortamini iceren aktarim icin onay gereklidir.");
       return;
@@ -97,6 +103,7 @@ export function ExportModal({
       setLoading(true);
       setErrorMessage("");
       const payload = await buildExport();
+      assertVaultGeneration(generation);
       await copyWithTimer({
         value: payload,
         successMessage: `${format.toUpperCase()} disari aktarim panoya kopyalandi`,
@@ -110,6 +117,7 @@ export function ExportModal({
   };
 
   const handleDownloadFile = async () => {
+    const generation = getVaultGeneration();
     if (needsProdConfirm && !prodConfirmed) {
       setErrorMessage("Prod ortamini iceren aktarim icin onay gereklidir.");
       return;
@@ -118,6 +126,7 @@ export function ExportModal({
       setLoading(true);
       setErrorMessage("");
       const payload = await buildExport();
+      assertVaultGeneration(generation);
       const fileName = buildFileName(projectName, scope, activeEnv, format);
       const mimeType = format === "env" ? "text/plain" : "application/json";
       downloadAsFile(payload, fileName, mimeType);

@@ -85,12 +85,23 @@ def test_all_token_purposes_round_trip_keep_expiry_and_unique_jti(token_settings
     second = security.decode_token(creator(USER_ID, EMAIL))
     after = int(time.time())
     assert (first is not None and second is not None) is True
-    assert (set(first) == {"sub", "email", "type", "exp", "jti"}) is True
+    expected_claims = {"sub", "email", "type", "exp", "jti"}
+    if purpose in {"access", "refresh"}:
+        expected_claims.add("authEpoch")
+        assert (type(first["authEpoch"]) is int and first["authEpoch"] == 0) is True
+        assert (type(second["authEpoch"]) is int and second["authEpoch"] == 0) is True
+    assert (set(first) == expected_claims and set(second) == expected_claims) is True
     assert (first["sub"] == USER_ID and first["email"] == EMAIL and first["type"] == purpose) is True
     assert (isinstance(first["jti"], str) and len(first["jti"]) == 32) is True
     assert (first["jti"] != second["jti"]) is True
     duration = getattr(token_settings, lifetime_field) * multiplier
     assert (before + duration <= first["exp"] <= after + duration) is True
+
+
+@pytest.mark.parametrize("creator", [security.create_access_token, security.create_refresh_token])
+def test_session_tokens_preserve_explicit_auth_epoch(token_settings, creator):
+    claims = security.decode_token(creator(USER_ID, EMAIL, auth_epoch=7))
+    assert (type(claims["authEpoch"]) is int and claims["authEpoch"] == 7) is True
 
 
 @pytest.mark.parametrize("case", ["expired", "tampered", "wrong_key", "unsigned", "wrong_algorithm", "malformed", "bad_base64", "non_object"])

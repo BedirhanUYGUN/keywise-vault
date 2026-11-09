@@ -1,8 +1,9 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { changeCredentials } from "@core/api/client";
 import { validatePasswordStrength } from "@core/auth/passwordRules";
 import { prepareCredentialChange, rotateRecoveryKey } from "@core/crypto/vaultSession";
+import { getVaultGeneration, subscribeVaultLock } from "@core/crypto/vaultLifecycle";
 import { Button } from "@core/ui/Button";
 import { Input } from "@core/ui/Input";
 import { Modal } from "@core/ui/Modal";
@@ -21,10 +22,23 @@ function SecurityForm({ model: m, kind }: { model: SettingsModel; kind: "passwor
   const [repeated, setRepeated] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [invalidated, setInvalidated] = useState(false);
+  const generation = useRef(getVaultGeneration());
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    const unsubscribe = subscribeVaultLock(() => {
+      setPassword(""); setNewPassword(""); setRepeated(""); setError("");
+      setBusy(false); setInvalidated(true);
+    });
+    return () => { mounted.current = false; unsubscribe(); };
+  }, []);
+  const current = () => mounted.current && generation.current === getVaultGeneration();
   const passwordChange = kind === "password";
   const title = passwordChange ? "Giriş şifreni değiştir" : kind === "recovery" ? "Yeni kurtarma anahtarı" : "Kasa kilidini aç";
   const action = passwordChange ? "Şifreyi güncelle" : kind === "recovery" ? "Yeni anahtarı üret" : "Kilidi aç";
   const submit = async () => {
+    if (!current()) return;
     setError("");
     if (passwordChange) {
       if (newPassword !== repeated) { setError("Yeni şifreler eşleşmiyor."); return; }
@@ -36,22 +50,28 @@ function SecurityForm({ model: m, kind }: { model: SettingsModel; kind: "passwor
     try {
       if (passwordChange) {
         const prepared = await prepareCredentialChange({ currentPassword: password, newPassword });
+        if (!current()) return;
         await changeCredentials({ currentPassword: prepared.currentAuthKey, newPassword: prepared.newAuthKey, vaultProfile: prepared.profile });
+        if (!current()) return;
         m.showToast("Şifren değiştirildi. Kasa erişimin korundu; diğer oturumların yenileme yetkisi kaldırıldı.", "success");
         void m.loadSessions(); void m.loadVault();
       } else if (kind === "recovery") {
         const key = await rotateRecoveryKey(password);
+        if (!current()) return;
         m.setRecoveryKit(key); void m.loadVault();
       } else {
         await m.unlockVault(password);
+        if (!current()) return;
         m.showToast("Kasa kilidi açıldı.", "success");
       }
       setPassword(""); setNewPassword(""); setRepeated(""); m.setModal(null);
     } catch (cause) {
+      if (!current()) return;
       const message = cause instanceof Error ? cause.message : "İşlem tamamlanamadı. Yeniden dene.";
       setError(message === "Vault anahtarı geçersiz." ? (passwordChange ? "Mevcut şifre hatalı." : "Şifre hatalı.") : message);
-    } finally { setBusy(false); }
+    } finally { if (current()) setBusy(false); }
   };
+  if (invalidated) return null;
   return <Modal open title={title} busy={busy} onClose={() => m.setModal(null)}>
     <form className="space-y-4" onSubmit={e => { e.preventDefault(); if (!busy) void submit(); }}>
       <p className="text-sm leading-6 text-[var(--muted-foreground)]">{passwordChange ? "Giriş ve kasa kilidi için kullandığın tek şifreyi değiştirirsin. Kayıtlarına erişimin korunur. Diğer oturumların yeniden giriş yapması gerekir." : kind === "recovery" ? "Giriş şifrenle doğrula. Yeni anahtar üretildiği anda önceki kurtarma anahtarın geçersiz olur. Yeni anahtarı bir sonraki adımda güvenli bir yere kaydet." : "Keywise’a giriş yaparken kullandığın şifreyi gir. Kayıtların bu tarayıcıda açılacak."}</p>

@@ -31,6 +31,7 @@ from app.db.models import (
     User,
 )
 from app.db.repositories.users_repo import get_user_by_email
+from app.db.repositories.users_repo import revoke_all_refresh_tokens_for_user
 from app.schemas.auth import (
     RegisterOut,
     RegisterPurposeEnum,
@@ -198,7 +199,7 @@ def register_with_profile(
 
     existing = get_user_by_email(db, email)
     if existing:
-        if not existing.is_active:
+        if not existing.is_active and existing.suspended_at is None:
             existing.password_hash = get_password_hash(payload.password)
             existing.display_name = display_name
             existing.is_active = True
@@ -209,6 +210,8 @@ def register_with_profile(
             # tetiklesin ve login dogrulanana kadar bloke kalsin.
             existing.email_verified = False
             existing.email_verified_at = None
+            existing.auth_epoch += 1
+            revoke_all_refresh_tokens_for_user(db, str(existing.id))
             db.add(existing)
             db.flush()
             user = existing

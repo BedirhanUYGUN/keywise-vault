@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { assertVaultGeneration, getVaultGeneration, subscribeVaultLock } from "@core/crypto/vaultLifecycle";
 import type { ImportCommitResponse } from "../api/client";
 import { parseSecretImportContent, type ImportSecretPair } from "../crypto/secretTransfer";
 import type { Environment, SecretType } from "../types";
@@ -48,12 +49,15 @@ export function ImportModal({
   const [errorMessage, setErrorMessage] = useState("");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const fileReadEpoch = useRef(0);
   const preview = useMemo(
     () => (content.trim() ? parseSecretImportContent(content) : null),
     [content],
   );
 
   const resetState = useCallback(() => {
+    fileReadEpoch.current += 1;
+    if (fileInputRef.current) fileInputRef.current.value = "";
     setPhase("input");
     setEnv(activeEnv);
     setContent("");
@@ -63,22 +67,29 @@ export function ImportModal({
   }, [activeEnv]);
 
   useEffect(() => {
-    if (open) resetState();
+    resetState();
   }, [open, resetState]);
+  useEffect(() => subscribeVaultLock(() => { resetState(); onClose(); }), [onClose, resetState]);
 
   const handleClose = () => {
     resetState();
     onClose();
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const readFile = (file: File) => {
+    const generation = getVaultGeneration();
+    const epoch = ++fileReadEpoch.current;
     const reader = new FileReader();
     reader.onload = () => {
+      if (generation !== getVaultGeneration() || epoch !== fileReadEpoch.current) return;
       if (typeof reader.result === "string") setContent(reader.result);
     };
     reader.readAsText(file);
+  };
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    readFile(file);
     e.target.value = "";
   };
 
@@ -86,14 +97,11 @@ export function ImportModal({
     e.preventDefault();
     const file = e.dataTransfer.files[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") setContent(reader.result);
-    };
-    reader.readAsText(file);
+    readFile(file);
   };
 
   const handleCommit = async () => {
+    const generation = getVaultGeneration();
     if (!preview || preview.pairs.length === 0) {
       setErrorMessage("İçeri aktarılacak key bulunamadı.");
       return;
@@ -110,6 +118,7 @@ export function ImportModal({
         conflictStrategy: "skip",
         tags: ["imported"],
       });
+      assertVaultGeneration(generation);
       setSummary(result);
       setPhase("result");
       onImported();

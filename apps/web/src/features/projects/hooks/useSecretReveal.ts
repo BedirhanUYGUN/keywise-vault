@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { revealSecretValue, trackCopyEvent } from "@core/api/client";
 import { decryptSecretValue } from "@core/crypto/vaultCrypto";
 import { getProjectVaultKey } from "@core/crypto/vaultSession";
+import { assertVaultGeneration, getVaultGeneration, subscribeVaultLock, VaultLockedError } from "@core/crypto/vaultLifecycle";
 import type { Secret } from "@core/types";
 import type { UnlockPromptState } from "@core/vault/UnlockPromptModal";
 
@@ -49,6 +50,16 @@ export function useSecretReveal({
   const [showPlainValue, setShowPlainValue] = useState(false);
   const [isRevealing, setIsRevealing] = useState(false);
   const [copyingSecret, setCopyingSecret] = useState(false);
+  const autoRevealBlocked = useRef(false);
+
+  useEffect(() => subscribeVaultLock(() => {
+    autoRevealBlocked.current = true;
+    setRevealedValue(null);
+    setShowPlainValue(false);
+    setIsRevealing(false);
+    setCopyingSecret(false);
+    setUnlockPrompt((current) => { current?.resolve(null); return null; });
+  }), []);
 
   const requestVaultPassword = useCallback(
     () =>
@@ -78,13 +89,18 @@ export function useSecretReveal({
 
   const readSecretValue = useCallback(
     async (secretId: string) => {
+      const generation = getVaultGeneration();
       const revealed = await revealSecretValue({ secretId });
+      assertVaultGeneration(generation);
       if (revealed.encryptionMode === "client" && revealed.encryptedValue) {
         const projectKey = await getProjectVaultKey(
           { projectId: revealed.projectId, userId: userId ?? "", allowCreate: false },
           requestVaultPassword,
         );
-        return decryptSecretValue(revealed.encryptedValue, projectKey);
+        assertVaultGeneration(generation);
+        const value = await decryptSecretValue(revealed.encryptedValue, projectKey);
+        assertVaultGeneration(generation);
+        return value;
       }
       if (revealed.value) {
         throw new Error(LEGACY_SECRET_REVEAL_MESSAGE);
@@ -97,9 +113,11 @@ export function useSecretReveal({
   const copySecret = useCallback(
     async (secret: Secret, mode: CopyMode) => {
       if (!userId) return;
+      const generation = getVaultGeneration();
       setCopyingSecret(true);
       try {
         const value = await readSecretValue(secret.id);
+        assertVaultGeneration(generation);
         await copyWithTimer({
           value: formatSecretSnippet(secret.keyName, value, mode),
           successMessage: `${secret.keyName} panoya kopyalandı`,
@@ -108,7 +126,7 @@ export function useSecretReveal({
           },
         });
       } catch (error) {
-        onError(getSecretReadErrorMessage(error));
+        if (!(error instanceof VaultLockedError)) onError(getSecretReadErrorMessage(error));
       } finally {
         setCopyingSecret(false);
       }
@@ -118,6 +136,8 @@ export function useSecretReveal({
 
   const toggleReveal = useCallback(async () => {
     if (!selectedSecret) return;
+    const generation = getVaultGeneration();
+    autoRevealBlocked.current = false;
     if (showPlainValue) {
       setShowPlainValue(false);
       return;
@@ -125,10 +145,11 @@ export function useSecretReveal({
     setIsRevealing(true);
     try {
       const value = await readSecretValue(selectedSecret.id);
+      assertVaultGeneration(generation);
       setRevealedValue(value);
       setShowPlainValue(true);
     } catch (error) {
-      onError(getSecretReadErrorMessage(error));
+      if (!(error instanceof VaultLockedError)) onError(getSecretReadErrorMessage(error));
     } finally {
       setIsRevealing(false);
     }
@@ -138,12 +159,14 @@ export function useSecretReveal({
   useEffect(() => {
     setRevealedValue(null);
     setShowPlainValue(false);
+    autoRevealBlocked.current = false;
   }, [selectedSecret]);
 
   // "Degerleri maskeleme" tercihi kapaliysa modal acilinca deger otomatik acilir.
   useEffect(() => {
     if (!selectedSecret || !modalOpen) return;
     if (maskValues) return;
+    if (autoRevealBlocked.current) return;
     if (showPlainValue || isRevealing) return;
     void toggleReveal();
   }, [selectedSecret, modalOpen, maskValues, showPlainValue, isRevealing, toggleReveal]);

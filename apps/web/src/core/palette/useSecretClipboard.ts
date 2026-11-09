@@ -3,6 +3,7 @@ import { revealSecretValue, trackCopyEvent } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
 import { decryptSecretValue } from "@core/crypto/vaultCrypto";
 import { getProjectVaultKey } from "@core/crypto/vaultSession";
+import { assertVaultGeneration, getVaultGeneration } from "@core/crypto/vaultLifecycle";
 import type { Secret } from "@core/types";
 import { useAppUi } from "@core/ui/AppUiContext";
 
@@ -20,13 +21,18 @@ export function useSecretClipboard(promptUnlockPassword: () => Promise<string | 
 
   const readValue = useCallback(
     async (secret: Pick<Secret, "id">) => {
+      const generation = getVaultGeneration();
       const revealed = await revealSecretValue({ secretId: secret.id });
+      assertVaultGeneration(generation);
       if (revealed.encryptionMode === "client" && revealed.encryptedValue) {
         const projectKey = await getProjectVaultKey(
           { projectId: revealed.projectId, userId: user?.id ?? "", allowCreate: false },
           promptUnlockPassword,
         );
-        return decryptSecretValue(revealed.encryptedValue, projectKey);
+        assertVaultGeneration(generation);
+        const value = await decryptSecretValue(revealed.encryptedValue, projectKey);
+        assertVaultGeneration(generation);
+        return value;
       }
       throw new Error(LEGACY_SECRET_MESSAGE);
     },
@@ -35,7 +41,9 @@ export function useSecretClipboard(promptUnlockPassword: () => Promise<string | 
 
   const copyValue = useCallback(
     async (secret: Pick<Secret, "id" | "keyName" | "projectId">) => {
+      const generation = getVaultGeneration();
       const value = await readValue(secret);
+      assertVaultGeneration(generation);
       await copyWithTimer({
         value,
         successMessage: `${secret.keyName} panoya kopyalandı`,

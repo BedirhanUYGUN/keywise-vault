@@ -303,4 +303,47 @@ describe("vaultSession (zkn-v2)", () => {
     expect(getVaultStatus()).toBe("locked");
     expect(listener).toHaveBeenCalledWith("locked");
   });
+
+  it("does not finish an old profile unlock after a lock", async () => {
+    const identity = await createVaultIdentityWithKey(credentials.vaultKey, credentials.kdf);
+    let resolveProfile!: (value: unknown) => void;
+    mockFetchVaultProfile.mockImplementationOnce(() => new Promise((resolve) => { resolveProfile = resolve; }));
+    const pending = establishVaultSession(credentials);
+    void pending.catch(() => undefined);
+    lockVault();
+    resolveProfile({ configured: true, ...identity.profile });
+    await expect(pending).rejects.toBeInstanceOf(VaultLockedError);
+    expect(getVaultStatus()).toBe("locked");
+  });
+
+  it("does not cache or return a project key whose read finishes after lock", async () => {
+    const identity = await seedUnlockedV2();
+    const wrapped = await wrapProjectVaultKey(await generateProjectVaultKey(), identity.profile.publicKey);
+    let resolveRead!: (value: unknown) => void;
+    let started!: () => void;
+    const called = new Promise<void>((resolve) => { started = resolve; });
+    mockFetchMyProjectVaultKey.mockImplementationOnce(() => { started(); return new Promise((resolve) => { resolveRead = resolve; }); });
+    const pending = getProjectVaultKey({ projectId: "late", userId: "u1", allowCreate: false });
+    void pending.catch(() => undefined);
+    await called;
+    lockVault();
+    resolveRead({ encryptedProjectKey: wrapped });
+    await expect(pending).rejects.toBeInstanceOf(VaultLockedError);
+    await expect(getProjectVaultKey({ projectId: "late", userId: "u1", allowCreate: false })).rejects.toBeInstanceOf(VaultLockedError);
+    expect(getVaultStatus()).toBe("locked");
+  });
+
+  it("cancels a pending password prompt when another lock arrives", async () => {
+    let resolvePassword!: (value: string) => void;
+    let started!: () => void;
+    const called = new Promise<void>((resolve) => { started = resolve; });
+    const prompt = vi.fn(() => { started(); return new Promise<string>((resolve) => { resolvePassword = resolve; }); });
+    const pending = getProjectVaultKey({ projectId: "late", userId: "u1", allowCreate: false }, prompt);
+    void pending.catch(() => undefined);
+    await called;
+    lockVault();
+    resolvePassword(PASSWORD);
+    await expect(pending).rejects.toBeInstanceOf(VaultLockedError);
+    expect(mockFetchVaultProfile).not.toHaveBeenCalled();
+  });
 });

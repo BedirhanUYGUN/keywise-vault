@@ -57,7 +57,15 @@ function runTx<T>(
     (db) =>
       new Promise<T>((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, mode);
-        const request = op(tx.objectStore(STORE_NAME));
+        let request: IDBRequest<T>;
+        try {
+          request = op(tx.objectStore(STORE_NAME));
+        } catch (error) {
+          tx.abort();
+          db.close();
+          reject(error);
+          return;
+        }
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error ?? new Error("IndexedDB işlemi başarısız."));
         tx.oncomplete = () => db.close();
@@ -70,8 +78,8 @@ export async function persistVaultRecord(params: {
   userId: string;
   privateKey: CryptoKey;
   publicKey: JsonWebKey;
-}): Promise<boolean> {
-  if (!hasIndexedDb()) return false;
+}, isCurrent: () => boolean = () => true): Promise<boolean> {
+  if (!hasIndexedDb() || !isCurrent()) return false;
   try {
     const deviceKey = await crypto.subtle.generateKey(
       { name: "AES-GCM", length: 256 },
@@ -97,7 +105,11 @@ export async function persistVaultRecord(params: {
       savedAt: now,
       lastActivity: now,
     };
-    await runTx("readwrite", (store) => store.put(record));
+    if (!isCurrent()) return false;
+    await runTx("readwrite", (store) => {
+      if (!isCurrent()) throw new Error("Vault işlemi iptal edildi.");
+      return store.put(record);
+    });
     return true;
   } catch {
     return false;
@@ -133,15 +145,18 @@ export async function decryptVaultRecord(record: PersistedVaultRecord): Promise<
   );
 }
 
-export async function touchVaultRecord(): Promise<void> {
-  if (!hasIndexedDb()) return;
+export async function touchVaultRecord(isCurrent: () => boolean = () => true): Promise<void> {
+  if (!hasIndexedDb() || !isCurrent()) return;
   try {
     const record = (await runTx("readonly", (store) => store.get(RECORD_ID))) as
       | PersistedVaultRecord
       | undefined;
-    if (!record) return;
+    if (!record || !isCurrent()) return;
     record.lastActivity = Date.now();
-    await runTx("readwrite", (store) => store.put(record));
+    await runTx("readwrite", (store) => {
+      if (!isCurrent()) throw new Error("Vault işlemi iptal edildi.");
+      return store.put(record);
+    });
   } catch {
     // Kalicilik en-iyi-caba; hata vault'u kilitlemez.
   }

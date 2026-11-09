@@ -9,8 +9,10 @@ Servis HTTPException firlatmaz; domain exception (`AppError` ailesi) firlatir
 ve FastAPI exception handler bu hatalari HTTP yanitlarina cevirir.
 """
 
+from contextlib import contextmanager
 from typing import Dict, List, Optional
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -20,21 +22,24 @@ from app.core.errors import (
     NotFoundAppError,
     ValidationAppError,
 )
+from app.db.models import Environment, Secret
 from app.db.repositories.audit_repo import add_audit_event
+from app.db.repositories.domain_repo import LegacySecretMigrationRequired, resolve_project_slug
 from app.db.repositories.organization_repo import organization_id_for_project
-from app.services.policies import QuotaPolicy
-from app.db.repositories.domain_repo import LegacySecretMigrationRequired
 from app.db.repositories.secret_repo import (
     create_secret,
     delete_secret,
     get_legacy_secret_value_for_upgrade,
+    get_secret_for_user,
     get_secret_value,
     list_secret_versions,
     list_secrets,
     restore_secret_version,
     update_secret,
 )
-
+from app.services.policies import QuotaPolicy
+from app.services.policies.project_access_policy import ProjectAccessPolicy
+from app.services.policies.resource_budget_policy import ResourceBudgetPolicy
 
 # (environment_id, key_name) benzersizligi: normalizasyon sonrasi iki kayit ayni
 # ada dusebilir. 500 yerine net bir 409 don.
@@ -44,6 +49,31 @@ _DUPLICATE_KEY_MESSAGE = "Bu ortamda ayni ortam degisken adina sahip bir anahtar
 class SecretService:
     def __init__(self, db: Session):
         self.db = db
+
+    @contextmanager
+    def _admission(self, *, user_id: str, project_slug=None, env=None, secret_id=None):
+        if secret_id is not None:
+            secret = get_secret_for_user(self.db, user_id, secret_id)
+            if secret is None:
+                raise NotFoundAppError(public_message="Secret not found")
+            project_slug = resolve_project_slug(self.db, secret.project_id)
+            env = self.db.scalar(select(Environment.name).where(Environment.id == secret.environment_id))
+        policy = ProjectAccessPolicy(self.db)
+        policy.assert_can_write_env(user_id, project_slug, env)
+        organization_id = organization_id_for_project(self.db, project_slug)
+        budget = ResourceBudgetPolicy(self.db)
+        try:
+            before = budget.begin(organization_id)
+            if secret_id is not None:
+                # The row may have changed while another transaction held the
+                # admission mutex. Never mutate a pre-lock identity-map copy.
+                if self.db.get(Secret, secret.id, populate_existing=True) is None:
+                    raise NotFoundAppError(public_message="Secret not found")
+            yield organization_id
+            budget.finish(organization_id, before)
+        except Exception:
+            self.db.rollback()
+            raise
 
     def list_for_project(
         self,
@@ -76,13 +106,10 @@ class SecretService:
         project_slug: str,
         payload: Dict,
     ) -> Dict:
-        # Kota kontrolu YAZMADAN once: arayuzde butonu gizlemek yetmez, API
-        # dogrudan cagrilabilir (CLI, MCP, script).
-        QuotaPolicy(self.db).assert_can_add_secret(
-            organization_id_for_project(self.db, project_slug)
-        )
         try:
-            created = create_secret(self.db, user_id, project_slug, payload)
+            with self._admission(user_id=user_id, project_slug=project_slug, env=payload["environment"]) as organization_id:
+                QuotaPolicy(self.db).assert_can_add_secret(organization_id)
+                created = create_secret(self.db, user_id, project_slug, payload)
         except PermissionError as exc:
             raise ForbiddenAppError(public_message="Forbidden") from exc
         except ValueError as exc:
@@ -111,7 +138,8 @@ class SecretService:
         payload: Dict,
     ) -> Dict:
         try:
-            updated = update_secret(self.db, user_id, secret_id, payload)
+            with self._admission(user_id=user_id, secret_id=secret_id):
+                updated = update_secret(self.db, user_id, secret_id, payload)
         except PermissionError as exc:
             raise ForbiddenAppError(public_message="Forbidden") from exc
         except IntegrityError as exc:
@@ -138,6 +166,13 @@ class SecretService:
         user_id: str,
         secret_id: str,
     ) -> None:
+        secret = get_secret_for_user(self.db, user_id, secret_id)
+        if secret is None:
+            raise NotFoundAppError(public_message="Secret not found")
+        slug = resolve_project_slug(self.db, secret.project_id)
+        ResourceBudgetPolicy(self.db).lock(organization_id_for_project(self.db, slug))
+        if self.db.get(Secret, secret.id, populate_existing=True) is None:
+            raise NotFoundAppError(public_message="Secret not found")
         try:
             deleted = delete_secret(self.db, user_id, secret_id)
         except PermissionError as exc:
@@ -227,7 +262,8 @@ class SecretService:
         version: int,
     ) -> Dict:
         try:
-            restored = restore_secret_version(self.db, user_id, secret_id, version)
+            with self._admission(user_id=user_id, secret_id=secret_id):
+                restored = restore_secret_version(self.db, user_id, secret_id, version)
         except PermissionError as exc:
             raise ForbiddenAppError(public_message="Forbidden") from exc
         except ValueError as exc:

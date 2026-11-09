@@ -8,6 +8,7 @@ import {
 } from "@core/api/client";
 import { encryptSecretValue } from "@core/crypto/vaultCrypto";
 import { getProjectVaultKey } from "@core/crypto/vaultSession";
+import { assertVaultGeneration, getVaultGeneration } from "@core/crypto/vaultLifecycle";
 import { normalizeSecretMetadata } from "@core/secrets/normalize";
 import { normalizeSecretContext } from "@core/secrets/secretContext";
 import {
@@ -72,12 +73,16 @@ export function useSecretMutations({
 
   const encryptForActiveProject = useCallback(
     async (value: string, allowCreate: boolean) => {
+      const generation = getVaultGeneration();
       if (!activeProject || !userId) throw new Error("Aktif proje bulunamadı.");
       const projectKey = await getProjectVaultKey(
         { projectId: activeProject.id, userId, allowCreate },
         requestVaultPassword,
       );
-      return encryptSecretValue(value, projectKey);
+      assertVaultGeneration(generation);
+      const encrypted = await encryptSecretValue(value, projectKey);
+      assertVaultGeneration(generation);
+      return encrypted;
     },
     [activeProject, userId, requestVaultPassword],
   );
@@ -85,6 +90,7 @@ export function useSecretMutations({
   const createSecret = useCallback(
     async (form: SecretFormState) => {
       if (!userId || !activeProject || submitting) return false;
+      const generation = getVaultGeneration();
       onError("");
 
       // Client-side dogrulama: bos/eksik form'u sunucuya gondermeden once yakala
@@ -124,6 +130,7 @@ export function useSecretMutations({
           plaintext,
           (activeProject.keyCount ?? existingSecretCount) === 0,
         );
+        assertVaultGeneration(generation);
         await createProjectSecret({
           projectId: activeProject.id,
           contextIsAutomatic: type.toLowerCase() === "ssh" && !Object.values(form.context ?? {}).some((value) =>
@@ -166,6 +173,7 @@ export function useSecretMutations({
   const editSecret = useCallback(
     async (secret: Secret, form: SecretFormState) => {
       if (!userId || submitting) return false;
+      const generation = getVaultGeneration();
       onError("");
 
       const normalized = normalizeSecretMetadata({
@@ -201,6 +209,7 @@ export function useSecretMutations({
         const encryptedValue = plaintext
           ? await encryptForActiveProject(plaintext, false)
           : undefined;
+        assertVaultGeneration(generation);
         await updateProjectSecret({
           secretId: secret.id,
           contextIsAutomatic: type.toLowerCase() === "ssh" && form.context === undefined,

@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { invalidateVaultLifecycle } from "@core/crypto/vaultLifecycle";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExportModal } from "@core/ui/ExportModal";
@@ -33,6 +34,16 @@ describe("ExportModal", () => {
     await user.click(screen.getByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: /Panoya Kopyala/i }));
     await waitFor(() => expect(mockBuildExport).toHaveBeenCalledWith(expect.objectContaining({ scope: "all" })));
+  });
+  it("does not copy an export completed after vault lock", async () => {
+    let finish!: (value: string) => void;
+    mockBuildExport.mockImplementationOnce(() => new Promise<string>(resolve => { finish = resolve; }));
+    const user = userEvent.setup();
+    render(<ExportModal {...defaultProps} />);
+    await user.click(screen.getByRole("button", { name: /Panoya Kopyala/i }));
+    act(() => invalidateVaultLifecycle());
+    await act(async () => { finish("SYNTHETIC_PRIVATE_EXPORT"); });
+    expect(mockCopyWithTimer).not.toHaveBeenCalled();
   });
   beforeEach(() => {
     vi.clearAllMocks();

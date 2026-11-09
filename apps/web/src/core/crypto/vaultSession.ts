@@ -27,6 +27,8 @@ import {
   readVaultRecord,
   touchVaultRecord,
 } from "./vaultStore";
+import { assertVaultGeneration, getVaultGeneration, invalidateVaultLifecycle, VaultLockedError } from "./vaultLifecycle";
+export { assertVaultGeneration, getVaultGeneration, subscribeVaultLock, VaultLockedError } from "./vaultLifecycle";
 
 /**
  * Vault oturumu (ADR-009, tek sifre modeli).
@@ -48,13 +50,6 @@ export type EstablishVaultResult =
   | { kind: "unlocked" }
   | { kind: "unconfigured" }
   | { kind: "legacy"; profile: VaultProfilePayload };
-
-export class VaultLockedError extends Error {
-  constructor(message = "Vault kilitli. Devam etmek için şifrenizi girin.") {
-    super(message);
-    this.name = "VaultLockedError";
-  }
-}
 
 const VAULT_IDLE_TIMEOUT_MS = 8 * 60 * 60 * 1_000;
 const LOCK_MODE_STORAGE_KEY = "keywise:vault-lock-mode";
@@ -96,7 +91,7 @@ function notifyStatus() {
 }
 
 export function configureVaultIdentity(identity: SessionIdentity | null) {
-  if (sessionIdentity && identity && sessionIdentity.userId !== identity.userId) {
+  if (sessionIdentity && sessionIdentity.userId !== identity?.userId) {
     clearLocalVaultState();
   }
   sessionIdentity = identity;
@@ -113,17 +108,19 @@ export function setVaultLockMode(mode: VaultLockMode) {
   if (mode === "memory") {
     void clearVaultRecord();
   } else if (cachedPrivateKey && cachedProfile && sessionIdentity) {
+    const generation = getVaultGeneration();
     void persistVaultRecord({
       userId: sessionIdentity.userId,
       privateKey: cachedPrivateKey,
       publicKey: cachedProfile.publicKey,
-    });
+    }, () => generation === getVaultGeneration() && getVaultLockMode() === "persist");
   }
 }
 
 // ---- Kilitleme -------------------------------------------------------
 
 function clearLocalVaultState() {
+  invalidateVaultLifecycle();
   const wasUnlocked = cachedPrivateKey !== null;
   projectKeyCache.clear();
   projectKeyPromises.clear();
@@ -164,7 +161,9 @@ if (vaultBroadcast) {
  * - v1 profil -> "legacy" (migrasyon ekrani).
  */
 export async function establishVaultSession(credentials: CredentialKeys): Promise<EstablishVaultResult> {
+  const generation = getVaultGeneration();
   const existing = await fetchVaultProfile();
+  assertVaultGeneration(generation);
   if (!isConfiguredProfile(existing)) {
     return { kind: "unconfigured" };
   }
@@ -173,7 +172,8 @@ export async function establishVaultSession(credentials: CredentialKeys): Promis
     return { kind: "legacy", profile };
   }
   const { privateKey } = await unlockVaultIdentityWithKey(profile, credentials.vaultKey);
-  await completeVaultUnlock(profile, privateKey);
+  assertVaultGeneration(generation);
+  await completeVaultUnlock(profile, privateKey, generation);
   return { kind: "unlocked" };
 }
 
@@ -186,9 +186,12 @@ export async function createVaultIdentityForSession(
   credentials: CredentialKeys,
   options: { save: boolean },
 ): Promise<{ profile: VaultProfilePayload; privateKey: CryptoKey; recoveryKey: string }> {
+  const generation = getVaultGeneration();
   const identity = await createVaultIdentityWithKey(credentials.vaultKey, credentials.kdf);
+  assertVaultGeneration(generation);
   if (options.save) {
     await saveVaultProfile(identity.profile);
+    assertVaultGeneration(generation);
   }
   return identity;
 }
@@ -202,7 +205,9 @@ export async function migrateLegacyVaultProfile(params: {
   legacyVaultPassword: string;
   credentials: CredentialKeys;
 }): Promise<{ profile: VaultProfilePayload; privateKey: CryptoKey; recoveryKey: string }> {
+  const generation = getVaultGeneration();
   const { privateKey } = await unlockVaultIdentity(params.legacyProfile, params.legacyVaultPassword);
+  assertVaultGeneration(generation);
   const rewrapped = await rewrapVaultIdentity(
     privateKey,
     params.legacyProfile.publicKey,
@@ -210,11 +215,13 @@ export async function migrateLegacyVaultProfile(params: {
     params.credentials.kdf,
     { regenerateRecoveryKey: true },
   );
+  assertVaultGeneration(generation);
   return { profile: rewrapped.profile, privateKey, recoveryKey: rewrapped.recoveryKey as string };
 }
 
 /** Acik private key'i bellege alir, kalicilastirir ve idle sayacini kurar. */
-export async function completeVaultUnlock(profile: VaultProfilePayload, privateKey: CryptoKey) {
+export async function completeVaultUnlock(profile: VaultProfilePayload, privateKey: CryptoKey, generation = getVaultGeneration()) {
+  assertVaultGeneration(generation);
   cachedProfile = profile;
   cachedPrivateKey = privateKey;
   projectKeyCache.clear();
@@ -224,17 +231,20 @@ export async function completeVaultUnlock(profile: VaultProfilePayload, privateK
       userId: sessionIdentity.userId,
       privateKey,
       publicKey: profile.publicKey,
-    });
+    }, () => generation === getVaultGeneration() && getVaultLockMode() === "persist");
   }
+  assertVaultGeneration(generation);
   notifyStatus();
 }
 
 /** Sayfa yenilemede cihaz kaydindan vault'u sessizce acar. */
 export async function restoreVaultSession(): Promise<boolean> {
+  const generation = getVaultGeneration();
   if (!sessionIdentity) return false;
   if (cachedPrivateKey) return true;
   if (getVaultLockMode() !== "persist") return false;
   const record = await readVaultRecord(sessionIdentity.userId);
+  if (generation !== getVaultGeneration()) return false;
   if (!record) return false;
   if (Date.now() - record.lastActivity > VAULT_IDLE_TIMEOUT_MS) {
     await clearVaultRecord();
@@ -242,7 +252,9 @@ export async function restoreVaultSession(): Promise<boolean> {
   }
   try {
     const privateKey = await decryptVaultRecord(record);
+    assertVaultGeneration(generation);
     const existing = await fetchVaultProfile();
+    assertVaultGeneration(generation);
     if (!isConfiguredProfile(existing)) {
       await clearVaultRecord();
       return false;
@@ -259,18 +271,21 @@ export async function restoreVaultSession(): Promise<boolean> {
     notifyStatus();
     return true;
   } catch {
-    await clearVaultRecord();
+    if (generation === getVaultGeneration()) await clearVaultRecord();
     return false;
   }
 }
 
 /** Kilitli vault'u login sifresiyle acar (idle kilidi sonrasi vb.). */
 export async function unlockVaultWithPassword(password: string): Promise<void> {
+  const generation = getVaultGeneration();
   if (!sessionIdentity) {
     throw new Error("Vault oturumu yapilandirilmamis.");
   }
   const credentials = await deriveCredentialKeys(password, sessionIdentity.email);
+  assertVaultGeneration(generation);
   const result = await establishVaultSession(credentials);
+  assertVaultGeneration(generation);
   if (result.kind === "legacy") {
     throw new Error("Vault profili eski sürümde. Çıkış yapıp yeniden giriş yapın.");
   }
@@ -287,16 +302,22 @@ export async function prepareCredentialChange(params: {
   currentPassword: string;
   newPassword: string;
 }): Promise<{ currentAuthKey: string; newAuthKey: string; profile: VaultProfilePayload }> {
+  const generation = getVaultGeneration();
   if (!sessionIdentity) {
     throw new Error("Vault oturumu yapilandirilmamis.");
   }
   const current = await deriveCredentialKeys(params.currentPassword, sessionIdentity.email);
+  assertVaultGeneration(generation);
   const next = await deriveCredentialKeys(params.newPassword, sessionIdentity.email);
+  assertVaultGeneration(generation);
   const existing = toVaultProfile(await fetchVaultProfile());
+  assertVaultGeneration(generation);
   const { privateKey } = await unlockVaultIdentityWithKey(existing, current.vaultKey);
+  assertVaultGeneration(generation);
   const rewrapped = await rewrapVaultIdentity(privateKey, existing.publicKey, next.vaultKey, next.kdf, {
     recoveryEnvelope: existing.recoveryEnvelope,
   });
+  assertVaultGeneration(generation);
   return { currentAuthKey: current.authKey, newAuthKey: next.authKey, profile: rewrapped.profile };
 }
 
@@ -305,12 +326,16 @@ export async function prepareCredentialChange(params: {
  * envelope'u uretir ve profili sunucuya yazar. Yeni anahtari dondurur.
  */
 export async function rotateRecoveryKey(password: string): Promise<string> {
+  const generation = getVaultGeneration();
   if (!sessionIdentity) {
     throw new Error("Vault oturumu yapilandirilmamis.");
   }
   const credentials = await deriveCredentialKeys(password, sessionIdentity.email);
+  assertVaultGeneration(generation);
   const existing = toVaultProfile(await fetchVaultProfile());
+  assertVaultGeneration(generation);
   const { privateKey } = await unlockVaultIdentityWithKey(existing, credentials.vaultKey);
+  assertVaultGeneration(generation);
   const rewrapped = await rewrapVaultIdentity(
     privateKey,
     existing.publicKey,
@@ -318,7 +343,9 @@ export async function rotateRecoveryKey(password: string): Promise<string> {
     credentials.kdf,
     { regenerateRecoveryKey: true },
   );
+  assertVaultGeneration(generation);
   await saveVaultProfile(rewrapped.profile);
+  assertVaultGeneration(generation);
   cachedProfile = rewrapped.profile;
   return rewrapped.recoveryKey as string;
 }
@@ -329,6 +356,7 @@ export async function getProjectVaultKey(
   params: { projectId: string; userId: string; allowCreate: boolean },
   promptUnlockPassword?: PromptUnlockPassword,
 ): Promise<CryptoKey> {
+  const generation = getVaultGeneration();
   const cached = projectKeyCache.get(params.projectId);
   if (cached) {
     scheduleVaultIdleReset();
@@ -338,31 +366,36 @@ export async function getProjectVaultKey(
   const inFlight = projectKeyPromises.get(params.projectId);
   if (inFlight) return inFlight;
 
-  const promise = loadProjectVaultKey(params, promptUnlockPassword);
+  const promise = loadProjectVaultKey(params, promptUnlockPassword, generation);
   projectKeyPromises.set(params.projectId, promise);
   try {
     return await promise;
   } finally {
-    projectKeyPromises.delete(params.projectId);
+    if (projectKeyPromises.get(params.projectId) === promise) projectKeyPromises.delete(params.projectId);
   }
 }
 
 async function loadProjectVaultKey(
   params: { projectId: string; userId: string; allowCreate: boolean },
   promptUnlockPassword?: PromptUnlockPassword,
+  generation = getVaultGeneration(),
 ): Promise<CryptoKey> {
-  const { profile, privateKey } = await ensureUnlocked(promptUnlockPassword);
+  const { profile, privateKey } = await ensureUnlocked(promptUnlockPassword, generation);
+  assertVaultGeneration(generation);
 
   try {
     const wrappedProjectKey = await fetchMyProjectVaultKey(params.projectId);
+    assertVaultGeneration(generation);
     const projectKey = await unwrapProjectVaultKey(
       wrappedProjectKey.encryptedProjectKey,
       privateKey,
     );
+    assertVaultGeneration(generation);
     projectKeyCache.set(params.projectId, projectKey);
     scheduleVaultIdleReset();
     return projectKey;
   } catch (error) {
+    assertVaultGeneration(generation);
     if (!isNotFound(error)) {
       // 404 disindaki hatalari ayni "key paylasilmali" mesajinin arkasina
       // gizleme; gercek sebep gorunmezse teshis imkansizlasiyor.
@@ -373,12 +406,16 @@ async function loadProjectVaultKey(
       throw new Error("Project vault key bulunamadı. Proje yöneticisi bu kullanıcı için key paylaşmalı.");
     }
   }
+  assertVaultGeneration(generation);
 
   if ((await fetchApiCapabilities()).projectVaultKeyInitialization !== true) {
     throw new Error("Keywise API güncellemesi gerekiyor. Güvenli ilk kasa kurulumu bu API sürümünde desteklenmiyor.");
   }
+  assertVaultGeneration(generation);
   const candidateKey = await generateProjectVaultKey();
+  assertVaultGeneration(generation);
   const encryptedProjectKey = await wrapProjectVaultKey(candidateKey, profile.publicKey);
+  assertVaultGeneration(generation);
   let accepted;
   try {
     accepted = await saveProjectVaultKey({
@@ -387,6 +424,7 @@ async function loadProjectVaultKey(
       encryptedProjectKey,
     });
   } catch (error) {
+    assertVaultGeneration(generation);
     if (!hasStatus(error, 409)) throw error;
     try {
       // A different tab/client may have initialized first. Only use the
@@ -399,7 +437,9 @@ async function loadProjectVaultKey(
       throw readError;
     }
   }
+  assertVaultGeneration(generation);
   const projectKey = await unwrapProjectVaultKey(accepted.encryptedProjectKey, privateKey);
+  assertVaultGeneration(generation);
   projectKeyCache.set(params.projectId, projectKey);
   scheduleVaultIdleReset();
   return projectKey;
@@ -407,21 +447,27 @@ async function loadProjectVaultKey(
 
 async function ensureUnlocked(
   promptUnlockPassword?: PromptUnlockPassword,
+  generation = getVaultGeneration(),
 ): Promise<{ profile: VaultProfilePayload; privateKey: CryptoKey }> {
+  assertVaultGeneration(generation);
   if (cachedProfile && cachedPrivateKey) {
     return { profile: cachedProfile, privateKey: cachedPrivateKey };
   }
   if (await restoreVaultSession()) {
+    assertVaultGeneration(generation);
     return { profile: cachedProfile as VaultProfilePayload, privateKey: cachedPrivateKey as CryptoKey };
   }
+  assertVaultGeneration(generation);
   if (!promptUnlockPassword) {
     throw new VaultLockedError();
   }
   const password = await promptUnlockPassword();
+  assertVaultGeneration(generation);
   if (!password) {
     throw new VaultLockedError("Vault kilidi açılmadı.");
   }
   await unlockVaultWithPassword(password);
+  assertVaultGeneration(generation);
   if (!cachedProfile || !cachedPrivateKey) {
     throw new VaultLockedError();
   }
@@ -460,7 +506,8 @@ function scheduleVaultIdleReset() {
   const now = Date.now();
   if (now - lastTouchAt > TOUCH_THROTTLE_MS) {
     lastTouchAt = now;
-    void touchVaultRecord();
+    const generation = getVaultGeneration();
+    void touchVaultRecord(() => generation === getVaultGeneration());
   }
 }
 

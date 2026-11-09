@@ -2,7 +2,7 @@ import base64
 from functools import lru_cache
 from typing import List
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -46,6 +46,12 @@ class Settings(BaseSettings):
     COOKIE_DOMAIN: str = ""
 
     ALLOW_OPEN_REGISTRATION: bool = True
+
+    # Operational safety budgets, separate from commercial subscription plans.
+    RESOURCE_MAX_SECRETS_PER_ORG: int = Field(default=10_000, ge=1)
+    RESOURCE_MAX_BYTES_PER_ORG: int = Field(default=256 * 1024 * 1024, ge=1)
+    RESOURCE_MAX_TOTAL_BYTES: int = Field(default=2 * 1024 * 1024 * 1024, ge=1)
+    RESOURCE_WRITES_PER_MINUTE: int = Field(default=120, ge=1)
 
     RESEND_API_KEY: str = ""
     SMTP_HOST: str = ""
