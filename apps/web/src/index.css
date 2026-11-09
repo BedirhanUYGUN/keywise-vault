@@ -231,20 +231,20 @@ body {
     radial-gradient(circle at 78% 18%, rgba(124, 58, 237, 0.42), transparent 40%),
     radial-gradient(circle at 65% 82%, rgba(99, 102, 241, 0.55), transparent 45%),
     radial-gradient(circle at 12% 88%, rgba(139, 92, 246, 0.35), transparent 42%);
-  animation: auth-mesh-drift 28s ease-in-out infinite;
+  animation: auth-mesh-drift 20s ease-in-out infinite;
 }
 
 .auth-background::after {
   background:
     radial-gradient(circle at 50% 50%, rgba(79, 70, 229, 0.28), transparent 55%),
     radial-gradient(circle at 85% 65%, rgba(167, 139, 250, 0.22), transparent 50%);
-  animation: auth-mesh-counter 36s ease-in-out infinite;
+  animation: auth-mesh-counter 28s ease-in-out infinite;
 }
 
 @keyframes auth-mesh-drift {
   0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-  33%      { transform: translate3d(4%, -6%, 0) scale(1.08); }
-  66%      { transform: translate3d(-5%, 4%, 0) scale(0.95); }
+  33%      { transform: translate3d(8%, -8%, 0) scale(1.12); }
+  66%      { transform: translate3d(-7%, 6%, 0) scale(0.98); }
 }
 
 @keyframes auth-mesh-counter {

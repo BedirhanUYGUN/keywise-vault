@@ -110,13 +110,13 @@ export function LiveDashboard() {
   return (
     <section
       className="relative overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]"
-      aria-label="Canli aktivite"
+      aria-label="Canlı aktivite"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-[1.4fr,1fr]">
+      <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr]">
         <div className="relative min-h-[260px] border-b border-[var(--border)] lg:border-b-0 lg:border-r">
           <OrbitalScene ref={sceneRef} className="absolute inset-0" />
           <div className="pointer-events-none absolute inset-0 flex flex-col justify-end p-5">
-            <div className="inline-flex w-fit items-center gap-1.5 rounded-full border border-brand-400/30 bg-[var(--card)]/70 px-2.5 py-1 text-xs font-medium text-brand-200 backdrop-blur">
+            <div className="inline-flex w-fit items-center gap-1.5 rounded-full border border-brand-400/30 bg-[var(--card)]/70 px-2.5 py-1 text-xs font-medium text-[var(--primary-text)] backdrop-blur">
               <span className="relative flex h-1.5 w-1.5">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand-400 opacity-75" />
                 <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-brand-400" />
@@ -127,7 +127,7 @@ export function LiveDashboard() {
               Erişim ağınız
             </h2>
             <p className="mt-0.5 max-w-md text-sm text-[var(--muted-foreground)]">
-              Secret olaylari yorungede ilerler; her etkilesim merkezden bir nabiz cikarir.
+              Kayıt hareketleri yörüngede canlanır; her etkileşim merkezden bir nabız çıkarır.
             </p>
           </div>
         </div>
@@ -135,9 +135,9 @@ export function LiveDashboard() {
         <div className="flex min-h-[260px] flex-col">
           <div className="flex items-center gap-2 border-b border-[var(--border)] px-4 py-3">
             <Sparkles className="h-4 w-4 text-accent-400" aria-hidden />
-            <h3 className="text-sm font-semibold text-[var(--foreground)]">Canli aktivite</h3>
+            <h3 className="text-sm font-semibold text-[var(--foreground)]">Canlı aktivite</h3>
             <span className="ml-auto text-xs text-[var(--muted-foreground)]">
-              {errored ? "yenileme hatasi" : `son ${MAX_FEED_ITEMS}`}
+              {errored ? "yenileme hatası" : `son ${MAX_FEED_ITEMS}`}
             </span>
           </div>
           <div className="flex-1 overflow-y-auto">

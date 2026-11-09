@@ -136,6 +136,17 @@ describe("LoginPage", () => {
     });
   });
 
+  it("gerçek API 401 yanıtını doğru Türkçe karakterlerle gösterir", async () => {
+    const { ApiError } = await import("@core/api/client");
+    mockLogin.mockRejectedValueOnce(new ApiError("Invalid credentials", { status: 401 }));
+    const user = userEvent.setup();
+    renderPage();
+    await user.type(screen.getByLabelText("E-posta", { exact: true }), "admin@test.com");
+    await user.type(screen.getByLabelText("Şifre", { exact: true }), "Yanlis-Test-2026!");
+    await user.click(screen.getByRole("button", { name: "Giriş Yap" }));
+    expect(await screen.findByText("E-posta veya şifre hatalı.", { exact: true })).toBeInTheDocument();
+  });
+
   it("ag hatasi mesaji gosterir", async () => {
     mockLogin.mockRejectedValueOnce(new Error("Failed to fetch"));
     const user = userEvent.setup();

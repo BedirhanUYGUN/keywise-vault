@@ -100,7 +100,7 @@ describe("LiveDashboard", () => {
     render(<LiveDashboard />);
 
     await waitFor(() => {
-      expect(screen.getByText(/yenileme hatasi/i)).toBeInTheDocument();
+      expect(screen.getByText(/yenileme hatası/i)).toBeInTheDocument();
     });
   });
 });
