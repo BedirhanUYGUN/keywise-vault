@@ -6,13 +6,12 @@ Keywise'in backend katmanidir. FastAPI route'lari -> Service layer -> Repository
 
 ```text
 api/routes/                       HTTP adapter (yalniz schema + dependency injection)
-services/                         Use-case servisleri (SecretService, ProjectService, VaultService,
-                                  auth_service, registration_service, email_service)
+services/                         Kayıt, proje, kasa, ekip, Çöp Kutusu, oturum ve kayıt servisleri
 services/policies/                ProjectAccessPolicy (tek noktada yetki)
 services/email/                   EmailProvider strategy (Resend, SMTP) + factory
 db/repositories/                  Sadece veri erisimi; db.commit() yasak
   secret_repo, project_repo, membership_repo, invite_repo, service_token_repo,
-  vault_repo, audit_repo, users_repo, domain_repo (cross-domain helpers)
+  vault_repo, team_repo, trash_repo, audit_repo, users_repo, domain_repo (cross-domain helpers)
 db/models/                        SQLAlchemy modelleri + OneTimeTokenMixin
 core/                             config, security, crypto, errors (AppError ailesi),
                                   logging, rate_limit, cookies
@@ -24,12 +23,20 @@ Exception modeli: Service'ler `app.core.errors` icindeki `AppError` ailesini (`F
 
 ## Kurulum
 
-1. Virtual environment olustur
+Komutları `apps/api_py` dizininde çalıştırın. CI ve üretim imajı Python 3.11, Compose PostgreSQL 17 kullanır.
+
+1. Sanal ortam oluşturun. Windows PowerShell’de aşağıdaki komutları kullanın.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+Linux veya macOS’ta aşağıdaki komutları kullanın.
 
 ```bash
-python -m venv .venv
-.venv\Scripts\activate          # Windows
-source .venv/bin/activate       # Linux/macOS
+python3 -m venv .venv
+source .venv/bin/activate
 ```
 
 2. Bagimliliklar (dev dahil)
@@ -44,13 +51,14 @@ pip install -e ".[dev]"
 cp .env.example .env            # veya: copy .env.example .env (Windows)
 ```
 
-Onemli env degiskenleri: `DATABASE_URL`, `JWT_SECRET_KEY` (>= 32 karakter), `SECRET_ENCRYPTION_KEY` (base64 32 byte), `CORS_ORIGINS`. Email icin `RESEND_API_KEY` veya `SMTP_HOST` ailesi.
+PostgreSQL bağlantınızı `DATABASE_URL` alanına yazın. En az 32 karakterlik `JWT_SECRET_KEY` ve 32 baytlık base64 `SECRET_ENCRYPTION_KEY` üretin. `CORS_ORIGINS` ve `FRONTEND_URL` değerlerini tarayıcıda açtığınız web adresine göre ayarlayın. Varsayılan Vite adresi `http://127.0.0.1:5173` olur.
 
-4. Migration ve opsiyonel seed
+Kayıt, davet ve parola sıfırlama denemeleri için `RESEND_API_KEY` ile `SMTP_FROM_EMAIL` veya SMTP sunucusu ayarlayın. Yerel Mailpit için `SMTP_HOST=127.0.0.1`, `SMTP_PORT=1025`, `SMTP_USE_TLS=false` ve bir test gönderen adresi kullanılabilir. Repo kökündeki standart geliştirme Compose dosyası API servisine posta değişkenlerini aktarmadığından bu senaryo için yerel API’yi doğrudan başlatın.
+
+4. Veritabanı geçişi
 
 ```bash
 python scripts/migrate.py
-python scripts/seed_dev.py      # opsiyonel demo verisi
 ```
 
 5. API'yi calistir
@@ -64,18 +72,15 @@ API `http://localhost:4000`'de calisir. Production modunda `/docs`, `/redoc`, `/
 ## Test
 
 ```bash
-python -m pytest                 # mevcut: 147 test yesil
+python -m pytest
 python -m pytest tests/test_secrets.py -k reveal
 python -m pytest --durations=10  # hot path olcumleri
+python -m pytest tests/test_team_access.py tests/test_company_vault_access.py tests/test_project_operation_permissions.py tests/test_company_trash.py
 ```
 
-## Demo Kullanicilari (seed_dev.py)
+## Yerel test hesabı
 
-- `admin@company.local / admin123`
-- `member@company.local / member123`
-- `viewer@company.local / viewer123`
-
-Production'da bu kullanicilari ASLA olusturma; `scripts/seed_dev.py` sadece local gelistirme icin.
+Posta yapılandırmasıyla API ve web çalışırken uygulamanın kayıt sayfasından bir hesap açın. Şirket erişimini denemek için bir şirket oluşturun ve ikinci test hesabını e-posta davetiyle ekleyin. `scripts/seed_dev.py` kaldırılmış kullanıcı rolü alanına bağımlıdır. [Şirket hesabı](../../docs/guides/company-quickstart.md)
 
 ## Yeni Endpoint Eklerken
 
@@ -89,8 +94,7 @@ Production'da bu kullanicilari ASLA olusturma; `scripts/seed_dev.py` sadece loca
 
 ## Iliskili Belgeler
 
-- `docs/adr/007-service-layer-and-policy-object-refactor.md` — mevcut mimarinin temelleri
-- `docs/adr/008-account-type-personal-company-split.md` — Bireysel/Company hesap ayrimi (account_type)
-- `docs/adr/004-zero-knowledge-secret-architecture-and-backup.md` — zero-knowledge model
-- `docs/module-map.md` — modul sahipligi haritasi
-- `docs/guides/api-quickstart.md` — endpoint kullanimi
+- [API kılavuzu](../../docs/guides/api-quickstart.md)
+- [Servis ve yetki mimarisi](../../docs/adr/007-service-layer-and-policy-object-refactor.md)
+- [Şirket rolleri ve Çöp Kutusu](../../docs/adr/020-company-roles-and-trash.md)
+- [Modül sahipliği](../../docs/module-map.md)

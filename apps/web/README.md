@@ -1,6 +1,6 @@
 # Keywise Web (React + Vite)
 
-Keywise'in React 19 + Vite 7 + TypeScript ile yazilmis web arayuzudur. API katmani Faz 3.1/3.2 sonrasi `http.ts` altyapisi + domain bazli API modulleri uzerine kuruludur.
+Keywise’in React 19, Vite 7 ve TypeScript web arayüzüdür. API çağrıları `http.ts` ve konuya göre ayrılan API modüllerini kullanır.
 
 ## Klasor Yapisi
 
@@ -19,6 +19,8 @@ apps/web/src/
       auditApi.ts         Audit feed
       usersApi.ts         Admin kullanici CRUD
       organizationsApi.ts Davet CRUD + managed orgs
+      teamsApi.ts         Ekipler, ekip davetleri, proje izinleri ve bekleyen kasa erişimi
+      trashApi.ts         Çöp Kutusu ve yönetici incelemesi
       errorReporting.ts   Client-side hata raporu (best-effort)
       client.ts           Geriye uyumlu re-export aggregator
     auth/             AuthContext + RouteGuards (RequireAuth, RequireRole,
@@ -36,9 +38,10 @@ apps/web/src/
   features/           Ozellik bazli moduller
     auth/             Login, Register, Reset, VerifyEmail sayfalari
     projects/         ProjectsPage + hooks/useSecretsList + bilesenler
-    team-access/      TeamAccessPage
+    team-access/      Ekipler, kişiler, proje erişimi ve proje yönetimi
+    trash/            Yönetici Çöp Kutusu ve üye silme talepleri
     settings/         SettingsPage
-    audit/            AuditPage (company)
+    audit/            AuditPage (şirket yöneticisi)
     activity/         ActivityPage (Gecmisim — kendi islem gecmisi, her hesap)
     users/            UsersPage (admin)
     search/           SearchPage
@@ -73,17 +76,13 @@ Docker production build icinde `VITE_API_BASE_URL=/api` kullanilir; Nginx `/api/
 
 ## Komutlar
 
-Ayarlar ekrani `features/settings/SettingsPage.tsx`, `SettingsPage.css`, `hooks/useSettings` ve panel bilesenleriyle yonetilir. Guvenlik varsayilandir; mevcut kasa kilitle/ac, `POST /me/credentials` tek-sifre degisimi ve kaydetme onayli kurtarma kit'i kullanilir. Oturum sayisi gercek API listesinden gelir; `isCurrent` refresh cookie ile sunucuda eslestirilir. Sonlandirma refresh yetkisini iptal eder, mevcut access JWT sure sonuna kadar calisabilir. Profilde plan/kota, hesap-veri ve ekip gecisi korunur. Ayrinti: `docs/adr/018-settings-security-and-sessions-screen.md`.
+Ayarlar ekranında kasa kilidi, parola değişikliği, kurtarma anahtarı, oturum listesi ve hesap verileri bulunur. **Güvenlik** şirket kasa aktarımını da içerir. Oturum sonlandırma refresh yetkisini iptal eder. [Ayarlar ve oturumlar](../../docs/adr/018-settings-security-and-sessions-screen.md)
 
 Anahtarlar ekrani features/keys/KeysPage.tsx ve sayfaya ozel KeysPage.css ile yonetilir. Yeni kayit dugmesi mevcut CommandPalette bilesenini initialMode=add ile acar. Kayit adindan detaylara gidilir; tek degerler ayri dugmeden kopyalanir. SSH/veritabani/panel ve dosya kayitlarinda mevcut proje detaylari kullanilir.
 
-Projeler ekrani ayni tasarim dilini `features/projects/ProjectsPage.css` ile kullanir. Kartin tamami tiklanir; ek "Projeyi ac" yazisi/oku yoktur. Proje arama, kart/liste gorunumu, aciklama ve erisilebilir ortam sayaclari vardir. Proje icinde Tumu varsayilandir; arama sunucuda proje kapsami ve sayfalama ile yapilir. Duzenleme mevcut endpoint'e `managementId` UUID'sini gonderir. Yeni kayit penceresinde hedef ortam secilebilir; Tumu'den disa aktarim Tum ortamlar kapsamiyla baslar. Ayrinti: `docs/adr/017-projects-screen.md`.
+Projeler ekranı proje kartları, kayıt araması ve ortam sayaçlarını gösterir. Şirket ortamlarında yeni kayıt ve dışa aktarma seçenekleri etkin izinlere göre açılır. Projeyi düzenleme ve Çöp Kutusu’na taşıma ayrı izinlere bağlıdır. Yönetim çağrıları `managementId` UUID’sini kullanır. [Projeler ekranı](../../docs/adr/017-projects-screen.md) · [Şirket kullanımı](../../docs/guides/company-quickstart.md)
 
 Yerel Vite sunucusu 127.0.0.1:5173 uzerinde calisir ve /api isteklerini 127.0.0.1:4000 API'sine yonlendirir. Ayni-origin cookie akisini kullanmak icin PowerShell'de $env:VITE_API_BASE_URL='/api' ayarlayip npm run dev:web calistirin. API, veritabani ve e-posta ayarlari ayrica calismalidir; yerel test hesabinin dogrulama e-postalari icin Mailpit kullanilabilir.
-
-8 Kasim 2026 Anahtarlar tasarimi dogrulamasi: 44 dosyada 348 web testi ve npm run build:web gecti. Bu bir yerel dogrulamadir; canli yayin kaydi degildir.
-
-8 Kasim 2026 Projeler tasarimi dogrulamasi: 45 dosyada 356 web testi, son ortam secimi icin 39 ilgili web testi, 59 ilgili API testi, degisen web dosyalarinda ESLint ve npm run build:web gecti. Yerelde proje olusturma, UUID ile proje duzenleme, ilk sifreli kayit, arama ve 390px responsive gorunum tarayicida denendi.
 
 - Gelistirme: `npm run dev -w apps/web` (http://localhost:5173)
 - Lint: `npm run lint -w apps/web`
@@ -95,7 +94,6 @@ Yerel Vite sunucusu 127.0.0.1:5173 uzerinde calisir ve /api isteklerini 127.0.0.
 
 ## Iliskili Belgeler
 
-- `docs/adr/007-service-layer-and-policy-object-refactor.md` — Frontend HTTP/domain split + hooks
-- `docs/adr/008-account-type-personal-company-split.md` — Bireysel/Company nav + route gating
-- `docs/adr/004-zero-knowledge-secret-architecture-and-backup.md` — client-side crypto modeli
-- `docs/project-map.md` ve `docs/module-map.md` — katmanlar ve modul sahipligi
+- [Hesap türü ve ekran erişimi](../../docs/adr/008-account-type-personal-company-split.md)
+- [İstemcide şifreleme](../../docs/adr/004-zero-knowledge-secret-architecture-and-backup.md)
+- [Proje haritası](../../docs/project-map.md) ve [modül haritası](../../docs/module-map.md)

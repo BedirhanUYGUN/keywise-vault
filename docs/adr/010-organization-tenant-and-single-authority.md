@@ -4,6 +4,8 @@
 - **Baglam**: SaaS hazirlik analizi (`docs/plans/2026-09-06-saas-hazirlik-analizi.html`)
 - **Uygulama plani**: `docs/plans/2026-09-06-faz1-kiraci-ve-rol-modeli.html`
 
+Organizasyon sınırı ve tek sahip modeli geçerlidir. Şirket rolleri ve ekip atamaları sonraki kararlarda eklendi. [Şirket rolleri](020-company-roles-and-trash.md) · [Ekip atamaları](021-team-project-environment-grants.md) · [Proje işlemleri](023-company-project-operation-permissions.md)
+
 ## Sorun
 
 Ayni anda iki yetki sistemi calisiyordu:

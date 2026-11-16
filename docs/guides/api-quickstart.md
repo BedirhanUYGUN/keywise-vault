@@ -1,259 +1,85 @@
-# API Quickstart
+# Keywise API kılavuzu
 
-Bu belge temel API kullanimini ozetler. Web uygulamasi API'ye httpOnly cookie ile baglanir; browser tarafinda token saklanmaz.
+Doğrudan çalışan yerel API için taban adres `http://127.0.0.1:4000` olur. Nginx veya Vite vekili üzerinden adresin sonuna `/api` eklenir. Aşağıdaki yollar taban adrese göredir. Şemaları geliştirme ortamında `/docs` ve `/openapi.json` üzerinden inceleyebilirsiniz. Production bu yolları kapatır.
 
-## 1) Authentication Akisi
+## Kimlik doğrulama
 
-### Register
-
-`POST /auth/register`
+Yeni hesaplarda istemci, normalize edilmiş e-posta ve giriş parolasından `deriveCredentialKeys` ile `kw2.` önekli bir `authKey` üretir. API, bu değeri kayıt ve girişte `password` alanından alır. İstemci kasa anahtarını ayrı türetir. Mevcut web ve CLI türetme işlevlerini kullanın. [Kasa ve kimlik sözleşmesi](../adr/009-single-password-vault-and-recovery-key.md)
 
 ```json
 {
-  "firstName": "Ali",
-  "lastName": "Yilmaz",
-  "email": "ali@company.local",
-  "password": "StrongPass1!",
-  "purpose": "organization",
-  "organizationMode": "create",
-  "organizationName": "Nova Labs"
+  "email": "ali@example.com",
+  "password": "<istemcide-turetilen-kw2-authKey>"
 }
 ```
 
-Notlar:
+| Uç | Davranış |
+| --- | --- |
+| `POST /auth/register` | Giriş alanlarına ek olarak `firstName`, `lastName` ve `purpose` alır. Normal kayıt için `purpose: "personal"` kullanılır. Şirket oluşturmak için `purpose: "organization"`, `organizationMode: "create"` ve `organizationName` gönderilir. Davetli kayıt `organizationMode: "join"` ve `inviteCode` alır. Başarı kodu 201’dir. |
+| `POST /auth/verify-email` | `token` alır. Alıcıya bağlı davetlerde gerektiğinde `409 INVITE_PASSWORD_REQUIRED` döner. Aynı token ile `authKey` gönderilince doğrulama ve bekleyen üyelik tamamlanır. |
+| `POST /auth/resend-verification` | `email` alır ve doğrulama bağlantısı ister. |
+| `POST /auth/login` | Başarıda `accessToken`, `refreshToken`, `tokenType`, `expiresAt` döndürür ve HttpOnly çerezleri ayarlar. Doğrulanmamış hesap 403 ve `email_not_verified` kodu alır. |
+| `POST /auth/bootstrap` | Tarayıcı oturumunu kontrol eder. Geçerli çerez varsa `authenticated` ve `user`, yenileme gerekirse `tokens` döndürür. |
+| `POST /auth/refresh`, `POST /auth/logout` | Web çerezlerini kullanır. CLI, refresh token’ı uygun istekte `refreshToken` alanıyla gönderebilir. |
 
-- `organizationMode=join` icin `inviteCode` zorunludur.
-- Join ile gelen kullanici varsayilan `viewer` olarak eklenir.
+Web, HttpOnly çerezlerle çalışır. Terminal ve programatik istemciler korumalı API uçlarında `Authorization: Bearer <accessToken>` kullanabilir. Üretilen anahtarları ve token’ları loglamayın.
 
-### Login
+## Kasa, parola ve oturum
 
-`POST /auth/login`
+- `GET/PUT /me/vault-profile` açık anahtar, şifreli özel anahtar ve türetme parametrelerini taşır.
+- `POST /me/credentials` yeni modelde parolayı ve kasa profilini aynı işlemde değiştirir. `currentPassword` ve `newPassword` türetilmiş anahtarlar, `vaultProfile` yeniden sarılmış kasa profilidir. `PATCH /me/password` eski hesap akışı içindir ve zkn-v2 hesaplarda 409 döner.
+- Parola sıfırlama `POST /auth/forgot-password` ile başlar. `POST /auth/reset-password/prepare` token’ı tüketmeden kasa için gereken şifreli veriyi döndürür. `POST /auth/reset-password` türetilmiş `newPassword` ile, kasa korunacaksa kurtarma anahtarıyla yeniden sarılmış `vaultProfile` alır. `discardVault: true` kasa kimliğini kaybetmeyi açıkça onaylayan ayrı yoldur.
+- `GET /me/sessions` oturumları listeler. `DELETE /me/sessions` mevcut refresh çerezi varsa diğer oturumları, çerez yoksa bütün oturumları sonlandırır. `DELETE /me/sessions/{session_id}` belirtilen oturumu sonlandırır. Verilmiş access JWT kendi süresi bitene kadar kullanılabilir.
+- `GET /me`, `GET /me/activity`, `GET /me/quota`, `PATCH /me/profile` ve `PATCH /me/preferences` hesap ve kullanım bilgilerine erişir.
+- `GET /me/capabilities` desteği bildirir. Güncel alanlar `secretContext`, `secretContextFilters`, `secretIdSearch` ve `environmentExportPermissions` değerleridir.
+
+## Proje ve kayıt
+
+| Uç | Davranış |
+| --- | --- |
+| `GET /projects` | Erişilebilen projeler ve etkin `readEnvironments`, `editEnvironments`, `exportEnvironments`, `canEditProject`, `canTrashProject` bilgileri. |
+| `GET /projects/{project_id}/secrets?env=dev&limit=20&offset=0` | Sayfalı kayıt listesi. `provider`, `tag` ve `type` filtreleri kullanılabilir. Şirket hesaplarının normal liste ve arama cevapları şifreli değer içermez. |
+| `POST /projects/{project_id}/secrets` | İstemcide şifrelenen `encryptedValue` ile kayıt oluşturur. |
+| `PATCH /secrets/{secret_id}` | Kayıt alanlarını günceller. Yeni `encryptedValue` sürüm oluşturur. |
+| `GET /secrets/{secret_id}/reveal` | Okuma yetkisiyle şifreli değeri alır. Çözme istemcide yapılır. Eski sunucu şifrelemeli kayıtlar için istemcide yükseltme akışı kullanılır. |
+| `GET /secrets/{secret_id}/versions`, `POST /secrets/{secret_id}/versions/{version}/restore` | Sürüm geçmişi ve sürüm geri yükleme. |
+| `GET /search?q=...` | Erişilebilen projeler ve ortamların açık kayıt bilgilerini arar. |
+| `DELETE /secrets/{secret_id}` | Şirket hesabında ortam düzenleme izniyle Çöp Kutusu’na taşır. Bireysel projede silmeyi proje yöneticisi yapar. |
+
+`GET /projects/manage` yönetilebilen projeleri listeler. `POST /projects/manage` proje oluşturur. `PATCH /projects/manage/{project_id}` proje bilgilerini düzenler. `DELETE /projects/manage/{project_id}` şirket projesini Çöp Kutusu’na taşır. İstemcide yönetim işlemleri için proje özetindeki `managementId` UUID’sini kullanın.
+
+## Şirket, ekip ve davet
+
+- `GET /teams` yöneticinin şirket dizinini döndürür. `POST /teams` ekip oluşturur. `PATCH /teams/{team_id}` ve `DELETE /teams/{team_id}` ekip adını günceller ve ekibi kaldırır. `PUT /teams/{team_id}/members` ekip üyelerini, `PUT /teams/people/{user_id}/teams` kişinin ekiplerini belirler.
+- `POST /teams/{team_id}/invites/email` bir alıcıya ekip daveti gönderir. `POST /organizations/{project_id}/invites/email` doğrudan proje daveti gönderir. E-posta davetleri alıcıya bağlıdır ve tek kullanımlıktır. Genel proje kodları `/organizations/{project_id}/invites` altında yönetilir. Oturum açmış alıcı `POST /organizations/invites/accept` ile kodu kullanır.
+- `PUT /teams/{team_id}/projects/{project_id}` ortam atamalarının tamamını alır. `projectPermissions` gönderildiğinde proje işlemi izinlerini de ayarlar. Alan atlanırsa mevcut proje işlemi izinleri korunur.
+- `POST /projects/manage/{project_id}/members` ve `PATCH/DELETE /projects/manage/{project_id}/members/{user_id}` doğrudan üyeliği ve kayıt erişimini yönetir. `POST /projects/manage/{project_id}/access` ortam bazında okuma ve dışa aktarmayı, `PUT /projects/manage/{project_id}/members/{user_id}/project-permissions` proje işlemlerini yönetir.
+- `GET /teams/{team_id}/vault-access` bekleyen üye kasa erişimlerini yöneticiye listeler. `GET /projects/manage/{project_id}/vault-key` kullanıcının sarılmış anahtarını, `GET /projects/manage/{project_id}/vault-initialization` ilk kasa kurulumu için yönetici alıcılarını verir. `PUT /projects/manage/{project_id}/vault-keys/{target_user_id}` istemcide alıcıya sarılmış zarfı kaydeder. Şirket projesinde ilk anahtar yönetici zarflarıyla aynı işlemde kaydedilir.
+
+Aşağıdaki örnek, `PUT /teams/{team_id}/projects/{project_id}` ile geliştirme ortamına ve proje bilgilerine düzenleme izni verir.
 
 ```json
 {
-  "email": "admin@company.local",
-  "password": "admin123"
+  "environments": [
+    { "environment": "dev", "level": "edit", "canExport": true }
+  ],
+  "projectPermissions": {
+    "canEditProject": true,
+    "canTrashProject": false
+  }
 }
 ```
 
-Basarili cevap token alanlarini dondurur ve ayni response uzerinde httpOnly auth cookie'lerini set eder:
+`GET /trash` üyeye kendi taleplerini, yöneticiye bekleyen şirket taleplerini döndürür. Yönetici `POST /trash/{entry_id}/restore` ile geri yükler, `DELETE /trash/{entry_id}` ile kalıcı siler. [Şirket kullanımı](company-quickstart.md)
 
-- `accessToken`
-- `refreshToken`
-- `tokenType`
-- `expiresAt`
+## İçe ve dışa aktarma
 
-Web istemcisi bu token'lari JS storage icinde saklamaz.
+Web, dosyayı istemcide ayrıştırır ve kayıtları şifreleyerek yazar. Eski sunucu tarafı `/imports/preview` ve `/imports/commit` uçları ile düz metin `/exports/{project_id}`, `/exports/{project_id}/all` ve servis tokenı dışa aktarma uçları 410 döner.
 
-### Bootstrap
+Şirket hesabında web, CLI ve MCP `GET /projects/{project_id}/secrets?env=dev&forExport=true` ile toplu kullanım için şifreli değerleri alır. İstekte tek bir ortam belirtilir. API hem o ortamı okuma hem dışa aktarma iznini kontrol eder. Çözme ve çıktı biçimlendirme istemcide yapılır. `GET /me/export` da şirket kayıtlarında aynı ortam izinlerini uygular.
 
-`POST /auth/bootstrap`
+## Denetim ve yanıtlar
 
-Uygulama acilisinda oturumu tek istekte kontrol eder. Web modunda cookie'ler browser tarafindan otomatik gonderilir; body gondermek gerekmez.
+`POST /audit/copy` web veya CLI kopyalama olayını kaydeder. `GET /audit` şirket yöneticisine şirket kayıtlarını sunar. `action`, `projectId`, `userEmail`, `from` ve `to` filtreleri kullanılabilir. Kendi etkinlikleriniz için `GET /me/activity` kullanın.
 
-Anonymous cevap:
-
-```json
-{
-  "authenticated": false,
-  "user": null,
-  "tokens": null
-}
-```
-
-Oturum varsa `authenticated=true`, `user` dolu doner. Access token gecersiz ama refresh token gecerliyse yeni token ciftini `tokens` alaninda dondurur ve cookie'leri yeniler.
-
-### Refresh
-
-`POST /auth/refresh`
-
-Web modunda body bos olabilir; refresh token httpOnly cookie'den okunur.
-
-```json
-{}
-```
-
-### Logout
-
-`POST /auth/logout`
-
-Web modunda body bos olabilir; server refresh token cookie'sini okuyup oturumu sonlandirir ve cookie'leri temizler.
-
-```json
-{}
-```
-
-### Email Dogrulama
-
-`POST /auth/verify-email`
-
-```json
-{ "token": "<verification-token>" }
-```
-
-`POST /auth/resend-verification`
-
-```json
-{ "email": "ali@company.local" }
-```
-
-Email dogrulanmadan login basarisiz olur (`email_not_verified` kodu doner). Kullanici ilk register sonrasi dogrulama bekler.
-
-### Sifre Sifirlama
-
-`POST /auth/forgot-password`
-
-```json
-{ "email": "ali@company.local" }
-```
-
-`POST /auth/reset-password`
-
-```json
-{ "token": "<reset-token>", "newPassword": "NewStrongPass1!" }
-```
-
-### Me ve Profil
-
-- `GET /me` — kullanici profili + assignment'lar + preference'lar.
-- `PATCH /me/profile` — `displayName` guncellemesi.
-- `PATCH /me/preferences` — `maskValues`, `clipboardSeconds`.
-- `PATCH /me/password` — self-service sifre degisikligi.
-- `GET /me/sessions` / `DELETE /me/sessions[/{id}]` — aktif oturum yonetimi.
-- `GET /me/vault-profile` / `PUT /me/vault-profile` — zero-knowledge vault profile.
-- `GET /me/activity?limit=10` — LiveDashboard icin aktivite akisi (user-scoped audit feed).
-
-Web modunda access token httpOnly cookie'den okunur. Servis token veya script kullanimi icin `Authorization: Bearer <accessToken>` header'i da desteklenir.
-
-## 2) Proje ve Secret Akislari
-
-- `GET /projects` — kullaniciya gorunen proje ozetleri.
-- `GET /projects/{project_id}/secrets?env=dev&provider=...&tag=...&type=...&limit=20&offset=0` — sayfali secret listesi.
-- `POST /projects/{project_id}/secrets` — `encryptedValue` payload'i client-side AES-256-GCM ile sifrelenmistir.
-- `PATCH /secrets/{secret_id}` — kismi guncelleme; `encryptedValue` opsiyonel (degisirse yeni version olusur).
-- `DELETE /secrets/{secret_id}` — sadece project admin.
-- `GET /secrets/{secret_id}/reveal` — encrypted payload doner; client tarafinda decrypt edilir. Legacy backend-encrypted secret icin `410 Gone` doner.
-- `GET /secrets/{secret_id}/versions` — version gecmisi (masked).
-- `POST /secrets/{secret_id}/versions/{version}/restore` — secilen version'i geri yukler.
-- `GET /search?q=...` — secret arama (kullanicinin uye oldugu projeler arasinda).
-
-Secret plaintext degerleri normal listeleme response'larinda donmez. Plaintext akisi tamamen client-side'dadir: backend yalniz `encryptedValue` (AES-256-GCM nonce + ciphertext) tutar ve doner; decrypt islemi `vaultCrypto.ts` icinde project vault key ile yapilir.
-
-## 3) Vault (Zero-Knowledge)
-
-- `GET /me/vault-profile` / `PUT /me/vault-profile` — kullanicinin Vault Password ile korunan public key + encrypted private key + KDF parametreleri.
-- `GET /projects/manage/{project_id}/vault-key` — kullaniciya wrap'lanmis project vault key.
-- `GET /projects/manage/{project_id}/vault-members` — vault key'i hangi uyelerin wrap'landigi (project admin gorur).
-- `PUT /projects/manage/{project_id}/vault-keys/{target_user_id}` — proje admin'i baska bir uyenin public key'i ile project vault key envelope'unu wrap'lar.
-
-Bu akis client tarafinda `vaultIdentity.ts` + `vaultSession.ts` araciligi ile yonetilir; backend asla plaintext private key veya project key gormez.
-
-## 4) Import / Export
-
-- `POST /imports/preview` — TXT/ENV/JSON parse + conflict raporu.
-- `POST /imports/commit` — `conflictStrategy`: `skip` veya `overwrite`. Plaintext degerler client tarafinda encrypt edilip gonderilir.
-- `GET /exports/{project_id}?env=dev&format=env|json` — `410 Gone` doner (zero-knowledge mode). Plaintext export client tarafinda decrypt + format ile uretilir; `secretTransfer.ts` bu isi yapar.
-- `GET /exports/{project_id}/all?format=env|json` — `410 Gone` (zero-knowledge).
-- `GET /service-access/projects/{project_id}/exports?env=dev&format=env` — CI/CD service token kullanimi; bu da `410 Gone` doner. Plaintext service export ileride client-side encrypted flow ile geri donebilir.
-
-## 5) Audit
-
-- `POST /audit/copy` — frontend kopya islemi sonrasi izleme.
-- `GET /audit?action=...&projectId=...&userEmail=...&from=...&to=...` — admin audit listesi.
-
-Olay tipleri (sik kullanilanlar):
-
-- `secret_created`, `secret_updated`, `secret_deleted`, `secret_copied`, `secret_exported`, `secret_revealed`, `secret_restored`
-- `invite_created`, `invite_rotated`, `invite_revoked`
-- `member_added`, `member_removed`, `member_role_changed`, `member_joined`
-- `project_created`, `project_updated`, `project_deleted`
-- `env_access_changed`
-- `service_token_created`, `service_token_revoked`
-- `vault_profile_updated`, `project_vault_key_wrapped`
-- `password_changed`
-- `user_created`, `user_updated`, `user_disabled`
-- `import_preview`, `import_commit`
-
-Tam liste icin: `apps/web/src/core/types.ts` -> `AuditAction`.
-
-## 6) Organizasyon / Davet Key
-
-- `GET /organizations/managed`
-- `GET /organizations/{project_id}/invites`
-- `POST /organizations/{project_id}/invites`
-- `POST /organizations/{project_id}/invites/rotate`
-- `DELETE /organizations/{project_id}/invites/{invite_id}`
-
-`POST /organizations/{project_id}/invites` ornek payload:
-
-```json
-{
-  "expiresInHours": 720,
-  "maxUses": 0
-}
-```
-
-Notlar:
-
-- `maxUses=0` sinirsiz kullanim anlamina gelir.
-- Join ile katilan kullanici varsayilan olarak `viewer` rolunde eklenir.
-
-## 7) Proje Yonetimi (admin only)
-
-- `GET /projects/manage` — admin'in gorebilecegi projeler (global admin: hepsi, project admin: yonettigi).
-- `POST /projects/manage` — proje olustur (slug + name + description + tags).
-- `PATCH /projects/manage/{project_id}` / `DELETE /projects/manage/{project_id}`
-- `POST /projects/manage/{project_id}/members` — uye ekle.
-- `PATCH /projects/manage/{project_id}/members/{user_id}` — rol degisikligi.
-- `DELETE /projects/manage/{project_id}/members/{user_id}` — uye cikar.
-- `POST /projects/manage/{project_id}/access` — environment-bazli read/export izni.
-- `GET/POST/DELETE /projects/manage/{project_id}/service-tokens[/{token_id}]` — service token CRUD.
-
-## 8) Hata Modeli
-
-Service'ler `app.core.errors.AppError` ailesinden firlatir:
-
-| Status | Kod | Public message |
-|--------|-----|----------------|
-| 400 | `VALIDATION_ERROR` | service tarafindan sapecify edilir |
-| 403 | `FORBIDDEN` | "Forbidden" veya "Bu islem icin yetkiniz yok." |
-| 404 | `NOT_FOUND` | "Secret not found", "Project not found", ... |
-| 409 | `CONFLICT` | service tarafindan specify edilir |
-| 410 | (HTTPException) | Plaintext export/reveal devre disi |
-| 502 | `EXTERNAL_SERVICE_ERROR` | "Harici servis yanit vermedi." |
-
-Response sablonu (`app/main.py` global handler):
-
-```json
-{
-  "detail": "Secret not found",
-  "code": "NOT_FOUND",
-  "requestId": "req_..."
-}
-```
-
-## 6) Lokal Calistirma
-
-Docker:
-
-```bash
-cp .env.docker.example .env
-docker compose up --build
-```
-
-Manuel backend:
-
-```bash
-cd apps/api_py
-pip install -e ".[dev]"
-python scripts/migrate.py
-python scripts/seed_dev.py
-python scripts/run_dev.py
-```
-
-Manuel web:
-
-```bash
-npm install
-npm run dev:web
-```
+Hata yanıtını HTTP durumuyla birlikte değerlendirin. 401 oturum gerektirir. 403 yetki eksikliğini, 404 bulunamayan kaynağı, 409 çakışmayı, 410 kapanmış eski işlemi, 422 geçersiz girişi ve 429 hız sınırını bildirir. Tanımlı iş hatalarında yanıt, `detail` ile birlikte bir hata kodu taşıyabilir.

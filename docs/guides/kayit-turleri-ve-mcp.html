@@ -252,9 +252,9 @@ Gizli alanlar (değer dönmez): privateKey</pre>
 <table>
   <tr><th>Gizli değer nasıl kullanılır</th><th>Araç</th><th>Şartı</th></tr>
   <tr><td>Uzak sunucuda komut çalıştır</td><td><code>keywise_ssh_run</code></td><td>Kayıtta <b>özel anahtar</b> olmalı</td></tr>
-  <tr><td>Komutu ortam değişkenleriyle çalıştır</td><td><code>keywise_run</code></td><td>—</td></tr>
-  <tr><td>Yalnız seçilmiş token/alanla komut çalıştır</td><td><code>keywise_run_with_key</code></td><td>Kesin kayıt; çok alanlıda <code>field</code></td></tr>
-  <tr><td><code>.env</code> dosyasına yaz</td><td><code>keywise_write_env</code></td><td>—</td></tr>
+  <tr><td>Komutu ortam değişkenleriyle çalıştır</td><td><code>keywise_run</code></td><td>Şirket hesabında ortam okuma ve dışa aktarma izni</td></tr>
+  <tr><td>Yalnız seçilmiş token/alanla komut çalıştır</td><td><code>keywise_run_with_key</code></td><td>Kayıt okuma izni ve çok alanlıda <code>field</code></td></tr>
+  <tr><td><code>.env</code> dosyasına yaz</td><td><code>keywise_write_env</code></td><td>Şirket hesabında ortam okuma ve dışa aktarma izni</td></tr>
   <tr><td>Dosyayı diske yaz</td><td><code>keywise_write_secret_file</code></td><td>Dosya sırrı</td></tr>
   <tr><td>Senin yapıştırman için panoya koy</td><td><code>keywise_copy_to_clipboard</code></td><td>—</td></tr>
 </table>
@@ -276,8 +276,7 @@ Gizli alanlar (değer dönmez): privateKey</pre>
 <pre>kw ls                     # tüm projeler, tüm anahtarlar
 kw ls -p acmehub -e prod</pre>
     <div class="say">"Keywise'da hangi SSH kayıtları var?"</div>
-    <p class="small">→ <code>keywise_list_keys(query="ssh")</code>. Arama <b>alan adlarını da</b> kapsar:
-    "port", "known hosts", "veritabanı" gibi sorgular da o türdeki kayıtları getirir.</p>
+    <p class="small"><code>keywise_list_keys(type="ssh")</code> ile SSH türünü filtreleyin. Kayıt adı, sağlayıcı ve açık bağlam arama için kullanılabilir.</p>
   </div>
   <div class="card">
     <h3>Bu kayıtta ne var?</h3>
@@ -327,8 +326,7 @@ Gizli alanlar (değer gösterilmez): password</pre>
   <h3>Sınırlar (bilerek böyle)</h3>
   <ul>
     <li>Dosya sırrı panoya kopyalanmaz, <code>.env</code>'e ve dışa aktarmaya girmez — <code>--out</code> ile diske iner.</li>
-    <li>Çok alanlı kayıtlar <code>.env</code> çıktısında <code>PROD_SSH_HOST</code>, <code>PROD_SSH_USER</code> gibi ayrı değişkenlere açılır.</li>
-    <li>Çok alanlı kayıt ve dosya sırrı dışa aktarma dosyasına yazılmaz; hangi kayıtların atlandığı bildirilir.</li>
+    <li>CLI/MCP çok alanlı kayıtları <code>.env</code> çıktısında <code>PROD_SSH_HOST</code>, <code>PROD_SSH_USER</code> gibi ayrı değişkenlere açar. Atlanan kayıtların adları bildirilir.</li>
     <li><code>get_value</code> benzeri, değeri modele döndüren bir araç <b>yoktur ve eklenmeyecek</b>
       (<code>packages/keywise-mcp/test/mcp-tools.test.ts</code> bunu test olarak koruyor).</li>
   </ul>

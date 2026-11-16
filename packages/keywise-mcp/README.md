@@ -33,10 +33,10 @@ Bu sözleşme işletim sistemi izolasyonu sağlamaz. Aynı kullanıcıyla genel 
 
 Güncel API için `0021` migration'ı dağıtımın migration adımında uygulanmalıdır. Aşağıdaki tarif mevcut cihaza kurulum yapıldığı anlamına gelmez.
 
-İstemci oturumlu `GET /me/capabilities` ile `{secretContext, secretContextFilters, secretIdSearch}` desteğini kontrol eder. Yalnız `404` eski API sayılır; ağ, oturum ve diğer sunucu/protokol hataları işlemi durdurur. Desteklenmeyen açık bağlam veya filtreler yükseltme mesajıyla reddedilir; metadata sessizce atılmaz ve arama genişletilmez. Açık bağlam verilmeyen yeni SSH/veritabanı kaydının otomatik host bilgisi eski API'ye gönderilmeyebilir; otomatik sunucu adı yalnız SSH içindir. Kesin UUID araması desteklenmiyorsa erişilebilir metadata sayfalarında `id` tam eşitliği kullanılır; gizli değerler bu seçim için çözülmez.
+İstemci oturumlu `GET /me/capabilities` ile `secretContext`, `secretContextFilters`, `secretIdSearch` ve `environmentExportPermissions` desteğini kontrol eder. `404` eski API olarak ele alınır. Diğer hatalar işlemi durdurur. Desteklenmeyen bağlam ve filtreler yükseltme mesajı verir. Eski API kesin UUID araması sunmuyorsa erişilebilir kayıt bilgileri tam kimlik eşitliğiyle taranır.
 
 ```bash
-npm install
+npm ci
 npm run build:crypto
 npm run build -w packages/keywise-mcp
 npm link -w packages/keywise-mcp
@@ -92,6 +92,8 @@ kw run -p infra -e dev -- npm run dev
 `search`, `--provider`, `--type`, `--host`, `--permission`, `--resource` ve `-p/-e` filtrelerini destekler. Birden çok kayıt eşleşirse sonuçtaki kesin kayıt kimliğini kullanın. Proje ve ortamı açık belirtmek farklı token'lar arasında yanlış seçimi önler.
 
 `kw get` varsayılan olarak panoya kopyalar; pano 30 saniyelik hedefle otomatik temizlenir. Ayrı temizleyici süreç pano modülünü hemen yükler ve kopyalama anında belirlenen bitiş zamanına kadar bekler; modül yükleme süresi bu hedefe eklenmez. İşletim sistemi veya pano sağlayıcısı duraklarsa kesin süre garantisi verilemez. Temizleyici süreç başlatılamazsa kopya silinmeye çalışılır ve işlem hata bildirir. Kullanıcının kendi terminalindeki `kw get --stdout` bilinçli olarak değeri yazdırır; bu komut agent'a verilmemelidir. `kw run` terminal çıktısını korur; MCP `keywise_run` yalnız durum döndürür ve seçilen proje/ortamın tüm anahtarlarını enjekte eder.
+
+Şirket hesabında `kw env pull`, `kw run`, `keywise_write_env` ve `keywise_run` seçilen ortam için okuma ve dışa aktarma izni ister. `kw get` ve `keywise_run_with_key` seçilen kaydın okuma iznini kullanır. API toplu dışa aktarma yetki kontrolünü desteklemiyorsa istemci toplu işlemi yalnız hesabın bireysel olduğunu doğrulayabildiğinde sürdürür. [Şirket izinleri](../../docs/guides/company-quickstart.md)
 
 Belirli bir token için `keywise_run_with_key` tercih edilir: `query` kesin kayıt kimliği veya benzersiz addır; `project`/`env` seçimi daraltır. `command`, `args` ve isteğe bağlı `cwd` çalıştırmayı tanımlar. `env_name` komutun beklediği değişken adını belirler (varsayılan kaydın `keyName` alanı; geçerli env adı zorunludur). Çok alanlı kayıtta tek alan `field` ile seçilir; dosya kaydı desteklenmez. Diğer Keywise kayıtları çözülmez. Mevcut süreç ortamı yine devralınır; OS/ağ izolasyonu sağlanmaz.
 

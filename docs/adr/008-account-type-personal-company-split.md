@@ -1,5 +1,7 @@
 # ADR-008: Bireysel / Company Hesap Ayrimi
 
+`accountType` güncel oturumda `GET /me` ve `POST /auth/bootstrap` ile okunur. Şirket yönetim ekranları ayrıca `companyRole` kontrolü yapar. [Şirket rolleri](020-company-roles-and-trash.md)
+
 ## Durum
 
 Kabul edildi - 2026-06-07 (Faz 1 uygulandi)
@@ -34,7 +36,7 @@ sekillendir. Uc fazli yaklasim:
 2. Kayit amaci kalici yazilir: `purpose=personal` -> `personal`;
    `organization` (create veya join) -> `company`. Admin'in Kullanicilar
    sayfasindan actigi hesaplar `company` sayilir.
-3. `/auth/me` ve login yaniti `accountType` doner.
+3. Hesap profili `accountType` döndürür.
 4. Web: bireysel hesapta "Ekip & Erisim", "Kullanicilar", "Denetim Kaydi"
    nav + route seviyesinde gizli (`navItems.visibleNavItemsFor` +
    `RequireCompanyAccount` guard); rol rozetleri gizli, footer'da "Bireysel"

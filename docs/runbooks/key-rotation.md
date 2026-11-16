@@ -2,10 +2,7 @@
 
 ## Karar Durumu
 
-2026-05-25 karari: Hedef model tam otomatik rotation'dir. Mevcut kod guvenli
-runbook ile calisir; otomatik rotation ise ayri implementation fazi olarak
-takip edilir ve key versioning/JWT `kid` destegi eklenmeden elle rotation
-prod'da calistirilmaz.
+Bu kılavuz mevcut tek anahtarlı yapı için planlı rotasyonu tarif eder. Anahtar sürümleme ve otomatik rotasyon tasarım notları son bölümde yer alır.
 
 ## JWT Secret
 
@@ -17,7 +14,7 @@ prod'da calistirilmaz.
 
 ## SECRET_ENCRYPTION_KEY
 
-Yeni zero-knowledge secret'lar backend encryption key'e bağlı değildir. Legacy backend-encrypted secret varsa rotation öncesi migration kararı gerekir.
+Yeni kayıtlar proje anahtarıyla istemcide şifrelenir. Sunucu anahtarını değiştirmeden önce eski sunucu şifrelemeli kayıtların durumunu kontrol edin.
 
 Mevcut durumda güvenli prosedür:
 
@@ -27,7 +24,7 @@ Mevcut durumda güvenli prosedür:
 4. `SECRET_ENCRYPTION_KEY` env değerini değiştir.
 5. `/health/ready`, login, client-encrypted secret create/reveal smoke testlerini çalıştır.
 
-Legacy veri varsa rotation yapma; önce client-assisted migration veya tek seferlik kontrollü migration endpoint'i tasarlanmalıdır.
+Eski kayıtlar varsa Anahtarlar ekranındaki **Şimdi yükselt** işlemini veya toplu yükseltme akışını kullanın. Yükseltme tamamlanınca yetkili istemciyle kaydı açmayı doğrulayın. [İstemcide şifreleme](../adr/004-zero-knowledge-secret-architecture-and-backup.md)
 
 ## Otomatik Rotation Tasarim Notu
 

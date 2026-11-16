@@ -9,7 +9,7 @@ Güncel API'nin `0021` migration'ını içermesi gerekir; dağıtımda API başl
 Repo kökünde:
 
 ```bash
-npm install
+npm ci
 npm run build:crypto
 npm run build -w packages/keywise-mcp
 npm link -w packages/keywise-mcp
@@ -51,6 +51,10 @@ codex mcp add keywise -- node "C:/Projects/Keywise/packages/keywise-mcp/dist/cli
 Yeni özellikleri kullanmadan önce istemci oturumlu `GET /me/capabilities` sorgusuyla `secretContext`, `secretContextFilters` ve `secretIdSearch` desteğini kontrol eder. Yalnız `404` yanıtı eski API anlamına gelir. Oturum, bağlantı veya diğer sunucu hatalarında işlem durur; hata eski sürüm gibi kabul edilmez.
 
 Eski API'de bağlamsız kayıt ekleme kullanılabilir. Açıkça açıklama/izin/envanter verdiğinizde veya desteklenmeyen filtre istediğinizde istemci API'yi yükseltmenizi ister. Metadata'nız silinerek kaydetmez ve filtrenizi kaldırarak daha geniş sonuç döndürmez. Açık bağlam girmediğiniz kaydın otomatik host bilgisi eski API'ye gönderilmeyebilir; bu, web'de SSH, CLI/MCP'de SSH ve veritabanı kayıtları için geçerlidir. Eski API kesin UUID aramasını desteklemiyorsa istemci erişilebilir kayıt metadata'sında kimliği tam eşitlikle bulur; bunun için gizli değerleri açmaz.
+
+## Şirket hesabında ortam izni
+
+Bir proje ortamının tamamını `.env` dosyasına yazmak veya bir komuta vermek için okuma ve dışa aktarma izni gerekir. `keywise_run_with_key`, seçilen tek kaydın okuma iznini kullanır. Bunlar Keywise proje izinleridir. Token’ın sağlayıcı tarafındaki kapsamı sağlayıcıdan yönetilir. [Şirket izinleri](company-quickstart.md)
 
 ## Aynı sağlayıcının token'larını ayırt etme
 
