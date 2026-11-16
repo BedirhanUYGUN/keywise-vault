@@ -78,7 +78,12 @@ def parse_optional_datetime(value: Optional[str] = None):
 
 
 def user_profile_response(user, db: Session):
-    from app.db.repositories.organization_repo import is_organization_owner
+    from app.db.models import AccountTypeEnum
+    from app.db.repositories.organization_repo import company_admin_organization, is_organization_owner
+
+    company_role = None
+    if user.account_type == AccountTypeEnum.company:
+        company_role = "admin" if company_admin_organization(db, user.id) else "member"
 
     return {
         "id": str(user.id),
@@ -87,6 +92,7 @@ def user_profile_response(user, db: Session):
         "accountType": user.account_type,
         "organizationId": str(user.organization_id) if user.organization_id else None,
         "isOwner": is_organization_owner(db, str(user.id), user.organization_id),
+        "companyRole": company_role,
         "assignments": get_assignments(db, str(user.id)),
         "preferences": user.preferences or {},
     }

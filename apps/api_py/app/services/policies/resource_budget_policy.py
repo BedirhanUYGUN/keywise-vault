@@ -53,7 +53,7 @@ class ResourceBudgetPolicy:
         )
         if organization_id is not None:
             query = query.where(Project.organization_id == organization_id)
-        count, amount = self.db.execute(query).one()
+        count, amount = self.db.execute(query.execution_options(include_trashed=True)).one()
         for model, columns in (
             (SecretVersion, (SecretVersion.value_encrypted, SecretVersion.encrypted_payload)),
             (SecretTag, (SecretTag.tag,)),
@@ -67,7 +67,7 @@ class ResourceBudgetPolicy:
             )
             if organization_id is not None:
                 query = query.where(Project.organization_id == organization_id)
-            amount += self.db.scalar(query) or 0
+            amount += self.db.scalar(query.execution_options(include_trashed=True)) or 0
         return int(count), int(amount)
 
     def lock(self, organization_id):

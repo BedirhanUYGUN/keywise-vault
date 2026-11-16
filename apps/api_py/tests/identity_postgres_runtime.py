@@ -24,7 +24,7 @@ from app.db.models import (
     RoleEnum,
     User,
 )
-from app.db.repositories.invite_repo import create_project_invite_for_admin, join_project_by_invite
+from app.db.repositories.invite_repo import create_project_invite_for_admin, join_by_invite
 
 
 def run():
@@ -80,7 +80,7 @@ def run():
                 try:
                     member = db.get(User, user_id)
                     barrier.wait(timeout=10)
-                    join_project_by_invite(db, user=member, code=invitation["code"])
+                    join_by_invite(db, user=member, code=invitation["code"])
                     db.commit()
                     return "accepted"
                 except ValueError:
@@ -104,7 +104,7 @@ def run():
             admitted = db.scalars(select(ProjectMember.user_id).where(ProjectMember.project_id == project_id, ProjectMember.user_id.in_(user_ids))).all()
             assert invite.used_count == 1 and len(admitted) == 1
             # Retry by the accepted member must not consume a second use.
-            join_project_by_invite(db, user=db.get(User, admitted[0]), code=invitation["code"])
+            join_by_invite(db, user=db.get(User, admitted[0]), code=invitation["code"])
             db.commit()
             assert invite.used_count == 1
         # Different invites must not let one empty identity join two tenants.
@@ -136,7 +136,7 @@ def run():
                 barrier.wait(timeout=10)
                 starting[index].set()
                 try:
-                    join_project_by_invite(db, user=member, code=code)
+                    join_by_invite(db, user=member, code=code)
                     db.commit()
                     return "accepted"
                 except PermissionError:

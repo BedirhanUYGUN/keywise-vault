@@ -554,7 +554,7 @@ def issue_email_verification(
     background_tasks.add_task(_send)
 
 
-def verify_email_with_token(db: Session, *, token: str) -> None:
+def verify_email_with_token(db: Session, *, token: str, auth_key: object = None) -> None:
     from app.db.models.audit import AuditEvent
 
     payload = decode_token(token)
@@ -588,14 +588,33 @@ def verify_email_with_token(db: Session, *, token: str) -> None:
         )
     )
     if token_row is None:
-        if user.email_verified:
+        if user.email_verified and not user.pending_invite_id:
             return
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Gecersiz veya suresi dolmus dogrulama baglantisi.",
         )
 
-    if not user.email_verified:
+    if not user.email_verified or user.pending_invite_id:
+        if user.pending_invite_id:
+            if auth_key is None:
+                raise HTTPException(status_code=409, detail={
+                    "code": "INVITE_PASSWORD_REQUIRED", "email": user.email,
+                    "message": "Daveti tamamlamak için Keywise şifrenizi girin.",
+                })
+            if not isinstance(auth_key, str) or len(auth_key) > 500 or not verify_password(auth_key, user.password_hash):
+                raise HTTPException(status_code=400, detail="Keywise şifrenizi kontrol edin.")
+            from app.db.repositories.invite_repo import join_by_invite
+            from app.services.project_service import record_invite_join
+
+            try:
+                joined = join_by_invite(db, user=user, verified_with_token=True)
+            except (PermissionError, ValueError):
+                # Verification still succeeds if the separate invitation was revoked or expired.
+                pass
+            else:
+                record_invite_join(db, user, joined.target, "email_verification")
+            user.pending_invite_id = None
         user.email_verified = True
         user.email_verified_at = now
         db.add(user)
@@ -627,6 +646,6 @@ def request_resend_verification(
     """Resend verification mail to an unverified user. Silent for unknown / verified emails."""
     normalized_email = email.strip().lower()
     user = get_user_by_email(db, normalized_email)
-    if not user or not user.is_active or user.email_verified:
+    if not user or not user.is_active or (user.email_verified and not user.pending_invite_id):
         return
     issue_email_verification(db, user, background_tasks=background_tasks)

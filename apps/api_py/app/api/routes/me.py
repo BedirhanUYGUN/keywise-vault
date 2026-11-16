@@ -15,6 +15,7 @@ from app.db.repositories.audit_repo import (
 )
 from app.db.repositories.project_repo import list_project_ids_for_user
 from app.services.account_service import AccountService
+from app.services.company_vault_service import CompanyVaultService
 from app.services.policies import QuotaPolicy
 from app.services.vault_service import VaultService
 from app.db.repositories.users_repo import (
@@ -35,7 +36,7 @@ from app.schemas.auth import (
     ProfileUpdateRequest,
     SessionOut,
 )
-from app.schemas.vault import VaultProfileOut, VaultProfileUpsertRequest
+from app.schemas.vault import CompanyVaultTransferRequest, CompanyVaultTransferTask, VaultProfileOut, VaultProfileUpsertRequest
 from app.schemas.common import ApiCapabilitiesOut
 
 
@@ -78,6 +79,20 @@ def put_vault_profile(
             payload.recoveryEnvelope.model_dump() if payload.recoveryEnvelope else None
         ),
     )
+
+
+@router.get("/vault-admin-access", response_model=list[CompanyVaultTransferTask])
+def get_company_vault_transfer(user=Depends(get_current_user), db: Session = Depends(get_db_session)):
+    return CompanyVaultService(db).legacy_plan(user)
+
+
+@router.put("/vault-admin-access", status_code=status.HTTP_204_NO_CONTENT)
+def transfer_company_vault_access(
+    payload: CompanyVaultTransferRequest,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    CompanyVaultService(db).transfer_legacy_keys(user, payload)
 
 
 @router.post("/credentials")

@@ -42,6 +42,7 @@ function publicContextForForm(form: SecretFormState): SecretContext | undefined 
 
 type UseSecretMutationsParams = {
   userId: string | undefined;
+  useTrash?: boolean;
   activeProject: ProjectSummary | null;
   activeEnv: Environment;
   /** Projede hic anahtar yoksa ilk kayitta proje anahtari olusturulabilir. */
@@ -60,6 +61,7 @@ type UseSecretMutationsParams = {
  */
 export function useSecretMutations({
   userId,
+  useTrash = false,
   activeProject,
   activeEnv,
   existingSecretCount,
@@ -243,9 +245,9 @@ export function useSecretMutations({
     async (secret: Secret) => {
       if (!userId || submitting) return false;
       const approved = await confirm({
-        title: "Anahtarı Sil",
-        message: "Bu anahtar silinsin mi? Bu işlem geri alınamaz.",
-        confirmLabel: "Sil",
+        title: useTrash ? "Kayıt Çöp Kutusu’na taşınsın mı?" : "Anahtarı Sil",
+        message: useTrash ? `“${secret.name}” aktif listeden kaldırılır. Kalıcı silme için yönetici onayı gerekir.` : "Bu anahtar silinsin mi? Bu işlem geri alınamaz.",
+        confirmLabel: useTrash ? "Çöp Kutusu’na taşı" : "Sil",
         cancelLabel: "Vazgeç",
         variant: "danger",
       });
@@ -253,7 +255,7 @@ export function useSecretMutations({
       setSubmitting(true);
       try {
         await deleteProjectSecret({ secretId: secret.id });
-        showToast("Anahtar silindi", "success");
+        showToast(useTrash ? "Kayıt Çöp Kutusu’na taşındı." : "Anahtar silindi", "success");
         return true;
       } catch (error) {
         if (error instanceof Error) onError(error.message);
@@ -262,7 +264,7 @@ export function useSecretMutations({
         setSubmitting(false);
       }
     },
-    [userId, submitting, confirm, showToast, onError],
+    [userId, useTrash, submitting, confirm, showToast, onError],
   );
 
   const restoreVersion = useCallback(

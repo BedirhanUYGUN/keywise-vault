@@ -90,7 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (generation !== getVaultGeneration()) break;
           if (!cancelled && session.authenticated && session.user) {
             setUser(session.user);
-            configureVaultIdentity({ userId: session.user.id, email: session.user.email });
+            configureVaultIdentity({ userId: session.user.id, email: session.user.email, companyAccount: session.user.accountType === "company" });
             // Cihaz kaydi varsa vault sessizce acilir; yoksa ilk reveal'da
             // sifre istenir (VaultLockedError -> prompt).
             await restoreVaultSession();
@@ -146,7 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const profile = await fetchMe();
       assertVaultGeneration(generation);
       setUser(profile);
-      configureVaultIdentity({ userId: profile.id, email: profile.email });
+      configureVaultIdentity({ userId: profile.id, email: profile.email, companyAccount: profile.accountType === "company" });
       generation = getVaultGeneration();
 
       const result = await establishVaultSession(credentials);
@@ -241,6 +241,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshUser: async () => {
         const profile = await fetchMe();
         setUser(profile);
+        configureVaultIdentity({ userId: profile.id, email: profile.email, companyAccount: profile.accountType === "company" });
       },
       vaultStatus,
       vaultPending,

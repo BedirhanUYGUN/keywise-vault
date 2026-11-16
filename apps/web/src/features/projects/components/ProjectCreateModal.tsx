@@ -25,7 +25,10 @@ export function ProjectCreateModal({ open, form, error, submitting, onChange, on
           <div className="space-y-2"><Label htmlFor="project-create-tags">Etiketler</Label><Input id="project-create-tags" placeholder="backend, web" value={form.tags} onChange={event => onChange({ tags: event.target.value })} disabled={submitting} /></div>
         </div>
       </details>
-      <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-4"><Button type="button" variant="outline" onClick={onClose} disabled={submitting}>Vazgeç</Button><Button type="submit" disabled={submitting}>{submitting ? "Kaydediliyor…" : editing ? "Değişiklikleri kaydet" : "Oluştur"}</Button></div>
+      <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--border)] pt-4">
+        <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>Vazgeç</Button>
+        <Button type="submit" disabled={submitting}>{submitting ? "İşleniyor…" : editing ? "Değişiklikleri kaydet" : "Oluştur"}</Button>
+      </div>
     </form>
   </Modal>;
 }

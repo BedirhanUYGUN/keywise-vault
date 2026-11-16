@@ -14,8 +14,9 @@ function RecordIcon({ type }: { type: string }) {
 }
 
 /** Responsive kayit listesi; degerler yalnizca acik kopyala/goster aksiyonuyla okunur. */
-export function SecretTable({ secrets, selectedSecretId, isViewer, canDelete, sortKey, sortDir, onToggleSort, showSortNotice, loadError, hasFilters, onRetry, onOpenDetail, onOpenEdit, onCopy, onDelete, onCreate }: {
-  secrets: Secret[]; selectedSecretId: string | null; isViewer: boolean; canDelete: boolean; sortKey: SortKey; sortDir: SortDir;
+export function SecretTable({ secrets, selectedSecretId, isViewer, canEdit, canDelete, sortKey, sortDir, onToggleSort, showSortNotice, loadError, hasFilters, onRetry, onOpenDetail, onOpenEdit, onCopy, onDelete, onCreate }: {
+  secrets: Secret[]; selectedSecretId: string | null; isViewer: boolean;
+  canEdit: (secret: Secret) => boolean; canDelete: (secret: Secret) => boolean; sortKey: SortKey; sortDir: SortDir;
   onToggleSort: (key: SortKey) => void; showSortNotice: boolean; loadError: boolean; hasFilters: boolean; onRetry: () => void;
   onOpenDetail: (secret: Secret) => void; onOpenEdit: (secret: Secret) => void; onCopy: (secret: Secret, mode: CopyMode) => void;
   onDelete: (secret: Secret) => void; onCreate: () => void;
@@ -38,11 +39,11 @@ export function SecretTable({ secrets, selectedSecretId, isViewer, canDelete, so
         <span className={`project-env project-env-${secret.environment}`}>{labels[secret.environment]}</span>
         <div className="project-record-actions">
           <Button variant="outline" size="sm" aria-label={`${secret.name} ${structured ? "alanlarını gör" : "kopyala"}`} onClick={() => structured ? onOpenDetail(secret) : onCopy(secret, "value")}>{structured ? "Alanları gör" : <><Copy aria-hidden="true" />Kopyala</>}</Button>
-          {!isViewer && <Button variant="ghost" size="icon" aria-label={`${secret.name} düzenle`} onClick={() => onOpenEdit(secret)}><Edit2 aria-hidden="true" /></Button>}
+          {canEdit(secret) && <Button variant="ghost" size="icon" aria-label={`${secret.name} düzenle`} onClick={() => onOpenEdit(secret)}><Edit2 aria-hidden="true" /></Button>}
           <DropdownMenu trigger={<Button variant="ghost" size="icon" aria-label={`${secret.name} işlemleri`}><MoreHorizontal aria-hidden="true" /></Button>} align="end">
             <DropdownMenuItem onClick={() => onOpenDetail(secret)}>Detayları görüntüle</DropdownMenuItem>
             {!structured && <><DropdownMenuItem onClick={() => onCopy(secret, "env")}>ENV formatında kopyala</DropdownMenuItem><DropdownMenuItem onClick={() => onCopy(secret, "json")}>JSON olarak kopyala</DropdownMenuItem></>}
-            {canDelete && <><DropdownMenuSeparator /><DropdownMenuItem destructive onClick={() => onDelete(secret)}><Trash2 className="mr-2 h-4 w-4" />Sil</DropdownMenuItem></>}
+            {canDelete(secret) && <><DropdownMenuSeparator /><DropdownMenuItem destructive onClick={() => onDelete(secret)}><Trash2 className="mr-2 h-4 w-4" />Sil</DropdownMenuItem></>}
           </DropdownMenu>
         </div>
       </li>;

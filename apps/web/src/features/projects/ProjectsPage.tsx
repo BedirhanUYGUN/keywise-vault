@@ -42,6 +42,8 @@ import "./ProjectsPage.css";
 
 export { getSecretReadErrorMessage } from "./secretShared";
 
+const environmentOptions = { dev: "Geliştirme", prod: "Üretim", local: "Yerel" } as const;
+
 /**
  * Projeler ekrani: proje/ortam secimi, filtreler ve anahtar listesi.
  *
@@ -91,20 +93,42 @@ export function ProjectsPage() {
     ? (projects.find((p) => p.id === queryProject) ?? null)
     : null;
   const canAccessProd = activeProject?.prodAccess ?? false;
+  const hasRecordAccess = activeProject?.readEnvironments?.length !== 0;
   // Yetki artik global rolden degil, AKTIF PROJEDEKI rolden gelir. Davetle
   // katilan kullanici bir projede member yapildiginda burasi da acilir.
   const activeProjectRole = user && activeProject ? projectRoleOf(user, activeProject.id) : undefined;
-  const canCreateProject = Boolean(user?.isOwner);
+  const companyAccount = user?.accountType === "company";
+  const canCreateProject = companyAccount || Boolean(user?.isOwner);
+  const canWriteByRole = activeProjectRole === "admin" || activeProjectRole === "member";
+  const canEditEnv = (env: Environment) => activeProject?.editEnvironments?.includes(env)
+    ?? (canWriteByRole && (env !== "prod" || canAccessProd));
+  const defaultWriteEnv = activeProject?.editEnvironments?.find(env => env === "dev")
+    ?? activeProject?.editEnvironments?.[0] ?? "dev";
+  const writeEnv = activeEnv === "all" ? defaultWriteEnv : activeEnv;
+  const canDeleteSecret = (secret: Secret) => companyAccount ? canEditEnv(secret.environment) : activeProjectRole === "admin";
+  const canExport = activeProject?.exportEnvironments?.length !== undefined
+    ? activeEnv === "all" ? activeProject.exportEnvironments.length > 0 : activeProject.exportEnvironments.includes(activeEnv)
+    : canWriteByRole;
+  const canEditProject = (project: NonNullable<typeof activeProject>) => {
+    if (!user || !project.managementId) return false;
+    const role = projectRoleOf(user, project.id);
+    return project.canEditProject ?? (role === "admin" || (companyAccount && role === "member"));
+  };
+  const canTrashProject = (project: NonNullable<typeof activeProject>) => Boolean(
+    companyAccount && project.managementId && (project.canTrashProject ?? canEditProject(project))
+  );
 
   useEffect(() => {
-    if (activeProject && activeEnv === "prod" && !canAccessProd) {
-      setActiveEnv("dev");
-      updateQuery({ env: "dev", secret: null });
-      // Sessiz yonlendirme yerine kullaniciyi bilgilendir (ornegin paylasilan
-      // bir prod deep-link'i): aksi halde link bozuk/silinmis gibi gorunur.
-      showToast("Bu projede prod erişiminiz yok; dev ortamı gösteriliyor.", "info");
+    if (activeProject && activeEnv !== "all" &&
+      (activeProject.readEnvironments ? !activeProject.readEnvironments.includes(activeEnv) : activeEnv === "prod" && !canAccessProd)) {
+      const available = activeProject.readEnvironments?.[0] ?? (hasRecordAccess ? "dev" : "all");
+      setActiveEnv(available);
+      updateQuery({ env: available === "all" ? null : available, secret: null });
+      if (hasRecordAccess) showToast(activeProject.readEnvironments
+        ? "Bu ortama erişimin yok. Erişebildiğin ortam gösteriliyor."
+        : "Bu projede prod erişiminiz yok; dev ortamı gösteriliyor.", "info");
     }
-  }, [activeProject, activeEnv, canAccessProd, updateQuery, showToast]);
+  }, [activeProject, activeEnv, canAccessProd, hasRecordAccess, updateQuery, showToast]);
 
   const handleListError = useCallback((message: string) => {
     setErrorMessage(message);
@@ -121,7 +145,7 @@ export function ProjectsPage() {
     PAGE_SIZE: SECRET_PAGE_SIZE,
   } = useSecretsList({
     userId: user?.id,
-    projectId: activeProject?.id,
+    projectId: hasRecordAccess ? activeProject?.id : undefined,
     env: activeEnv,
     query: searchQuery,
     providerFilter,
@@ -150,7 +174,11 @@ export function ProjectsPage() {
     showToast,
     onCreated: (slug) => updateQuery({ project: slug, env: null, secret: null }),
   });
-  const projectEdit = useProjectEdit({ refreshProjects, showToast });
+  const projectEdit = useProjectEdit({ refreshProjects, refreshUser, showToast, confirm,
+    canTrash: canTrashProject, onTrashed: slug => {
+      if (queryProject === slug) updateQuery({ project: null, env: null, secret: null });
+    },
+  });
 
   const reveal = useSecretReveal({
     userId: user?.id,
@@ -175,8 +203,9 @@ export function ProjectsPage() {
 
   const { submitting, createSecret, editSecret, deleteSecret, restoreVersion } = useSecretMutations({
     userId: user?.id,
+    useTrash: companyAccount,
     activeProject,
-    activeEnv: activeEnv === "all" ? "dev" : activeEnv,
+    activeEnv: writeEnv,
     existingSecretCount: secretPage.total,
     requestVaultPassword: reveal.requestVaultPassword,
     showToast,
@@ -252,10 +281,11 @@ export function ProjectsPage() {
     updateQuery({ secret: null });
   };
   const openCreateForm = () => {
+    if (!canEditEnv(writeEnv)) return;
     setErrorMessage("");
     if (activeEnv === "all") {
-      setActiveEnv("dev");
-      updateQuery({ env: "dev", secret: null });
+      setActiveEnv(writeEnv);
+      updateQuery({ env: writeEnv, secret: null });
     }
     setShowCreateForm(true);
   };
@@ -286,7 +316,7 @@ export function ProjectsPage() {
           updateQuery({ project: id, env: null, secret: null });
         }}
         onEditProject={projectEdit.openModal}
-        canEditProject={project => Boolean(project.managementId) && projectRoleOf(user, project.id) === "admin"}
+        canEditProject={canEditProject}
         onCreateProject={projectCreate.openModal}
         projectCreateModal={projectCreateModal}
       />
@@ -295,24 +325,16 @@ export function ProjectsPage() {
 
   // Aktif projede member/admin degilse salt okunur. Proje secili degilse
   // (liste gorunumu) yazma butonlari zaten gosterilmez.
-  const isViewer = activeProjectRole !== "admin" && activeProjectRole !== "member";
+  const isViewer = !canEditEnv(writeEnv);
 
-  return (
-    <div className="projects-page projects-detail">
-      <VaultAccessNotice
-        vaultKeyReady={activeProject.vaultKeyReady !== false}
-        pendingVaultKeys={activeProject.pendingVaultKeys ?? 0}
-        canInitializeVault={activeProjectRole === "admin" && activeProject.keyCount === 0 && activeProject.prodAccess === true}
-        accountType={user.accountType ?? "personal"}
-      />
-
-      <ProjectSecretsHeader
+  const projectHeader = <ProjectSecretsHeader
         projectName={activeProject.name}
         description={activeProject.description}
         counts={activeProject.environmentCounts}
         secretCount={activeProject.keyCount}
         activeEnv={activeEnv}
         canAccessProd={canAccessProd}
+        readEnvironments={activeProject.readEnvironments}
         isViewer={isViewer}
         onBack={() => { setShowCreateForm(false); setShowSecretModal(false); updateQuery({ project: null, env: null, secret: null }); }}
         onEnvChange={(env) => {
@@ -320,13 +342,34 @@ export function ProjectsPage() {
           updateQuery({ env: env === "all" ? null : env, secret: null });
           setShowCreateForm(false); setShowSecretModal(false); setErrorMessage("");
         }}
-        onEdit={activeProjectRole === "admin" && activeProject.managementId ? () => projectEdit.openModal(activeProject) : undefined}
+        onEdit={canEditProject(activeProject) ? () => projectEdit.openModal(activeProject) : undefined}
+        onTrash={canTrashProject(activeProject) ? () => void projectEdit.moveToTrash(activeProject) : undefined}
+        trashPending={projectEdit.submitting}
         onToggleCreateForm={openCreateForm}
+      />;
+
+  if (!hasRecordAccess) return (
+    <div className="projects-page projects-detail">
+      {projectHeader}
+      <p className="text-sm text-[var(--muted-foreground)]">Kayıtları görmek için ortam erişimi gerekiyor.</p>
+      {projectCreateModal}
+    </div>
+  );
+
+  return (
+    <div className="projects-page projects-detail">
+      <VaultAccessNotice
+        vaultKeyReady={activeProject.vaultKeyReady !== false}
+        pendingVaultKeys={activeProject.pendingVaultKeys ?? 0}
+        canInitializeVault={(activeProjectRole === "admin" || (companyAccount && activeProjectRole === "member")) && activeProject.keyCount === 0 && activeProject.prodAccess === true}
+        accountType={user.accountType ?? "personal"}
+        companyAdmin={user.companyRole === "admin"}
       />
+      {projectHeader}
 
       <Modal open={showCreateForm} onClose={() => { if (!submitting) setShowCreateForm(false); }} title="Yeni kayıt" busy={submitting} className="max-w-2xl">
         {errorMessage && <div role="alert" className="projects-error mb-4">{errorMessage}</div>}
-        <div className="mb-5 space-y-2"><p className="text-sm text-[var(--muted-foreground)]">{activeProject.name} projesine ekle.</p><label className="text-sm font-medium" htmlFor="project-record-environment">Ortam</label><Select id="project-record-environment" value={activeEnv === "all" ? "dev" : activeEnv} disabled={submitting} onChange={event => { const env = event.target.value as Environment; setActiveEnv(env); updateQuery({ env, secret: null }); }}><option value="dev">Geliştirme</option><option value="prod" disabled={!canAccessProd}>Üretim</option><option value="local">Yerel</option></Select></div>
+        <div className="mb-5 space-y-2"><p className="text-sm text-[var(--muted-foreground)]">{activeProject.name} projesine ekle.</p><label className="text-sm font-medium" htmlFor="project-record-environment">Ortam</label><Select id="project-record-environment" value={writeEnv} disabled={submitting} onChange={event => { const env = event.target.value as Environment; setActiveEnv(env); updateQuery({ env, secret: null }); }}>{Object.entries(environmentOptions).map(([env, label]) => <option key={env} value={env} disabled={!canEditEnv(env as Environment)}>{label}</option>)}</Select></div>
         <SecretCreateForm
           form={createForm}
           onChange={(updates) => setCreateForm((prev) => ({ ...prev, ...updates }))}
@@ -349,7 +392,7 @@ export function ProjectsPage() {
         onTagChange={setTagFilter}
         onTypeChange={setTypeFilter}
       />
-      <div className="projects-transfer"><span aria-live="polite">{loading ? "Kayıtlar yükleniyor…" : `${secretPage.total} kayıt`}</span><div><Button variant="ghost" size="sm" onClick={() => setShowImportModal(true)} disabled={isViewer}><Upload aria-hidden="true" />İçeri aktar</Button><Button variant="ghost" size="sm" onClick={() => setShowExportModal(true)} disabled={isViewer}><Download aria-hidden="true" />Dışarı aktar</Button></div></div>
+      <div className="projects-transfer"><span aria-live="polite">{loading ? "Kayıtlar yükleniyor…" : `${secretPage.total} kayıt`}</span><div><Button variant="ghost" size="sm" onClick={() => setShowImportModal(true)} disabled={isViewer}><Upload aria-hidden="true" />İçeri aktar</Button><Button variant="ghost" size="sm" onClick={() => setShowExportModal(true)} disabled={!canExport}><Download aria-hidden="true" />Dışarı aktar</Button></div></div>
 
       {errorMessage && !showCreateForm && (
         <div className="rounded-md border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive-text)]">
@@ -364,7 +407,8 @@ export function ProjectsPage() {
           secrets={sortedSecrets}
           selectedSecretId={selectedSecret?.id ?? null}
           isViewer={isViewer}
-          canDelete={activeProjectRole === "admin"}
+          canEdit={(secret) => canEditEnv(secret.environment)}
+          canDelete={canDeleteSecret}
           sortKey={sortKey}
           sortDir={sortDir}
           onToggleSort={toggleSort}
@@ -397,8 +441,8 @@ export function ProjectsPage() {
         open={showSecretModal}
         secret={selectedSecret}
         mode={detail.mode}
-        isViewer={isViewer}
-        canDelete={activeProjectRole === "admin"}
+        isViewer={selectedSecret ? !canEditEnv(selectedSecret.environment) : isViewer}
+        canDelete={Boolean(selectedSecret && canDeleteSecret(selectedSecret))}
         errorMessage={errorMessage}
         submitting={submitting}
         editForm={detail.editForm}
@@ -447,6 +491,7 @@ export function ProjectsPage() {
         projectId={activeProject.id}
         projectName={activeProject.name}
         activeEnv={activeEnv === "all" ? "dev" : activeEnv}
+        exportEnvironments={activeProject.exportEnvironments}
         availableTags={tags}
         onBuildExport={buildClientSideExport}
       />
@@ -456,7 +501,8 @@ export function ProjectsPage() {
         onClose={() => setShowImportModal(false)}
         projectId={activeProject.id}
         projectName={activeProject.name}
-        activeEnv={activeEnv === "all" ? "dev" : activeEnv}
+        activeEnv={writeEnv}
+        editEnvironments={activeProject.editEnvironments}
         onImportPairs={importEncryptedPairs}
         onImported={() => {
           setPageOffset(0);

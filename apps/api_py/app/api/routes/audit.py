@@ -10,7 +10,8 @@ from app.api.deps import (
 )
 from app.core.errors import ForbiddenAppError
 from app.db.repositories.audit_repo import add_audit_event, list_audit_events
-from app.db.repositories.organization_repo import is_organization_owner
+from app.db.models import AccountTypeEnum
+from app.db.repositories.organization_repo import company_admin_organization, is_organization_owner
 from app.db.repositories.secret_repo import get_secret_for_user
 from app.services.policies import ProjectAccessPolicy
 from app.schemas.audit import AuditCopyRequest, AuditEventOut
@@ -63,7 +64,12 @@ def get_audit_events(
 ):
     # Denetim kaydi tum organizasyonun hareketini gosterir; bu yuzden org
     # sahibine ozeldir. Kisi kendi hareketlerini `/me/activity` ile gorur.
-    if not is_organization_owner(db, str(user.id), user.organization_id):
+    allowed = (
+        company_admin_organization(db, user.id) is not None
+        if user.account_type == AccountTypeEnum.company
+        else is_organization_owner(db, str(user.id), user.organization_id)
+    )
+    if not allowed:
         raise ForbiddenAppError(public_message="Forbidden")
 
     return list_audit_events(

@@ -10,3 +10,5 @@ class ApiCapabilitiesOut(BaseModel):
     secretContextFilters: bool = True
     secretIdSearch: bool = True
     projectVaultKeyInitialization: bool = True
+    companyVaultProvisioning: bool = True
+    environmentExportPermissions: bool = True

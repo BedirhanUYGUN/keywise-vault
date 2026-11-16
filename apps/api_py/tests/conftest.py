@@ -315,9 +315,11 @@ def _make_project(
 
 
 def _assign_member(
-    db: Session, *, project_id, user_id, role: RoleEnum = RoleEnum.admin, grant_envs: bool = True
+    db: Session, *, project_id, user_id, role: RoleEnum = RoleEnum.admin, grant_envs: bool = True,
+    grant_project_operations: bool = False,
 ) -> None:
-    db.add(ProjectMember(project_id=project_id, user_id=user_id, role=role))
+    db.add(ProjectMember(project_id=project_id, user_id=user_id, role=role,
+                         can_edit_project=grant_project_operations, can_trash_project=grant_project_operations))
     db.flush()
 
     if grant_envs:

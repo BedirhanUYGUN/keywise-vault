@@ -4,8 +4,7 @@ import { AuthProvider } from "@core/auth/AuthContext";
 import {
   RequireAuth,
   RequireCompanyAccount,
-  RequireOrganizationOwner,
-  RequireProjectAdmin,
+  RequireCompanyAdmin,
 } from "@core/auth/RouteGuards";
 import { MainLayout } from "@core/layout/MainLayout";
 import { ProjectDataProvider } from "@core/projects/ProjectDataContext";
@@ -28,6 +27,7 @@ const ProjectsPage = lazy(() => import("@features/projects/ProjectsPage").then((
 const SearchPage = lazy(() => import("@features/search/SearchPage").then((module) => ({ default: module.SearchPage })));
 const SettingsPage = lazy(() => import("@features/settings/SettingsPage").then((module) => ({ default: module.SettingsPage })));
 const TeamAccessPage = lazy(() => import("@features/team-access/TeamAccessPage").then((module) => ({ default: module.TeamAccessPage })));
+const TrashPage = lazy(() => import("@features/trash/TrashPage").then((module) => ({ default: module.TrashPage })));
 const UsersPage = lazy(() => import("@features/users/UsersPage").then((module) => ({ default: module.UsersPage })));
 
 function ProtectedLayout() {
@@ -71,13 +71,11 @@ function App() {
                   <Route path="/import" element={<Navigate to="/projects" replace />} />
 
                   <Route element={<RequireCompanyAccount />}>
-                    <Route element={<RequireProjectAdmin />}>
+                    <Route path="/trash" element={<Suspense fallback={<RouteFallback />}><TrashPage /></Suspense>} />
+                    <Route element={<RequireCompanyAdmin />}>
                       <Route path="/team-access" element={<Suspense fallback={<RouteFallback />}><TeamAccessPage /></Suspense>} />
                       <Route path="/organizations" element={<Navigate to="/team-access" replace />} />
                       <Route path="/project-manage" element={<Navigate to="/team-access" replace />} />
-                    </Route>
-
-                    <Route element={<RequireOrganizationOwner />}>
                       <Route path="/users" element={<Suspense fallback={<RouteFallback />}><UsersPage /></Suspense>} />
                       <Route path="/audit" element={<Suspense fallback={<RouteFallback />}><AuditPage /></Suspense>} />
                     </Route>

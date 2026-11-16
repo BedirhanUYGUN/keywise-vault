@@ -4,9 +4,11 @@ import { loadSession, updateTokens } from "./session.js";
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -20,6 +22,7 @@ export type SecretMeta = {
   environment: Environment;
   keyName: string;
   encryptionMode: "backend" | "client";
+  encryptedValue?: EncryptedSecretValue | null;
   updatedAt: string;
   tags: string[];
   /** "Nerede kullaniliyor" isaretcisi (runbook/dosya yolu); gizli deger degil. */
@@ -45,6 +48,14 @@ export type ApiCapabilities = {
   secretContextFilters: boolean;
   secretIdSearch: boolean;
   projectVaultKeyInitialization?: boolean;
+  companyVaultProvisioning?: boolean;
+  environmentExportPermissions?: boolean;
+};
+
+type AdminRecipient = { userId: string; publicKey: JsonWebKey };
+type FirstCompanyVault = {
+  creatorPublicKey: JsonWebKey;
+  adminEnvelopes: (AdminRecipient & { encryptedProjectKey: ProjectVaultKeyEnvelope })[];
 };
 
 const LEGACY_CAPABILITIES: ApiCapabilities = { secretContext: false, secretContextFilters: false, secretIdSearch: false };
@@ -52,6 +63,12 @@ const UPGRADE_MESSAGE = "Keywise API güncellemesi gerekiyor. Kayıt bağlamı v
 
 function upgradeRequired(): never {
   throw new ApiError(UPGRADE_MESSAGE, 426);
+}
+
+async function assertBulkExportSupported(): Promise<void> {
+  if ((await capabilities()).environmentExportPermissions === true) return;
+  if ((await api.me()).accountType === "personal") return;
+  throw new ApiError("Toplu dışa aktarma izinleri için Keywise API güncellemesi gerekli.", 426);
 }
 
 /** Probe afresh: a running API may be upgraded without restarting this client. */
@@ -157,7 +174,8 @@ async function raw<T>(path: string, init: RequestInit & { auth?: boolean } = {},
   if (!res.ok) {
     const detail = (body as { detail?: unknown })?.detail;
     const msg = typeof detail === "string" ? detail : (detail as { message?: string })?.message ?? `HTTP ${res.status}`;
-    throw new ApiError(msg, res.status);
+    const code = (body as { code?: unknown })?.code;
+    throw new ApiError(msg, res.status, typeof code === "string" ? code : undefined);
   }
   return body as T;
 }
@@ -180,7 +198,7 @@ export const api = {
   capabilities,
   login: (email: string, authKey: string) =>
     raw<Tokens>("/auth/login", { method: "POST", body: JSON.stringify({ email, password: authKey }), auth: false }),
-  me: () => request<{ id: string; email: string; name: string }>("/me"),
+  me: () => request<{ id: string; email: string; name: string; accountType?: "personal" | "company" }>("/me"),
   vaultProfile: () =>
     request<{
       configured: boolean;
@@ -190,10 +208,12 @@ export const api = {
       recoveryEnvelope?: unknown;
     }>("/me/vault-profile"),
   projects: () => request<Project[]>("/projects"),
-  saveProjectVaultKey: (slug: string, userId: string, encryptedProjectKey: unknown) =>
+  projectVaultInitialization: (slug: string) =>
+    request<AdminRecipient[]>(`/projects/manage/${encodeURIComponent(slug)}/vault-initialization`),
+  saveProjectVaultKey: (slug: string, userId: string, encryptedProjectKey: unknown, company?: FirstCompanyVault) =>
     request<{ encryptedProjectKey: ProjectVaultKeyEnvelope }>(
       `/projects/manage/${encodeURIComponent(slug)}/vault-keys/${encodeURIComponent(userId)}`,
-      { method: "PUT", body: JSON.stringify({ encryptedProjectKey }) },
+      { method: "PUT", body: JSON.stringify({ encryptedProjectKey, ...company }) },
     ),
   createProject: (payload: { slug: string; name: string; description?: string; tags?: string[] }) =>
     request<{ id: string; slug: string; name: string }>("/projects/manage", {
@@ -207,9 +227,10 @@ export const api = {
     }),
   projectVaultKey: (slug: string) =>
     request<{ encryptedProjectKey: ProjectVaultKeyEnvelope }>(`/projects/manage/${encodeURIComponent(slug)}/vault-key`),
-  listSecrets: (slug: string, env: Environment | undefined, offset: number) =>
+  assertBulkExportSupported,
+  listSecrets: (slug: string, env: Environment | undefined, offset: number, forExport = false) =>
     request<Page<SecretMeta>>(
-      `/projects/${encodeURIComponent(slug)}/secrets?limit=100&offset=${offset}${env ? `&env=${env}` : ""}`,
+      `/projects/${encodeURIComponent(slug)}/secrets?limit=100&offset=${offset}${env ? `&env=${env}` : ""}${forExport ? "&forExport=true" : ""}`,
     ),
   search: async (q: string, opts: SecretSearchOptions = {}) => {
     if ([opts.host, opts.permission, opts.resource].some((filter) => filter?.trim())) {

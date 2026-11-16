@@ -7,7 +7,9 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.logging import redact_sensitive_data
-from app.db.models import AuditEvent, Project, User
+from app.db.models import AccountTypeEnum, AuditEvent, Environment, Project, Secret, User
+from app.db.repositories.membership_repo import environment_permission
+from app.db.repositories.organization_repo import company_admin_organization
 
 logger = logging.getLogger(__name__)
 
@@ -53,11 +55,11 @@ def _resolve_project_id(db: Session, project_identifier: str) -> Optional[UUID]:
         project_uuid = None
 
     if project_uuid is not None:
-        existing = db.scalar(select(Project.id).where(Project.id == project_uuid))
+        existing = db.scalar(select(Project.id).where(Project.id == project_uuid).execution_options(include_trashed=True))
         if existing is not None:
             return existing
 
-    return db.scalar(select(Project.id).where(Project.slug == project_identifier))
+    return db.scalar(select(Project.id).where(Project.slug == project_identifier).execution_options(include_trashed=True))
 
 
 def add_audit_event(
@@ -158,7 +160,7 @@ def _audit_rows_to_output(rows) -> List[Dict]:
             "id": str(event.id),
             "action": event.action,
             "actor": email or "unknown",
-            "projectId": slug or "unknown",
+            "projectId": slug or (event.meta or {}).get("slug") or "unknown",
             "secretName": (event.meta or {}).get("secretName", ""),
             "occurredAt": event.created_at,
         }
@@ -208,7 +210,18 @@ def list_user_scoped_activity(
 
     conditions = [AuditEvent.actor_user_id == user_uuid]
     if project_ids:
-        conditions.append(AuditEvent.project_id.in_(project_ids))
+        project_events = AuditEvent.project_id.in_(project_ids)
+        account_type = db.scalar(select(User.account_type).where(User.id == user_uuid))
+        if account_type == AccountTypeEnum.company and company_admin_organization(db, user_uuid) is None:
+            visible_secret = (
+                select(Secret.id).join(Environment, Environment.id == Secret.environment_id)
+                .where(
+                    Secret.id == AuditEvent.target_id, Secret.project_id == Project.id,
+                    environment_permission(user_uuid, None),
+                ).correlate(Project, AuditEvent).exists()
+            )
+            project_events = and_(project_events, or_(AuditEvent.target_type != "secret", visible_secret))
+        conditions.append(project_events)
 
     query = (
         select(AuditEvent, User.email, Project.slug)
@@ -266,5 +279,5 @@ def list_audit_events(
     if to_dt:
         query = query.where(AuditEvent.created_at <= to_dt)
 
-    rows = db.execute(query.order_by(AuditEvent.created_at.desc()).limit(200)).all()
+    rows = db.execute(query.order_by(AuditEvent.created_at.desc()).limit(200).execution_options(include_trashed=True)).all()
     return _audit_rows_to_output(rows)

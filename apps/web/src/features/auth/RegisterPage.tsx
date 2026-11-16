@@ -24,6 +24,8 @@ function mapRegisterErrorMessage(rawMessage: string): string {
   const message = rawMessage.trim();
   const normalized = message.toLowerCase();
 
+  if (normalized.includes("başka bir e-posta adresine")) return message;
+
   if (normalized.includes("already") || normalized.includes("email already registered") || normalized.includes("409") || normalized.includes("zaten kayitli")) {
     return "Bu e-posta adresi zaten kayıtlı. Şifrenizi hatırlamıyorsanız, giriş sayfasındaki 'Şifremi unuttum' seçeneğini kullanın.";
   }
@@ -70,6 +72,7 @@ export function RegisterPage() {
   const [errorMessage, setErrorMessage] = useState("");
   const [issuedInviteCode, setIssuedInviteCode] = useState<string | null>(null);
   const [verificationEmail, setVerificationEmail] = useState("");
+  const [invitedTeam, setInvitedTeam] = useState<string | null>(null);
   const [resendLoading, setResendLoading] = useState(false);
   const [resendMessage, setResendMessage] = useState("");
 
@@ -114,6 +117,7 @@ export function RegisterPage() {
       if (result.inviteCode) {
         setIssuedInviteCode(result.inviteCode);
       }
+      setInvitedTeam(result.teamName ?? null);
       setVerificationEmail(email.trim());
     } catch (error) {
       if (error instanceof Error) {
@@ -139,7 +143,7 @@ export function RegisterPage() {
         <CardContent>
           {inviteFromQuery && !issuedInviteCode && (
             <div className="mb-4 rounded-md border border-brand-500/30 bg-brand-500/10 px-3 py-2 text-sm text-brand-400">
-              Davet bağlantısı ile geldiniz. Hesabınızı oluşturduğunuzda organizasyona otomatik katılım akışı tamamlanacaktır.
+              Davetin gönderildiği e-posta adresiyle kayıt olun.
             </div>
           )}
 
@@ -158,6 +162,9 @@ export function RegisterPage() {
                 <strong className="text-[var(--foreground)]">{verificationEmail}</strong> adresine gönderilen
                 bağlantıyla hesabınızı doğrulayın. Giriş yapmadan önce e-postanızı doğrulamanız gerekiyor.
               </p>
+              {invitedTeam && <p className="text-sm text-[var(--muted-foreground)]">
+                Adresinizi doğruladığınızda <strong>{invitedTeam}</strong> ekibine katılacaksınız.
+              </p>}
               <Button
                 type="button"
                 variant="outline"

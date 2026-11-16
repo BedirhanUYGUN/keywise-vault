@@ -66,6 +66,9 @@ export {
   saveVaultProfile,
   fetchMyProjectVaultKey,
   fetchProjectVaultMembers,
+  fetchProjectVaultInitialization,
+  fetchLegacyVaultTransferPlan,
+  saveLegacyVaultTransfer,
   saveProjectVaultKey,
 } from "./vaultApi";
 export type {
@@ -84,6 +87,7 @@ export {
   addProjectMember,
   removeProjectMember,
   updateProjectMemberRole,
+  updateProjectMemberPermissions,
   updateEnvironmentAccess,
   fetchServiceTokens,
   createServiceToken,
@@ -106,8 +110,10 @@ export {
 export type { SecretMutationPayload } from "./secretsApi";
 
 export { fetchAudit } from "./auditApi";
+export { fetchTrash, restoreTrashEntry, purgeTrashEntry } from "./trashApi";
+export type { TrashEntry } from "./trashApi";
 
-export { fetchUsers, createUser, updateUser } from "./usersApi";
+export { fetchUsers, createUser, updateUser, fetchAdminVaultPromotion } from "./usersApi";
 
 export {
   fetchManagedOrganizations,
@@ -124,3 +130,4 @@ export type { InviteAcceptResult } from "./organizationsApi";
 export { reportClientError } from "./errorReporting";
 export type { QuotaSnapshot, QuotaUsage } from "./meApi";
 export type { ClientErrorReport } from "./errorReporting";
+export { createTeam, fetchTeams, updateTeamGrant, updateTeamMembers } from "./teamsApi";

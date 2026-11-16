@@ -269,7 +269,7 @@ export function KeysPage() {
       <div className="keys-filters">
         <Select value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)} aria-label="Proje filtresi">
           <option value="all">Tüm projeler</option>
-          {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+          {projects.filter((project) => project.readEnvironments?.length !== 0).map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
         </Select>
         <Select value={envFilter} onChange={(event) => setEnvFilter(event.target.value as Environment | "all")} aria-label="Ortam filtresi">
           {ENVIRONMENTS.map((env) => <option key={env} value={env}>{env === "all" ? "Tüm ortamlar" : environmentLabels[env]}</option>)}

@@ -3,6 +3,7 @@ import type {
   Project,
   ProjectDetail,
   ProjectMemberOut,
+  ProjectOperationPermissions,
   Role,
   ServiceTokenCreateResult,
   ServiceTokenInfo,
@@ -17,6 +18,11 @@ export type ProjectSummary = Project & {
   updatedAt?: string;
   keyCount: number;
   prodAccess: boolean;
+  readEnvironments?: Environment[] | null;
+  editEnvironments?: Environment[] | null;
+  canEditProject?: boolean | null;
+  canTrashProject?: boolean | null;
+  exportEnvironments?: Environment[] | null;
   /**
    * Proje anahtari bu kullanici icin sarilmis mi. Zero-knowledge mimaride
    * sarilmadan hicbir sir cozulemez; eski yanitlarda alan yoksa true sayilir.
@@ -82,6 +88,17 @@ export function updateProjectMemberRole(params: { projectId: string; userId: str
   return request<ProjectMemberOut>(`/projects/manage/${params.projectId}/members/${params.userId}`, {
     method: "PATCH",
     body: { role: params.role },
+  });
+}
+
+export function updateProjectMemberPermissions({ projectId, userId, permissions }: {
+  projectId: string;
+  userId: string;
+  permissions: ProjectOperationPermissions;
+}) {
+  return request<void>(`/projects/manage/${projectId}/members/${userId}/project-permissions`, {
+    method: "PUT",
+    body: permissions,
   });
 }
 

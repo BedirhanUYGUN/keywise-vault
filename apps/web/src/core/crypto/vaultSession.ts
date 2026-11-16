@@ -1,6 +1,10 @@
 import {
   fetchMyProjectVaultKey,
   fetchProjectVaultMembers,
+  fetchProjectVaultInitialization,
+  fetchLegacyVaultTransferPlan,
+  saveLegacyVaultTransfer,
+  fetchAdminVaultPromotion,
   fetchVaultProfile,
   saveProjectVaultKey,
   saveVaultProfile,
@@ -55,7 +59,7 @@ const VAULT_IDLE_TIMEOUT_MS = 8 * 60 * 60 * 1_000;
 const LOCK_MODE_STORAGE_KEY = "keywise:vault-lock-mode";
 const TOUCH_THROTTLE_MS = 60 * 1_000;
 
-type SessionIdentity = { userId: string; email: string };
+type SessionIdentity = { userId: string; email: string; companyAccount?: boolean };
 
 let sessionIdentity: SessionIdentity | null = null;
 const projectKeyCache = new Map<string, CryptoKey>();
@@ -408,8 +412,13 @@ async function loadProjectVaultKey(
   }
   assertVaultGeneration(generation);
 
-  if ((await fetchApiCapabilities()).projectVaultKeyInitialization !== true) {
+  const capabilities = await fetchApiCapabilities();
+  if (capabilities.projectVaultKeyInitialization !== true) {
     throw new Error("Keywise API güncellemesi gerekiyor. Güvenli ilk kasa kurulumu bu API sürümünde desteklenmiyor.");
+  }
+  const company = sessionIdentity?.companyAccount;
+  if (company && capabilities.companyVaultProvisioning !== true) {
+    throw new Error("Şirket kasasını güvenli biçimde kurmak için Keywise API güncellemesi gerekiyor.");
   }
   assertVaultGeneration(generation);
   const candidateKey = await generateProjectVaultKey();
@@ -418,10 +427,17 @@ async function loadProjectVaultKey(
   assertVaultGeneration(generation);
   let accepted;
   try {
+    const recipients = company ? await fetchProjectVaultInitialization(params.projectId) : [];
+    const adminEnvelopes = company ? await Promise.all(recipients.map(async recipient => ({
+      ...recipient,
+      encryptedProjectKey: await wrapProjectVaultKey(candidateKey, recipient.publicKey),
+    }))) : undefined;
+    assertVaultGeneration(generation);
     accepted = await saveProjectVaultKey({
       projectId: params.projectId,
       userId: params.userId,
       encryptedProjectKey,
+      ...(company && { creatorPublicKey: profile.publicKey, adminEnvelopes }),
     });
   } catch (error) {
     assertVaultGeneration(generation);
@@ -432,6 +448,9 @@ async function loadProjectVaultKey(
       accepted = await fetchMyProjectVaultKey(params.projectId);
     } catch (readError) {
       if (isNotFound(readError)) {
+        if (error instanceof Error && "code" in error && typeof error.code === "string" && error.code.startsWith("COMPANY_")) {
+          throw error;
+        }
         throw new Error("Project vault key bulunamadı. Proje yöneticisi bu kullanıcı için key paylaşmalı.");
       }
       throw readError;
@@ -443,6 +462,42 @@ async function loadProjectVaultKey(
   projectKeyCache.set(params.projectId, projectKey);
   scheduleVaultIdleReset();
   return projectKey;
+}
+
+export async function prepareAdminVaultPromotion(userId: string, prompt?: PromptUnlockPassword) {
+  const generation = getVaultGeneration();
+  const plan = await fetchAdminVaultPromotion(userId);
+  assertVaultGeneration(generation);
+  if (plan.projects.length === 0) return plan;
+  const { privateKey } = await ensureUnlocked(prompt, generation);
+  const projects = await Promise.all(plan.projects.map(async ({ projectId, encryptedProjectKey }) => {
+    const key = await unwrapProjectVaultKey(encryptedProjectKey, privateKey);
+    assertVaultGeneration(generation);
+    return { projectId, encryptedProjectKey: await wrapProjectVaultKey(key, plan.publicKey) };
+  }));
+  assertVaultGeneration(generation);
+  return { publicKey: plan.publicKey, projects };
+}
+
+export async function transferLegacyCompanyAdminAccess(prompt?: PromptUnlockPassword): Promise<number> {
+  const generation = getVaultGeneration();
+  const tasks = await fetchLegacyVaultTransferPlan();
+  assertVaultGeneration(generation);
+  if (tasks.length === 0) return 0;
+  const { privateKey } = await ensureUnlocked(prompt, generation);
+  const projects = await Promise.all(tasks.map(async ({ projectId, encryptedProjectKey, recipients }) => {
+    const key = await unwrapProjectVaultKey(encryptedProjectKey, privateKey);
+    assertVaultGeneration(generation);
+    const adminEnvelopes = await Promise.all(recipients.map(async recipient => ({
+      ...recipient,
+      encryptedProjectKey: await wrapProjectVaultKey(key, recipient.publicKey),
+    })));
+    return { projectId, adminEnvelopes };
+  }));
+  assertVaultGeneration(generation);
+  await saveLegacyVaultTransfer(projects);
+  assertVaultGeneration(generation);
+  return projects.length;
 }
 
 async function ensureUnlocked(

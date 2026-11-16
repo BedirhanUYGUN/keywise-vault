@@ -5,18 +5,16 @@ import {
   History,
   KeyRound,
   Settings,
+  Trash2,
   Users,
 } from "lucide-react";
-import { managesAnyProject, type User } from "../types";
+import type { User } from "../types";
 
 export type NavItem = {
   to: string;
   label: string;
   icon: ComponentType<{ className?: string }>;
-  /** Organizasyon sahibine ozel (kullanici yonetimi, denetim kaydi). */
-  ownerOnly?: boolean;
-  /** En az bir projede admin olanlara gorunur (ekip yonetimi). */
-  projectAdminOnly?: boolean;
+  adminOnly?: boolean;
   /** Sadece company hesaplarinda gorunur; bireysel kullanici ekip yuku gormez. */
   companyOnly?: boolean;
 };
@@ -31,22 +29,20 @@ export const navItems: NavItem[] = [
   // route olarak kalir ama nav'dan cikar: Anahtarlar ve Ctrl+K onu kapsar.
   { to: "/", label: "Anahtarlar", icon: KeyRound },
   { to: "/projects", label: "Projeler", icon: FolderKey },
-  { to: "/team-access", label: "Ekip & Erişim", icon: Users, projectAdminOnly: true, companyOnly: true },
+  { to: "/team-access", label: "Ekip & Erişim", icon: Users, adminOnly: true, companyOnly: true },
+  { to: "/trash", label: "Çöp Kutusu", icon: Trash2, companyOnly: true },
   // Bireysel hesapta sidebar: Anahtarlar · Projeler · Ayarlar (plan Faz 2d);
   // Gecmisim Ayarlar > Oturumlar icinden acilir.
   { to: "/activity", label: "Geçmişim", icon: History, companyOnly: true },
   { to: "/settings", label: "Ayarlar", icon: Settings },
-  { to: "/users", label: "Kullanıcılar", icon: Users, ownerOnly: true, companyOnly: true },
-  { to: "/audit", label: "Denetim Kaydı", icon: ClipboardList, ownerOnly: true, companyOnly: true },
+  { to: "/users", label: "Kullanıcılar", icon: Users, adminOnly: true, companyOnly: true },
+  { to: "/audit", label: "Denetim Kaydı", icon: ClipboardList, adminOnly: true, companyOnly: true },
 ];
 
 export function visibleNavItemsFor(user: User): NavItem[] {
   const company = isCompanyAccount(user);
-  return navItems.filter((item) => {
-    if (item.companyOnly && !company) return false;
-    // Yetki artik global rolden degil: org sahipligi + proje uyeligi.
-    if (item.ownerOnly) return Boolean(user.isOwner);
-    if (item.projectAdminOnly) return managesAnyProject(user);
-    return true;
-  });
+  const admin = user.companyRole === "admin";
+  return navItems
+    .filter(item => (!item.companyOnly || company) && (!item.adminOnly || admin))
+    .map(item => item.to === "/trash" && !admin ? { ...item, label: "Silme taleplerim" } : item);
 }

@@ -15,12 +15,14 @@ export function VaultAccessNotice({
   pendingVaultKeys,
   canInitializeVault = false,
   accountType = "personal",
+  companyAdmin = false,
 }: {
   vaultKeyReady: boolean;
   pendingVaultKeys: number;
   /** Ilk kaydi ekleyebilen proje yoneticisine bilgi verir; yetki vermez. */
   canInitializeVault?: boolean;
   accountType?: AccountType;
+  companyAdmin?: boolean;
 }) {
   const companyAccount = accountType === "company";
 
@@ -50,9 +52,11 @@ export function VaultAccessNotice({
             Bu projenin anahtarlarını henüz açamıyorsunuz
           </p>
           <p className="text-sm text-[var(--muted-foreground)]">
-            {companyAccount ? (
+            {companyAdmin ? (
+              <>Bu eski kasanın erişimi henüz aktarılmamış. Anahtarı olan biri <strong>Ayarlar → Güvenlik → Şirket kasa erişimi</strong> bölümünden tek seferlik aktarımı tamamlayabilir.</>
+            ) : companyAccount ? (
               <>
-                Değerler yalnızca sizin cihazınızda çözülebilir; bunun için proje yöneticisinin
+                Değerler yalnızca sizin cihazınızda çözülebilir. Bunun için şirket yöneticisinin
                 kasa erişimini sizin için bir kez paylaşması gerekiyor. Yönetici bunu
                 <span className="whitespace-nowrap"> “Ekip &amp; Erişim”</span> ekranından yapar.
                 Paylaşıldıktan sonra bu uyarı kaybolur.

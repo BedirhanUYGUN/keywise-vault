@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { AlertCircle, Check, Copy, ExternalLink, FolderOpen, Key, Mail, Plus, RefreshCw, Save, Trash2, Users, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AlertCircle, Check, Copy, ExternalLink, FolderOpen, Key, Mail, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
 import {
   addProjectMember,
   createServiceToken,
@@ -18,6 +18,7 @@ import {
   rotateOrganizationInvite,
   updateEnvironmentAccess,
   updateProjectMemberRole,
+  updateProjectMemberPermissions,
   updateProject,
   saveProjectVaultKey,
   type ProjectVaultMemberStatus,
@@ -28,11 +29,11 @@ import { wrapProjectVaultKey } from "@core/crypto/vaultIdentity";
 import { formatDateTimeTr } from "@core/format";
 import { useProjectData } from "@core/projects/ProjectDataContext";
 import {
-  managesAnyProject,
-  type Environment,
   type Invite,
   type ManagedUser,
+  type MemberEnvironmentAccess,
   type ProjectDetail,
+  type ProjectOperationPermissions,
   type Role,
   type ServiceTokenInfo,
 } from "@core/types";
@@ -46,18 +47,41 @@ import { Modal } from "@core/ui/Modal";
 import { Select } from "@core/ui/Select";
 import { Spinner } from "@core/ui/Spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@core/ui/Tabs";
-import { cn } from "@core/ui/cn";
+import { TeamAccessMembers } from "./TeamAccessMembers";
+import { CompanyTeams, type TeamView } from "./CompanyTeams";
+import "./TeamAccessPage.css";
 
-const roleOptions: Role[] = ["admin", "member", "viewer"];
-const roleLabels: Record<Role, string> = { admin: "Yönetici", member: "Üye", viewer: "İzleyici" };
-const envOptions: Environment[] = ["local", "dev", "prod"];
+type TeamAccessTab = "projects" | "members" | "invites" | "tokens";
+const companyViews: { value: TeamView | "manage"; label: string }[] = [
+  { value: "teams", label: "Ekipler" }, { value: "people", label: "Kişiler" },
+  { value: "access", label: "Proje erişimi" }, { value: "manage", label: "Proje yönetimi" },
+];
 
-type TeamAccessTab = "projects" | "members" | "vault" | "invites" | "tokens";
+type VaultMembersState = {
+  status: "loading" | "ready" | "error";
+  rows: ProjectVaultMemberStatus[];
+};
+
+type IssuedValue = { projectId: string; value: string };
 
 type VaultPromptState = {
   value: string;
   resolve: (value: string | null) => void;
 };
+
+function parseErrorMessage(message: string) {
+  if (message.includes("Forbidden") || message.includes("403")) {
+    return "Bu işlem için projede yönetici olmanız gerekiyor.";
+  }
+  return message;
+}
+
+function inviteStatus(invite: Invite) {
+  if (!invite.isActive) return "Pasif";
+  if (invite.expiresAt && Date.parse(invite.expiresAt) <= Date.now()) return "Süresi doldu";
+  if (invite.maxUses > 0 && invite.usedCount >= invite.maxUses) return "Kullanıldı";
+  return "Bekliyor";
+}
 
 export function TeamAccessPage() {
   const { user } = useAuth();
@@ -65,6 +89,7 @@ export function TeamAccessPage() {
   const { refreshProjects } = useProjectData();
 
   const [projects, setProjects] = useState<ProjectDetail[]>([]);
+  const [companyView, setCompanyView] = useState<TeamView | "manage">("manage");
   const [allUsers, setAllUsers] = useState<ManagedUser[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
@@ -76,106 +101,93 @@ export function TeamAccessPage() {
   const [editMode, setEditMode] = useState(false);
   const [editForm, setEditForm] = useState({ name: "", description: "", tags: "" });
 
-  const [addMemberUserId, setAddMemberUserId] = useState("");
-  const [addMemberRole, setAddMemberRole] = useState<Role>("member");
-  const [memberRoleDrafts, setMemberRoleDrafts] = useState<Record<string, Role>>({});
-
-  const [accessUserId, setAccessUserId] = useState("");
-  const [accessEnv, setAccessEnv] = useState<Environment>("prod");
-  const [accessRead, setAccessRead] = useState(true);
-  const [accessExport, setAccessExport] = useState(false);
-  const [serviceTokens, setServiceTokens] = useState<ServiceTokenInfo[]>([]);
+  const [tokensByProject, setTokensByProject] = useState<Record<string, ServiceTokenInfo[]>>({});
   const [serviceTokenName, setServiceTokenName] = useState("");
-  const [latestServiceToken, setLatestServiceToken] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<TeamAccessTab>("projects");
-  const [invites, setInvites] = useState<Invite[]>([]);
+  const [issuedServiceToken, setIssuedServiceToken] = useState<IssuedValue | null>(null);
+  const [activeTab, setActiveTab] = useState<TeamAccessTab>("members");
+  const [invitesByProject, setInvitesByProject] = useState<Record<string, Invite[]>>({});
   const [inviteEmail, setInviteEmail] = useState("");
+  const [emailExpiry, setEmailExpiry] = useState(72);
   const [sendingInvite, setSendingInvite] = useState(false);
   const [expiresInHours, setExpiresInHours] = useState(720);
   const [maxUses, setMaxUses] = useState(0);
-  const [latestInviteCode, setLatestInviteCode] = useState<string | null>(null);
-  const [vaultMembers, setVaultMembers] = useState<ProjectVaultMemberStatus[]>([]);
-  const [loadingVaultMembers, setLoadingVaultMembers] = useState(false);
+  const [issuedInviteCode, setIssuedInviteCode] = useState<IssuedValue | null>(null);
+  const [vaultByProject, setVaultByProject] = useState<Record<string, VaultMembersState>>({});
+  const vaultRequests = useRef(new Map<string, number>());
+  const projectRequests = useRef({ generation: 0 });
   const [vaultPrompt, setVaultPrompt] = useState<VaultPromptState | null>(null);
+  const userId = user?.id;
+  const canLoadUsers = user?.companyRole === "admin";
 
-  const parseErrorMessage = (message: string) => {
-    if (message.includes("Forbidden") || message.includes("403")) {
-      return "Bu sayfayı kullanmak için en az bir projede yönetici olmanız gerekiyor.";
-    }
-    return message;
-  };
-
-  const loadData = async () => {
-    setLoading(true);
-    setErrorMessage("");
+  const loadData = useCallback(async (initial = false) => {
+    const requests = projectRequests.current;
+    const request = ++requests.generation;
+    if (initial) setLoading(true);
     try {
-      const p = await fetchProjectDetails();
-      setProjects(p);
-      // Kullanici listesi artik org kapsamli; en az bir projeyi yoneten
-      // herkes uye ekleyebilmek icin ekip arkadaslarini gormeli.
-      if (user && managesAnyProject(user)) {
-        const u = await fetchUsers();
-        setAllUsers(u);
-      } else {
-        setAllUsers([]);
-      }
+      const [rows, users] = await Promise.all([
+        fetchProjectDetails(),
+        canLoadUsers ? fetchUsers() : Promise.resolve([]),
+      ]);
+      if (request !== requests.generation) return;
+      setProjects(rows);
+      setAllUsers(users);
       setSelectedId((prev) => {
-        if (prev && p.some((project) => project.id === prev)) return prev;
-        return p[0]?.id ?? null;
+        if (prev && rows.some((project) => project.id === prev)) return prev;
+        return rows[0]?.id ?? null;
       });
     } catch (error) {
-      if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
-      setProjects([]);
-      setAllUsers([]);
-      setSelectedId(null);
+      if (request === requests.generation) {
+        setErrorMessage(error instanceof Error ? parseErrorMessage(error.message) : "Projeler yüklenemedi.");
+      }
     } finally {
-      setLoading(false);
+      if (request === requests.generation) setLoading(false);
     }
-  };
+  }, [canLoadUsers]);
 
   useEffect(() => {
-    if (!user) return;
-    void loadData();
-  }, [user]);
+    if (!userId) return;
+    const requests = projectRequests.current;
+    void loadData(true);
+    return () => { requests.generation++; };
+  }, [userId, loadData]);
 
   const selected = projects.find((p) => p.id === selectedId) ?? null;
+  const projectId = selected?.id;
+  const projectSlug = selected?.slug;
+  const serviceTokens = projectId ? tokensByProject[projectId] ?? [] : [];
+  const invites = projectId ? invitesByProject[projectId] : undefined;
+  const vault = projectId ? vaultByProject[projectId] : undefined;
+  const latestServiceToken = issuedServiceToken?.projectId === projectId ? issuedServiceToken?.value : null;
+  const latestInviteCode = issuedInviteCode?.projectId === projectId ? issuedInviteCode?.value : null;
 
-  useEffect(() => {
-    if (selected) {
-      setEditForm({ name: selected.name, description: selected.description, tags: selected.tags.join(", ") });
-      setMemberRoleDrafts(
-        Object.fromEntries(selected.members.map((m) => [m.userId, m.role])) as Record<string, Role>,
-      );
-    }
-  }, [selected]);
-
-  const loadVaultMembers = async (projectId: string) => {
-    setLoadingVaultMembers(true);
+  const loadVaultMembers = useCallback(async (id: string) => {
+    const request = (vaultRequests.current.get(id) ?? 0) + 1;
+    vaultRequests.current.set(id, request);
+    setVaultByProject((current) => ({ ...current, [id]: { status: "loading", rows: [] } }));
     try {
-      setVaultMembers(await fetchProjectVaultMembers(projectId));
-    } catch (error) {
-      setVaultMembers([]);
-      if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
-    } finally {
-      setLoadingVaultMembers(false);
+      const rows = await fetchProjectVaultMembers(id);
+      if (vaultRequests.current.get(id) === request) {
+        setVaultByProject((current) => ({ ...current, [id]: { status: "ready", rows } }));
+      }
+    } catch {
+      if (vaultRequests.current.get(id) === request) {
+        setVaultByProject((current) => ({ ...current, [id]: { status: "error", rows: [] } }));
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
-    if (!selected) {
-      setServiceTokens([]);
-      setInvites([]);
-      setVaultMembers([]);
-      return;
-    }
-    void fetchServiceTokens(selected.id)
-      .then((rows) => setServiceTokens(rows))
-      .catch((error: Error) => setErrorMessage(parseErrorMessage(error.message)));
-    void fetchOrganizationInvites(selected.id)
-      .then((rows) => setInvites(rows))
-      .catch((error: Error) => setErrorMessage(parseErrorMessage(error.message)));
-    void loadVaultMembers(selected.id);
-  }, [selectedId]);
+    if (!projectId || !projectSlug) return;
+    let ignore = false;
+    void fetchServiceTokens(projectId)
+      .then((rows) => { if (!ignore) setTokensByProject((current) => ({ ...current, [projectId]: rows })); })
+      .catch((error: Error) => { if (!ignore) setErrorMessage(parseErrorMessage(error.message)); });
+    void fetchOrganizationInvites(projectSlug)
+      .then((rows) => { if (!ignore) setInvitesByProject((current) => ({ ...current, [projectId]: rows })); })
+      .catch((error: Error) => { if (!ignore) setErrorMessage(parseErrorMessage(error.message)); });
+    void loadVaultMembers(projectId);
+    return () => { ignore = true; };
+  }, [projectId, projectSlug, loadVaultMembers]);
 
   const requestVaultPassword = () =>
     new Promise<string | null>((resolve) => {
@@ -238,9 +250,9 @@ export function TeamAccessPage() {
   const handleDelete = async () => {
     if (!selected) return;
     const confirmed = await confirm({
-      title: "Projeyi Sil",
-      message: `"${selected.name}" projesi silinsin mi? Bu işlem geri alınamaz.`,
-      confirmLabel: "Sil",
+      title: "Proje Çöp Kutusu’na taşınsın mı?",
+      message: `“${selected.name}” ve içindeki kayıtlar aktif listelerden kaldırılır. Çöp Kutusu’ndan geri yükleyebilir veya kalıcı silebilirsin.`,
+      confirmLabel: "Çöp Kutusu’na taşı",
       cancelLabel: "Vazgeç",
       variant: "danger",
     });
@@ -249,7 +261,7 @@ export function TeamAccessPage() {
       setErrorMessage("");
       await deleteProject(selected.id);
       setSelectedId(null);
-      showToast("Proje silindi", "success");
+      showToast("Proje Çöp Kutusu’na taşındı.", "success");
       await loadData();
       await refreshProjects();
     } catch (error) {
@@ -257,27 +269,16 @@ export function TeamAccessPage() {
     }
   };
 
-  const handleAddMember = async () => {
-    if (!selected || !addMemberUserId) return;
-    try {
-      setErrorMessage("");
-      await addProjectMember({ projectId: selected.id, userId: addMemberUserId, role: addMemberRole });
-      setAddMemberUserId("");
-      // Once listeyi yenile; basarisiz olursa catch'e duser ve "Üye eklendi"
-      // bildirimi + vault sekmesine gecis YAPILMAZ (yaniltici basari onlenir).
-      await loadData();
-      await refreshProjects();
-      // Zero-knowledge constraint: the new member cannot decrypt any secret
-      // until an admin wraps the project vault key for them. Send the admin
-      // straight to the vault tab and tell them what's needed.
-      showToast(
-        "Üye eklendi. Vault sekmesinden bu üye için key paylaşmanız gerekiyor.",
-        "info",
-      );
-      setActiveTab("vault");
-    } catch (error) {
-      if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
-    }
+  function updateProjectMembers(id: string, update: (members: ProjectDetail["members"]) => ProjectDetail["members"]) {
+    setProjects((current) => current.map((project) => project.id === id ? { ...project, members: update(project.members) } : project));
+  }
+
+  const handleAddMember = async (userId: string, role: Role) => {
+    if (!selected) return;
+    const added = await addProjectMember({ projectId: selected.id, userId, role });
+    updateProjectMembers(selected.id, (members) => [...members.filter((member) => member.userId !== userId), added]);
+    showToast("Üye eklendi. Kasa anahtarını üye ayrıntılarından paylaşabilirsin.", "info");
+    await Promise.all([loadData(), loadVaultMembers(selected.id), refreshProjects()]);
   };
 
   const handleRemoveMember = async (userId: string) => {
@@ -290,85 +291,51 @@ export function TeamAccessPage() {
       variant: "danger",
     });
     if (!confirmed) return;
-    try {
-      setErrorMessage("");
-      await removeProjectMember({ projectId: selected.id, userId });
-      showToast("Üye çıkarıldı", "success");
-      await loadData();
-      await refreshProjects();
-    } catch (error) {
-      if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
-    }
+    await removeProjectMember({ projectId: selected.id, userId });
+    updateProjectMembers(selected.id, (members) => members.filter((member) => member.userId !== userId));
+    showToast("Üye çıkarıldı", "success");
+    await Promise.all([loadData(), loadVaultMembers(selected.id), refreshProjects()]);
   };
 
-  const handleUpdateMemberRole = async (userId: string) => {
+  const handleUpdateMemberRole = async (userId: string, role: Role) => {
     if (!selected) return;
-    try {
-      setErrorMessage("");
-      await updateProjectMemberRole({
-        projectId: selected.id,
-        userId,
-        role: memberRoleDrafts[userId] ?? "member",
-      });
-      showToast("Üye rolü güncellendi", "success");
-      await loadData();
-      await refreshProjects();
-    } catch (error) {
-      if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
-    }
+    await updateProjectMemberRole({ projectId: selected.id, userId, role });
+    updateProjectMembers(selected.id, (members) => members.map((member) => member.userId === userId ? { ...member, role } : member));
+    showToast("Üye rolü güncellendi", "success");
+    await Promise.all([loadData(), refreshProjects()]);
   };
 
-  const handleSetAccess = async () => {
-    if (!selected || !accessUserId) return;
-    try {
-      setErrorMessage("");
-      await updateEnvironmentAccess({
-        projectId: selected.id,
-        userId: accessUserId,
-        environment: accessEnv,
-        canRead: accessRead,
-        canExport: accessExport,
-      });
-      // Her iki yetki de kapaliysa bu aslinda bir erisim KALDIRMA islemidir;
-      // "guncellendi" demek yaniltici olur (admin yetki vermek isterken
-      // kazara kaldirmis olabilir). Toast sonucu durustce yansitsin.
-      showToast(
-        !accessRead && !accessExport
-          ? "Ortam erişimi kaldırıldı"
-          : "Ortam erişimi güncellendi",
-        !accessRead && !accessExport ? "warning" : "success",
-      );
-      await refreshProjects();
-    } catch (error) {
-      if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
-    }
+  const handleSaveProjectPermissions = async (userId: string, permissions: ProjectOperationPermissions) => {
+    if (!selected) return;
+    await updateProjectMemberPermissions({ projectId: selected.id, userId, permissions });
+    updateProjectMembers(selected.id, members => members.map(member => member.userId === userId ? { ...member, ...permissions } : member));
+    showToast("Proje izinleri güncellendi", "success");
+  };
+
+  const handleSetAccess = async (userId: string, access: MemberEnvironmentAccess) => {
+    if (!selected) return;
+    await updateEnvironmentAccess({ projectId: selected.id, userId, ...access });
+    updateProjectMembers(selected.id, (members) => members.map((member) => member.userId === userId ? {
+      ...member,
+      environmentAccess: member.environmentAccess?.map((row) => row.environment === access.environment ? access : row),
+    } : member));
+    const revoked = !access.canRead && !access.canExport;
+    showToast(revoked ? "Ortam erişimi kaldırıldı" : "Ortam izinleri güncellendi", revoked ? "warning" : "success");
+    await refreshProjects();
   };
 
   const handleWrapProjectVaultKey = async (member: ProjectVaultMemberStatus) => {
     if (!selected || !user) return;
-    if (!member.publicKey) {
-      showToast("Üye önce kendi vault kurulumunu tamamlamalı", "error");
-      return;
-    }
-
-    try {
-      setErrorMessage("");
-      const projectKey = await getProjectVaultKey({
-        projectId: selected.id,
-        userId: user.id,
-        allowCreate: false,
-      }, requestVaultPassword);
-      const encryptedProjectKey = await wrapProjectVaultKey(projectKey, member.publicKey);
-      await saveProjectVaultKey({
-        projectId: selected.id,
-        userId: member.userId,
-        encryptedProjectKey,
-      });
-      showToast("Project vault key üye için paylaşıldı", "success");
-      await loadVaultMembers(selected.id);
-    } catch (error) {
-      if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
-    }
+    if (!member.publicKey) throw new Error("Üye önce kendi kasasını kurmalı.");
+    const projectKey = await getProjectVaultKey({
+      projectId: selected.id,
+      userId: user.id,
+      allowCreate: false,
+    }, requestVaultPassword);
+    const encryptedProjectKey = await wrapProjectVaultKey(projectKey, member.publicKey);
+    await saveProjectVaultKey({ projectId: selected.id, userId: member.userId, encryptedProjectKey });
+    showToast("Proje anahtarı paylaşıldı", "success");
+    await Promise.all([loadVaultMembers(selected.id), refreshProjects()]);
   };
 
   const handleCreateServiceToken = async () => {
@@ -376,14 +343,15 @@ export function TeamAccessPage() {
     try {
       setErrorMessage("");
       const created = await createServiceToken({ projectId: selected.id, name: serviceTokenName.trim() });
-      setLatestServiceToken(created.token);
+      setIssuedServiceToken({ projectId: selected.id, value: created.token });
       setServiceTokenName("");
       showToast("Servis token oluşturuldu", "success");
       // Liste yenilemesini AYRI ele al: token "yalnizca bir kez" gosterilir;
       // bir refresh hatasi token panelini bir hata banner'iyla ortup
       // kullanicinin tek kopyasini kaybetmesine yol acmamali.
       try {
-        setServiceTokens(await fetchServiceTokens(selected.id));
+        const rows = await fetchServiceTokens(selected.id);
+        setTokensByProject((current) => ({ ...current, [selected.id]: rows }));
       } catch {
         // Token olusturuldu ve gosteriliyor; liste yenileme hatasi yutulur.
       }
@@ -405,7 +373,8 @@ export function TeamAccessPage() {
     try {
       await revokeServiceToken({ projectId: selected.id, tokenId });
       showToast("Servis tokenı iptal edildi", "success");
-      setServiceTokens(await fetchServiceTokens(selected.id));
+      const rows = await fetchServiceTokens(selected.id);
+      setTokensByProject((current) => ({ ...current, [selected.id]: rows }));
     } catch (error) {
       if (error instanceof Error) setErrorMessage(parseErrorMessage(error.message));
     }
@@ -413,18 +382,19 @@ export function TeamAccessPage() {
 
   const refreshInvites = async () => {
     if (!selected) return;
-    setInvites(await fetchOrganizationInvites(selected.id));
+    const rows = await fetchOrganizationInvites(selected.slug);
+    setInvitesByProject((current) => ({ ...current, [selected.id]: rows }));
   };
 
   // Davet ayarlarini dogrula: bos/gecersiz girdi sessizce 1 saat / 0 kullanima
   // dusmek yerine net bir mesajla reddedilir.
   const validateInviteSettings = (): boolean => {
-    if (!Number.isFinite(expiresInHours) || expiresInHours < 1) {
-      setErrorMessage("Geçerlilik süresi en az 1 saat olmalıdır.");
+    if (!Number.isInteger(expiresInHours) || expiresInHours < 1 || expiresInHours > 8760) {
+      setErrorMessage("Geçerlilik süresi 1 ile 8760 saat arasında olmalı.");
       return false;
     }
-    if (!Number.isFinite(maxUses) || maxUses < 0) {
-      setErrorMessage("Kullanım limiti 0 veya daha büyük olmalıdır.");
+    if (!Number.isInteger(maxUses) || maxUses < 0 || maxUses > 10000) {
+      setErrorMessage("Kullanım sınırı 0 ile 10000 arasında olmalı.");
       return false;
     }
     return true;
@@ -435,8 +405,8 @@ export function TeamAccessPage() {
     setErrorMessage("");
     if (!validateInviteSettings()) return;
     try {
-      const created = await createOrganizationInvite({ projectId: selected.id, expiresInHours, maxUses });
-      setLatestInviteCode(created.code);
+      const created = await createOrganizationInvite({ projectId: selected.slug, expiresInHours, maxUses });
+      setIssuedInviteCode({ projectId: selected.id, value: created.code });
       showToast("Yeni davet anahtarı oluşturuldu", "success");
       await refreshInvites();
     } catch (error) {
@@ -449,8 +419,8 @@ export function TeamAccessPage() {
     setErrorMessage("");
     if (!validateInviteSettings()) return;
     try {
-      const created = await rotateOrganizationInvite({ projectId: selected.id, expiresInHours, maxUses });
-      setLatestInviteCode(created.code);
+      const created = await rotateOrganizationInvite({ projectId: selected.slug, expiresInHours, maxUses });
+      setIssuedInviteCode({ projectId: selected.id, value: created.code });
       showToast("Aktif davet anahtarı yenilendi", "success");
       await refreshInvites();
     } catch (error) {
@@ -464,16 +434,16 @@ export function TeamAccessPage() {
     try {
       setErrorMessage("");
       const sonuc = await sendOrganizationInviteEmail({
-        projectId: selected.id,
+        projectId: selected.slug,
         email: inviteEmail.trim(),
-        expiresInHours: Number.isNaN(expiresInHours) ? 72 : expiresInHours,
+        expiresInHours: emailExpiry,
       });
       setInviteEmail("");
       showToast(`Davet ${sonuc.email} adresine gönderildi`, "success");
       // Liste yenilemesi basarisiz olsa bile davet gonderildi; hata bastirilmaz
       // ama gonderim bilgisini de gizlemesin.
       try {
-        setInvites(await fetchOrganizationInvites(selected.id));
+        await refreshInvites();
       } catch {
         // Liste yenilenemedi; davet yine de gonderildi.
       }
@@ -497,7 +467,7 @@ export function TeamAccessPage() {
 
     try {
       setErrorMessage("");
-      await revokeOrganizationInvite({ projectId: selected.id, inviteId });
+      await revokeOrganizationInvite({ projectId: selected.slug, inviteId });
       showToast("Davet anahtarı pasif edildi", "success");
       await refreshInvites();
     } catch (error) {
@@ -529,560 +499,208 @@ export function TeamAccessPage() {
   if (!user) return null;
 
   const availableUsers = selected
-    ? allUsers.filter((u) => u.isActive && !selected.members.some((m) => m.userId === u.id))
+    ? allUsers.filter((person) => person.isActive && !selected.members.some((member) => member.userId === person.id))
     : [];
+  const pendingInvites = invites?.filter((invite) => inviteStatus(invite) === "Bekliyor").length;
 
   return (
-    <div className="flex h-full overflow-hidden">
-      {/* Left panel: project list */}
-      <div className="w-72 shrink-0 border-r border-[var(--border)] flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-4 border-b border-[var(--border)]">
-          <h1 className="text-base font-semibold text-[var(--foreground)]">Ekip & Erişim</h1>
-          <Button
-            size="sm"
-            variant={showCreate ? "outline" : "default"}
-            onClick={() => setShowCreate((prev) => !prev)}
-          >
-            {showCreate ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-            {showCreate ? "İptal" : "Yeni"}
-          </Button>
+    <div className="team-access-page">
+      <div className="team-access-heading">
+        <div>
+          <h1>Ekip &amp; Erişim</h1>
+          <p className="team-access-muted">Projeye kimlerin eriştiğini gör, proje ve ortam izinlerini yönet.</p>
         </div>
-
-        {showCreate && (
-          <div className="px-4 py-3 border-b border-[var(--border)] space-y-2 bg-[var(--muted)]/30">
-            <Input
-              placeholder="Proje Adı"
-              value={createForm.name}
-              onChange={(e) => setCreateForm((p) => ({ ...p, name: e.target.value }))}
-              className="h-8 text-sm"
-            />
-            <Input
-              placeholder="Slug (örn: my-project)"
-              value={createForm.slug}
-              onChange={(e) => setCreateForm((p) => ({ ...p, slug: e.target.value }))}
-              className="h-8 text-sm"
-            />
-            <Input
-              placeholder="Açıklama"
-              value={createForm.description}
-              onChange={(e) => setCreateForm((p) => ({ ...p, description: e.target.value }))}
-              className="h-8 text-sm"
-            />
-            <Input
-              placeholder="Etiketler (virgül ile)"
-              value={createForm.tags}
-              onChange={(e) => setCreateForm((p) => ({ ...p, tags: e.target.value }))}
-              className="h-8 text-sm"
-            />
-            <Button size="sm" className="w-full" onClick={() => void handleCreate()}>
-              <Check className="h-3.5 w-3.5" />
-              Oluştur
-            </Button>
-          </div>
-        )}
-
-        {errorMessage && (
-          <div className="px-4 py-2 text-xs text-[var(--destructive-text)] flex items-center gap-1">
-            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-            {errorMessage}
-          </div>
-        )}
-
-        {loading && <div className="px-4 py-3"><Spinner /></div>}
-
-        <div className="flex-1 overflow-y-auto">
-          {projects.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={cn(
-                "w-full text-left px-4 py-3 border-b border-[var(--border)] hover:bg-[var(--accent)] transition-colors",
-                p.id === selectedId && "bg-[var(--accent)] border-l-2 border-l-[var(--primary)]",
-              )}
-              onClick={() => setSelectedId(p.id)}
-            >
-              <div className="font-medium text-sm text-[var(--foreground)] truncate">{p.name}</div>
-              <div className="text-xs text-[var(--muted-foreground)] mt-0.5 truncate">
-                {p.slug} · {p.members.length} üye
-                {p.tags.length > 0 && ` · ${p.tags.join(", ")}`}
-              </div>
-            </button>
-          ))}
-          {projects.length === 0 && !loading && (
-            <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
-              <FolderOpen className="h-10 w-10 text-[var(--muted-foreground)]/40 mb-3" />
-              <p className="text-sm font-medium text-[var(--foreground)]">Henüz proje yok</p>
-              <p className="text-xs text-[var(--muted-foreground)] mt-1">
-                "Yeni" butonuna tıklayarak başlayın.
-              </p>
-            </div>
-          )}
-        </div>
+        <Button type="button" disabled={!selected} onClick={() => { setCompanyView("manage"); setActiveTab("invites"); }}>
+          <Mail aria-hidden="true" />Davet et
+        </Button>
       </div>
 
-      {/* Right panel: project detail */}
-      <div className="flex-1 overflow-y-auto">
-        {selected ? (
-          <div className="p-6 space-y-6">
-            {/* Project header */}
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 className="text-xl font-semibold text-[var(--foreground)]">{selected.name}</h2>
-                <p className="text-sm text-[var(--muted-foreground)] mt-0.5">
-                  {selected.slug}
-                  {selected.description && ` · ${selected.description}`}
-                </p>
-                {selected.tags.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 mt-2">
-                    {selected.tags.map((tag) => (
-                      <Badge key={tag} variant="secondary">{tag}</Badge>
-                    ))}
+      <div className="company-team-views" role="group" aria-label="Ekip ve erişim bölümleri">
+        {companyViews.map(({ value, label }) => <Button key={value} size="sm"
+          variant={companyView === value ? "secondary" : "ghost"} aria-pressed={companyView === value}
+          onClick={() => setCompanyView(value)}>{label}</Button>)}
+      </div>
+      {companyView !== "manage"
+        ? <CompanyTeams view={companyView} onViewChange={setCompanyView} userId={user.id} directProjects={projects} />
+        : <>
+      {errorMessage && (
+        <div className="team-access-error mb-3 flex items-center gap-2" role="alert">
+          <AlertCircle className="size-4 shrink-0" aria-hidden="true" />{errorMessage}
+        </div>
+      )}
+
+      <div className="team-access-project-bar">
+        {projects.length > 0 && (
+          <div className="team-access-field">
+            <Label htmlFor="team-access-project">Proje</Label>
+            <Select id="team-access-project" value={selectedId ?? ""} disabled={sendingInvite} onChange={(event) => {
+              setSelectedId(event.target.value);
+              setActiveTab("members");
+              setEditMode(false);
+              setInviteEmail("");
+              setEmailExpiry(72);
+              setServiceTokenName("");
+              setErrorMessage("");
+            }}>
+              {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+            </Select>
+          </div>
+        )}
+        <Button type="button" variant="outline" onClick={() => { setErrorMessage(""); setShowCreate(true); }}><Plus aria-hidden="true" />Yeni proje</Button>
+      </div>
+
+      {loading && <Spinner text="Projeler yükleniyor…" />}
+      {!loading && !selected && (
+        <div className="team-access-panel team-access-section">
+          <FolderOpen className="size-6 text-[var(--muted-foreground)]" aria-hidden="true" />
+          <h2 className="font-medium">{errorMessage ? "Proje listesi alınamadı" : "Yönettiğin proje yok"}</h2>
+          {errorMessage && <Button variant="outline" className="w-fit" onClick={() => { setErrorMessage(""); void loadData(true); }}>Yenile</Button>}
+        </div>
+      )}
+      {selected && (
+        <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as TeamAccessTab)}>
+          <TabsList className="team-access-tabs">
+            <TabsTrigger value="members">Üyeler <span className="team-access-count">{selected.members.length}</span></TabsTrigger>
+            <TabsTrigger value="invites">Davetler {pendingInvites !== undefined && <span className="team-access-count">{pendingInvites}</span>}</TabsTrigger>
+            <TabsTrigger value="projects">Proje ayarları</TabsTrigger>
+            <TabsTrigger value="tokens">Servis tokenları</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="members">
+            <TeamAccessMembers
+              key={selected.id}
+              project={selected}
+              currentUserId={user.id}
+              availableUsers={availableUsers}
+              adminIds={allUsers.filter(person => person.companyRole === "admin").map(person => person.id)}
+              vaultStatus={vault?.status ?? "loading"}
+              vaultMembers={vault?.rows ?? []}
+              onRetryVault={() => void loadVaultMembers(selected.id)}
+              onAddMember={handleAddMember}
+              onRemoveMember={handleRemoveMember}
+              onSaveRole={handleUpdateMemberRole}
+              onSaveProjectPermissions={handleSaveProjectPermissions}
+              onSaveAccess={handleSetAccess}
+              onShareKey={handleWrapProjectVaultKey}
+            />
+          </TabsContent>
+
+          <TabsContent value="invites">
+            <div className="team-access-columns">
+              <section className="team-access-panel" aria-labelledby="team-access-invites-list">
+                <header className="team-access-panel-header"><h2 id="team-access-invites-list">Davet bağlantıları</h2></header>
+                {invites === undefined && <p className="team-access-section team-access-muted" role="status">{errorMessage ? "Davet listesi alınamadı." : "Davetler yükleniyor…"}</p>}
+                {invites?.length === 0 && <p className="team-access-section team-access-muted">Bu projede henüz davet yok.</p>}
+                {invites?.map((invite) => {
+                  const status = inviteStatus(invite);
+                  return (
+                    <div key={invite.id} className="team-access-section">
+                      <div className="team-access-actions">
+                        <Badge variant={status === "Bekliyor" ? "success" : "secondary"}>{status}</Badge>
+                        <code className="text-xs text-[var(--muted-foreground)]">{invite.codePreview}</code>
+                      </div>
+                      <p className="team-access-muted">Bitiş: {formatDateTimeTr(invite.expiresAt, "Süresiz")}</p>
+                      <p className="team-access-muted">Kullanım: {invite.usedCount}/{invite.maxUses === 0 ? "sınırsız" : invite.maxUses}</p>
+                      {invite.isActive && <Button type="button" size="sm" variant="outline" className="w-fit" onClick={() => void handleRevokeInvite(invite.id)}>Daveti iptal et</Button>}
+                    </div>
+                  );
+                })}
+              </section>
+              <section className="team-access-panel" aria-labelledby="team-access-email-invite">
+                <header className="team-access-panel-header"><h2 id="team-access-email-invite">E-posta ile davet et</h2></header>
+                <form className="team-access-section" onSubmit={(event) => { event.preventDefault(); if (!sendingInvite) void handleSendInviteEmail(); }}>
+                  <div className="team-access-field">
+                    <Label htmlFor="invite-email">E-posta adresi</Label>
+                    <Input id="invite-email" type="email" required value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="ornek@sirket.com" />
                   </div>
-                )}
-              </div>
-              <div className="flex gap-2 shrink-0">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setEditMode((prev) => !prev)}
-                >
-                  {editMode ? "İptal" : "Düzenle"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  onClick={() => void handleDelete()}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Sil
-                </Button>
-              </div>
+                  <div className="team-access-field">
+                    <Label htmlFor="invite-email-expiry">Geçerlilik</Label>
+                    <Select id="invite-email-expiry" value={emailExpiry} onChange={(event) => setEmailExpiry(Number(event.target.value))}>
+                      <option value={24}>24 saat</option>
+                      <option value={72}>72 saat</option>
+                      <option value={168}>7 gün</option>
+                    </Select>
+                  </div>
+                  <p className="team-access-muted">Davet tek kullanımlıktır. Kişi şirkete üye olur ve {selected.name} projesinde okuma erişimi alır. Kasa anahtarını üyelikten sonra paylaşabilirsin.</p>
+                  <Button type="submit" className="w-fit" disabled={!inviteEmail.trim() || sendingInvite}>
+                    <Mail aria-hidden="true" />{sendingInvite ? "Gönderiliyor…" : "Daveti gönder"}
+                  </Button>
+                </form>
+              </section>
             </div>
-
-            <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as TeamAccessTab)} className="space-y-4">
-              <TabsList className="flex w-full justify-start overflow-x-auto">
-                <TabsTrigger value="projects">Projeler</TabsTrigger>
-                <TabsTrigger value="members">Üyeler</TabsTrigger>
-                <TabsTrigger value="vault">Vault</TabsTrigger>
-                <TabsTrigger value="invites">Davetler</TabsTrigger>
-                <TabsTrigger value="tokens">Servis Tokenları</TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="projects" className="space-y-4">
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-sm">Proje Özeti</CardTitle>
-                  </CardHeader>
-                  <CardContent className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
-                    <div>
-                      <span className="text-xs text-[var(--muted-foreground)]">Slug</span>
-                      <p className="font-medium text-[var(--foreground)]">{selected.slug}</p>
-                    </div>
-                    <div>
-                      <span className="text-xs text-[var(--muted-foreground)]">Üye</span>
-                      <p className="font-medium text-[var(--foreground)]">{selected.members.length}</p>
-                    </div>
-                    <div>
-                      <span className="text-xs text-[var(--muted-foreground)]">Etiket</span>
-                      <p className="font-medium text-[var(--foreground)]">{selected.tags.length || "-"}</p>
-                    </div>
-                  </CardContent>
-                </Card>
-
-            {/* Edit form */}
-            {editMode && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-sm">Proje Bilgilerini Düzenle</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <Label>Proje Adı</Label>
-                      <Input
-                        value={editForm.name}
-                        onChange={(e) => setEditForm((p) => ({ ...p, name: e.target.value }))}
-                        placeholder="Proje Adı"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label>Açıklama</Label>
-                      <Input
-                        value={editForm.description}
-                        onChange={(e) => setEditForm((p) => ({ ...p, description: e.target.value }))}
-                        placeholder="Açıklama"
-                      />
-                    </div>
-                    <div className="space-y-1.5 sm:col-span-2">
-                      <Label>Etiketler (virgül ile ayırın)</Label>
-                      <Input
-                        value={editForm.tags}
-                        onChange={(e) => setEditForm((p) => ({ ...p, tags: e.target.value }))}
-                        placeholder="backend, web"
-                      />
-                    </div>
+            <details className="team-access-advanced">
+              <summary>Davet anahtarı ayarları</summary>
+              <div className="team-access-panel team-access-section">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="team-access-field">
+                    <Label htmlFor="invite-expires-hours">Geçerlilik (saat)</Label>
+                    <Input id="invite-expires-hours" type="number" min={1} max={8760} value={Number.isNaN(expiresInHours) ? "" : expiresInHours} onChange={(event) => setExpiresInHours(event.target.valueAsNumber)} />
                   </div>
-                  <div className="flex justify-end">
-                    <Button size="sm" onClick={() => void handleUpdate()}>
-                      <Save className="h-3.5 w-3.5" />
-                      Kaydet
-                    </Button>
+                  <div className="team-access-field">
+                    <Label htmlFor="invite-max-uses">Kullanım sınırı (0 = sınırsız)</Label>
+                    <Input id="invite-max-uses" type="number" min={0} max={10000} value={Number.isNaN(maxUses) ? "" : maxUses} onChange={(event) => setMaxUses(event.target.valueAsNumber)} />
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+                <div className="team-access-actions">
+                  <Button type="button" size="sm" onClick={() => void handleCreateInvite()}><Plus aria-hidden="true" />Anahtar üret</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void handleRotateInvite()}><RefreshCw aria-hidden="true" />Anahtar yenile</Button>
+                </div>
+              </div>
+            </details>
+            {latestInviteCode && (
+              <section className="team-access-panel team-access-section mt-4" aria-label="Son üretilen davet anahtarı">
+                <h3>Son üretilen davet anahtarı</h3>
+                <code className="block break-all rounded bg-[var(--muted)] px-3 py-2 font-mono text-sm">{latestInviteCode}</code>
+                <div className="team-access-actions">
+                  <Button type="button" size="sm" variant="outline" onClick={() => void copyLatestInviteCode()}><Copy aria-hidden="true" />Kopyala</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void copyLatestInviteLink()}><ExternalLink aria-hidden="true" />Davet bağlantısını kopyala</Button>
+                </div>
+              </section>
             )}
-              </TabsContent>
+          </TabsContent>
 
-            {/* Members */}
-              <TabsContent value="members" className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-sm flex items-center gap-2">
-                  <Users className="h-4 w-4" />
-                  Proje Üyeleri
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {selected.members.length === 0 && (
-                  <p className="text-sm text-[var(--muted-foreground)] text-center py-4">
-                    Henüz üye yok. Aşağıdan üye ekleyin.
-                  </p>
-                )}
-                {selected.members.map((m) => (
-                  <div
-                    key={m.userId}
-                    className="flex flex-wrap items-center gap-3 rounded-md border border-[var(--border)] px-3 py-2"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium text-[var(--foreground)] truncate">{m.displayName}</div>
-                      <div className="text-xs text-[var(--muted-foreground)] truncate">{m.email}</div>
-                    </div>
-                    <Select
-                      value={memberRoleDrafts[m.userId] ?? m.role}
-                      onChange={(e) => setMemberRoleDrafts((prev) => ({ ...prev, [m.userId]: e.target.value as Role }))}
-                      className="w-auto h-8 text-xs"
-                    >
-                      {roleOptions.map((role) => (
-                        <option key={role} value={role}>{roleLabels[role]}</option>
-                      ))}
-                    </Select>
-                    <Button size="sm" variant="outline" onClick={() => void handleUpdateMemberRole(m.userId)}>
-                      <Check className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button size="sm" variant="destructive" onClick={() => void handleRemoveMember(m.userId)}>
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                ))}
-
-                {/* Add member */}
-                <div className="flex flex-wrap gap-2 pt-2 border-t border-[var(--border)]">
-                  <Select
-                    value={addMemberUserId}
-                    onChange={(e) => setAddMemberUserId(e.target.value)}
-                    className="flex-1 min-w-[160px] h-8 text-sm"
-                  >
-                    <option value="">Kullanıcı seç...</option>
-                    {availableUsers.map((u) => (
-                      <option key={u.id} value={u.id}>{u.displayName} ({u.email})</option>
-                    ))}
-                  </Select>
-                  <Select
-                    value={addMemberRole}
-                    onChange={(e) => setAddMemberRole(e.target.value as Role)}
-                    className="w-auto h-8 text-sm"
-                  >
-                    {roleOptions.map((r) => (
-                      <option key={r} value={r}>{roleLabels[r]}</option>
-                    ))}
-                  </Select>
-                  <Button
-                    size="sm"
-                    onClick={() => void handleAddMember()}
-                    disabled={!addMemberUserId}
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Üye Ekle
-                  </Button>
+          <TabsContent value="projects">
+            <section className="team-access-panel" aria-labelledby="team-access-project-settings">
+              <header className="team-access-panel-header">
+                <h2 id="team-access-project-settings">{selected.name}</h2>
+                <div className="team-access-actions">
+                  <Button type="button" size="sm" variant="outline" onClick={() => {
+                    setEditForm({ name: selected.name, description: selected.description, tags: selected.tags.join(", ") });
+                    setEditMode((current) => !current);
+                  }}>{editMode ? "Vazgeç" : "Düzenle"}</Button>
+                  <Button type="button" size="sm" variant="destructive" onClick={() => void handleDelete()}><Trash2 aria-hidden="true" />Sil</Button>
                 </div>
-              </CardContent>
-            </Card>
-
-            {/* Environment access */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-sm">Ortam Erişim Yönetimi</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <p className="text-xs text-[var(--muted-foreground)]">
-                  Özellikle prod ortamı için kullanıcı bazlı erişim ayarla.
-                </p>
-                <div className="flex flex-wrap gap-3 items-end">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Kullanıcı</Label>
-                    <Select
-                      value={accessUserId}
-                      onChange={(e) => setAccessUserId(e.target.value)}
-                      className="h-8 text-sm"
-                    >
-                      <option value="">Kullanıcı seç...</option>
-                      {selected.members.map((m) => (
-                        <option key={m.userId} value={m.userId}>{m.displayName}</option>
-                      ))}
-                    </Select>
+              </header>
+              <div className="team-access-section">
+                <p className="team-access-muted">{selected.slug}{selected.description && " · " + selected.description}</p>
+                {selected.tags.length > 0 && <div className="flex flex-wrap gap-2">{selected.tags.map((tag) => <Badge key={tag} variant="secondary">{tag}</Badge>)}</div>}
+              </div>
+              {editMode && (
+                <form className="team-access-section" onSubmit={(event) => { event.preventDefault(); void handleUpdate(); }}>
+                  <div className="team-access-field">
+                    <Label htmlFor="team-project-name">Proje adı</Label>
+                    <Input id="team-project-name" value={editForm.name} onChange={(event) => setEditForm((form) => ({ ...form, name: event.target.value }))} />
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Ortam</Label>
-                    <Select
-                      value={accessEnv}
-                      onChange={(e) => setAccessEnv(e.target.value as Environment)}
-                      className="h-8 text-sm"
-                    >
-                      {envOptions.map((env) => (
-                        <option key={env} value={env}>{env.toUpperCase()}</option>
-                      ))}
-                    </Select>
+                  <div className="team-access-field">
+                    <Label htmlFor="team-project-description">Açıklama</Label>
+                    <Input id="team-project-description" value={editForm.description} onChange={(event) => setEditForm((form) => ({ ...form, description: event.target.value }))} />
                   </div>
-                  <label className="flex items-center gap-1.5 text-sm cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={accessRead}
-                      onChange={(e) => setAccessRead(e.target.checked)}
-                      className="rounded"
-                    />
-                    Okuma
-                  </label>
-                  <label className="flex items-center gap-1.5 text-sm cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={accessExport}
-                      onChange={(e) => setAccessExport(e.target.checked)}
-                      className="rounded"
-                    />
-                    Dışarı Aktarım
-                  </label>
-                  <Button
-                    size="sm"
-                    onClick={() => void handleSetAccess()}
-                    disabled={!accessUserId}
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    Erişimi Kaydet
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-              </TabsContent>
+                  <div className="team-access-field">
+                    <Label htmlFor="team-project-tags">Etiketler</Label>
+                    <Input id="team-project-tags" value={editForm.tags} onChange={(event) => setEditForm((form) => ({ ...form, tags: event.target.value }))} placeholder="backend, web" />
+                  </div>
+                  <Button type="submit" size="sm" className="w-fit"><Save aria-hidden="true" />Kaydet</Button>
+                </form>
+              )}
+            </section>
+          </TabsContent>
 
-              <TabsContent value="vault" className="space-y-4">
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-sm flex items-center gap-2">
-                      <Key className="h-4 w-4" />
-                      Vault Key Paylasimi
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    {loadingVaultMembers && <Spinner text="Vault durumları yükleniyor…" />}
-                    {!loadingVaultMembers && vaultMembers.length === 0 && (
-                      <p className="text-sm text-[var(--muted-foreground)]">
-                        Vault durumu bulunamadı.
-                      </p>
-                    )}
-                    {vaultMembers.map((member) => {
-                      const isSelf = member.userId === user.id;
-                      const canWrap = Boolean(member.publicKey && !member.hasProjectKey && !isSelf);
-                      return (
-                        <div
-                          key={member.userId}
-                          className="flex flex-wrap items-center gap-3 rounded-md border border-[var(--border)] px-3 py-2"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="text-sm font-medium text-[var(--foreground)] truncate">
-                              {member.displayName}
-                            </div>
-                            <div className="text-xs text-[var(--muted-foreground)] truncate">
-                              {member.email}
-                            </div>
-                          </div>
-                          <Badge variant={member.vaultConfigured ? "success" : "secondary"}>
-                            {member.vaultConfigured ? "Vault aktif" : "Vault yok"}
-                          </Badge>
-                          <Badge variant={member.hasProjectKey ? "success" : "secondary"}>
-                            {member.hasProjectKey ? "Key paylasildi" : "Key eksik"}
-                          </Badge>
-                          <div className="text-xs text-[var(--muted-foreground)] min-w-[130px]">
-                            {formatDateTimeTr(member.projectKeyUpdatedAt ?? null, "Güncelleme yok")}
-                          </div>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => void handleWrapProjectVaultKey(member)}
-                            disabled={!canWrap}
-                          >
-                            <Key className="h-3.5 w-3.5" />
-                            Key Paylas
-                          </Button>
-                        </div>
-                      );
-                    })}
-                  </CardContent>
-                </Card>
-              </TabsContent>
-
-              <TabsContent value="invites" className="space-y-4">
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-sm flex items-center gap-2">
-                      <Mail className="h-4 w-4" />
-                      E-posta ile Davet Et
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    <p className="text-sm text-[var(--muted-foreground)]">
-                      Davet bağlantısı doğrudan kişiye gider; kod paylaşmanız gerekmez.
-                      Bağlantı tek kullanımlıktır.
-                    </p>
-                    <div className="flex flex-wrap items-end gap-2">
-                      <div className="min-w-[220px] flex-1 space-y-1.5">
-                        <Label htmlFor="invite-email">E-posta adresi</Label>
-                        <Input
-                          id="invite-email"
-                          type="email"
-                          placeholder="ornek@sirket.com"
-                          value={inviteEmail}
-                          onChange={(event) => setInviteEmail(event.target.value)}
-                        />
-                      </div>
-                      <Button
-                        size="sm"
-                        disabled={!inviteEmail.trim() || sendingInvite}
-                        onClick={() => void handleSendInviteEmail()}
-                      >
-                        <Mail className="h-3.5 w-3.5" />
-                        {sendingInvite ? "Gönderiliyor…" : "Davet Gönder"}
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-sm flex items-center gap-2">
-                      <Key className="h-4 w-4" />
-                      Davet Anahtarı Ayarları
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="invite-expires-hours">Geçerlilik (saat)</Label>
-                        <Input
-                          id="invite-expires-hours"
-                          type="number"
-                          min={1}
-                          max={8760}
-                          value={Number.isNaN(expiresInHours) ? "" : expiresInHours}
-                          onChange={(event) =>
-                            setExpiresInHours(event.target.value === "" ? NaN : Number(event.target.value))
-                          }
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="invite-max-uses">Kullanım Limiti (0 = sınırsız)</Label>
-                        <Input
-                          id="invite-max-uses"
-                          type="number"
-                          min={0}
-                          max={10000}
-                          value={Number.isNaN(maxUses) ? "" : maxUses}
-                          onChange={(event) =>
-                            setMaxUses(event.target.value === "" ? NaN : Number(event.target.value))
-                          }
-                        />
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button size="sm" onClick={() => void handleCreateInvite()}>
-                        <Plus className="h-3.5 w-3.5" />
-                        Anahtar Üret
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => void handleRotateInvite()}>
-                        <RefreshCw className="h-3.5 w-3.5" />
-                        Anahtar Yenile
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                {latestInviteCode && (
-                  <Card className="border-[var(--primary)]/30">
-                    <CardHeader>
-                      <CardTitle className="text-sm">Son Üretilen Davet Anahtarı</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      <code className="block rounded bg-[var(--muted)] px-3 py-2 font-mono text-sm break-all">
-                        {latestInviteCode}
-                      </code>
-                      <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="outline" onClick={() => void copyLatestInviteCode()}>
-                          <Copy className="h-3.5 w-3.5" />
-                          Kopyala
-                        </Button>
-                        <Button size="sm" variant="outline" onClick={() => void copyLatestInviteLink()}>
-                          <ExternalLink className="h-3.5 w-3.5" />
-                          Davet Linki Kopyala
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                )}
-
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-sm">Mevcut Davet Anahtarları</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2">
-                    {invites.length === 0 && (
-                      <p className="text-sm text-[var(--muted-foreground)]">Davet anahtarı bulunmuyor.</p>
-                    )}
-                    {invites.map((invite) => (
-                      <div
-                        key={invite.id}
-                        className="flex flex-wrap items-center gap-3 rounded-md border border-[var(--border)] px-3 py-2"
-                      >
-                        <Badge variant={invite.isActive ? "success" : "secondary"}>
-                          {invite.isActive ? "Aktif" : "Pasif"}
-                        </Badge>
-                        <span className="text-xs text-[var(--muted-foreground)]">
-                          Kullanım: {invite.usedCount}/{invite.maxUses === 0 ? "sınırsız" : invite.maxUses}
-                        </span>
-                        <span className="text-xs text-[var(--muted-foreground)]">
-                          Bitiş: {formatDateTimeTr(invite.expiresAt, "Yok")}
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          onClick={() => void handleRevokeInvite(invite.id)}
-                          disabled={!invite.isActive}
-                          className="ml-auto"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                          Pasif Et
-                        </Button>
-                      </div>
-                    ))}
-                  </CardContent>
-                </Card>
-              </TabsContent>
-
-            {/* Service tokens */}
-              <TabsContent value="tokens" className="space-y-4">
+          <TabsContent value="tokens" className="space-y-4">
             <Card>
               <CardHeader>
                 <CardTitle className="text-sm flex items-center gap-2">
                   <Key className="h-4 w-4" />
-                  CI / Servis Tokenları
+                  Servis tokenları
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -1114,8 +732,7 @@ export function TeamAccessPage() {
                       {latestServiceToken}
                     </code>
                     <p className="text-xs text-[var(--muted-foreground)]">
-                      Bu deger sadece bir kez gosterilir. Plaintext export gecici olarak kapali; tokeni ileride
-                      şifreli otomasyon akışı için saklayın.
+                      Bu değer yalnızca oluşturulduğunda gösterilir. Şifreli otomasyon akışı için saklayın.
                     </p>
                   </div>
                 )}
@@ -1128,7 +745,7 @@ export function TeamAccessPage() {
                   {serviceTokens.map((token) => (
                     <div
                       key={token.id}
-                      className="flex items-center gap-3 rounded-md border border-[var(--border)] px-3 py-2"
+                      className="flex flex-wrap items-center gap-3 rounded-md border border-[var(--border)] px-3 py-2"
                     >
                       <div className="flex-1 min-w-0">
                         <div className="text-sm font-medium text-[var(--foreground)]">{token.name}</div>
@@ -1154,57 +771,48 @@ export function TeamAccessPage() {
               </CardContent>
             </Card>
               </TabsContent>
-            </Tabs>
+        </Tabs>
+      )}
+
+      <Modal open={showCreate} onClose={() => setShowCreate(false)} title="Yeni proje">
+        <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void handleCreate(); }}>
+          {errorMessage && <p role="alert" className="team-access-error">{errorMessage}</p>}
+          <div className="team-access-field">
+            <Label htmlFor="team-new-project-name">Proje adı</Label>
+            <Input id="team-new-project-name" required placeholder="Proje Adı" value={createForm.name} onChange={(event) => setCreateForm((form) => ({ ...form, name: event.target.value }))} />
           </div>
-        ) : (
-          <div className="flex flex-col items-center justify-center h-full py-16 text-center px-6">
-            <FolderOpen className="h-16 w-16 text-[var(--muted-foreground)]/30 mb-4" />
-            <h3 className="text-base font-medium text-[var(--foreground)] mb-1">Proje seçilmedi</h3>
-            <p className="text-sm text-[var(--muted-foreground)]">
-              Detay görmek için soldan bir proje seçin.
-            </p>
+          <div className="team-access-field">
+            <Label htmlFor="team-new-project-slug">Slug</Label>
+            <Input id="team-new-project-slug" required placeholder="Slug (örn. my-project)" value={createForm.slug} onChange={(event) => setCreateForm((form) => ({ ...form, slug: event.target.value }))} />
           </div>
-        )}
-      </div>
-      <Modal
-        open={vaultPrompt !== null}
-        onClose={closeVaultPrompt}
-        title="Vault Şifresi"
-      >
-        <form
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submitVaultPrompt();
-          }}
-        >
-          <p className="text-sm text-[var(--muted-foreground)]">
-            Project key'i üye için wrap etmek üzere vault şifrenizi girin.
-          </p>
-          <div className="space-y-1.5">
-            <Label htmlFor="team-vault-password">Vault sifresi</Label>
-            <Input
-              id="team-vault-password"
-              type="password"
-              autoFocus
-              value={vaultPrompt?.value ?? ""}
-              onChange={(event) =>
-                setVaultPrompt((current) =>
-                  current ? { ...current, value: event.target.value } : current,
-                )
-              }
-            />
+          <div className="team-access-field">
+            <Label htmlFor="team-new-project-description">Açıklama</Label>
+            <Input id="team-new-project-description" value={createForm.description} onChange={(event) => setCreateForm((form) => ({ ...form, description: event.target.value }))} />
+          </div>
+          <div className="team-access-field">
+            <Label htmlFor="team-new-project-tags">Etiketler (virgülle ayır)</Label>
+            <Input id="team-new-project-tags" value={createForm.tags} onChange={(event) => setCreateForm((form) => ({ ...form, tags: event.target.value }))} />
+          </div>
+          <Button type="submit" className="w-fit"><Check aria-hidden="true" />Oluştur</Button>
+        </form>
+      </Modal>
+      <Modal open={vaultPrompt !== null} onClose={closeVaultPrompt} title="Kasanın kilidini aç">
+        <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); submitVaultPrompt(); }}>
+          <p className="team-access-muted">Proje anahtarını paylaşmak için kasanın kilidini aç.</p>
+          <div className="team-access-field">
+            <Label htmlFor="team-vault-password">Hesap şifresi</Label>
+            <Input id="team-vault-password" type="password" autoComplete="current-password" autoFocus value={vaultPrompt?.value ?? ""} onChange={(event) => {
+              const value = event.target.value;
+              setVaultPrompt((current) => current ? { ...current, value } : current);
+            }} />
           </div>
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={closeVaultPrompt}>
-              Vazgec
-            </Button>
-            <Button type="submit" disabled={!vaultPrompt?.value.trim()}>
-              Devam Et
-            </Button>
+            <Button type="button" variant="outline" onClick={closeVaultPrompt}>Vazgeç</Button>
+            <Button type="submit" disabled={!vaultPrompt?.value.trim()}>Devam et</Button>
           </div>
         </form>
       </Modal>
+      </>}
     </div>
   );
 }

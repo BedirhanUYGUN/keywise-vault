@@ -5,8 +5,8 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.security import get_password_hash
-from app.db.models import RefreshToken, User
-from app.db.models.enums import AccountTypeEnum, RoleEnum
+from app.db.models import Organization, RefreshToken, User
+from app.db.models.enums import AccountTypeEnum
 
 
 def get_user_by_email(db: Session, email: str) -> Optional[User]:
@@ -171,13 +171,17 @@ def delete_expired_or_revoked_refresh_tokens(db: Session) -> int:
 # ---------------------------------------------------------------------------
 
 
-def _user_to_dict(user: User) -> Dict:
+def _user_to_dict(user: User, owner_id=None) -> Dict:
     return {
         "id": str(user.id),
         "email": user.email,
         "displayName": user.display_name,
         "isActive": user.is_active,
         "createdAt": user.created_at,
+        "companyRole": (
+            ("admin" if user.company_admin or user.id == owner_id else "member")
+            if user.account_type == AccountTypeEnum.company else None
+        ),
     }
 
 
@@ -192,14 +196,14 @@ def list_users(db: Session, *, organization_id) -> List[Dict]:
         return []
     rows = (
         db.execute(
-            select(User)
+            select(User, Organization.owner_user_id)
+            .join(Organization, User.organization_id == Organization.id)
             .where(User.organization_id == organization_id)
             .order_by(User.display_name.asc())
         )
-        .scalars()
         .all()
     )
-    return [_user_to_dict(u) for u in rows]
+    return [_user_to_dict(u, owner_id) for u, owner_id in rows]
 
 
 def create_user(
@@ -236,6 +240,8 @@ def update_user(
     display_name: Optional[str] = None,
     is_active: Optional[bool] = None,
     password: Optional[str] = None,
+    company_admin: bool | None = None,
+    owner_id=None,
 ) -> Optional[Dict]:
     user = db.scalar(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True))
     if not user:
@@ -243,6 +249,8 @@ def update_user(
 
     if display_name is not None:
         user.display_name = display_name
+    if company_admin is not None:
+        user.company_admin = company_admin
     if is_active is not None:
         if not is_active:
             user.suspended_at = datetime.now(timezone.utc)
@@ -258,4 +266,4 @@ def update_user(
 
     db.add(user)
     db.flush()
-    return _user_to_dict(user)
+    return _user_to_dict(user, owner_id)

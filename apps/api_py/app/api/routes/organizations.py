@@ -45,10 +45,11 @@ def list_managed_organizations(
     return list_managed_organizations_for_user(db, str(user.id))
 
 
-@router.post("/invites/accept", response_model=InviteAcceptOut)
+@router.post("/invites/accept", response_model=InviteAcceptOut, response_model_exclude_unset=True)
 def accept_invite(
     payload: InviteAcceptRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
@@ -66,7 +67,7 @@ def accept_invite(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Cok fazla deneme yapildi, lutfen biraz sonra tekrar deneyin.",
         )
-    return ProjectService(db).accept_invite(actor=user, code=payload.code)
+    return ProjectService(db).accept_invite(actor=user, code=payload.code, background_tasks=background_tasks)
 
 
 @router.get("/{project_id}/invites", response_model=List[InviteOut])
@@ -165,6 +166,7 @@ def invite_by_email(
         # E-postayla giden davet tek kisiye aittir; tek kullanimlik uretilir ki
         # ileri gonderilse bile ikinci bir kisiyi ice almasin.
         max_uses=1,
+        recipient_email=payload.email,
     )
     if created is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
@@ -176,6 +178,7 @@ def invite_by_email(
         project_slug=project_id,
         action="invite_created",
         target_type="project_invite",
+        target_id=created["id"],
         metadata={
             "secretName": "Invite",
             "channel": "email",

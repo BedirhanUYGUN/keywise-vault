@@ -18,6 +18,7 @@ type ImportModalProps = {
   projectId: string;
   projectName: string;
   activeEnv: Environment;
+  editEnvironments?: Environment[] | null;
   onImported: () => void;
   onImportPairs: (params: {
     environment: Environment;
@@ -36,6 +37,7 @@ export function ImportModal({
   onClose,
   projectName,
   activeEnv,
+  editEnvironments,
   onImported,
   onImportPairs,
 }: ImportModalProps) {
@@ -173,9 +175,9 @@ export function ImportModal({
         <div className="space-y-2">
           <Label htmlFor="import-environment">Ortam</Label>
           <Select id="import-environment" value={env} onChange={(e) => setEnv(e.target.value as Environment)}>
-            <option value="local">LOCAL</option>
-            <option value="dev">DEV</option>
-            <option value="prod">PROD</option>
+            <option value="local" disabled={Boolean(editEnvironments && !editEnvironments.includes("local"))}>LOCAL</option>
+            <option value="dev" disabled={Boolean(editEnvironments && !editEnvironments.includes("dev"))}>DEV</option>
+            <option value="prod" disabled={Boolean(editEnvironments && !editEnvironments.includes("prod"))}>PROD</option>
           </Select>
         </div>
 

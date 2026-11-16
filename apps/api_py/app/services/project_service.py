@@ -6,18 +6,22 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import (
     ConflictAppError,
+    ExternalServiceAppError,
     ForbiddenAppError,
     NotFoundAppError,
     ValidationAppError,
 )
-from app.db.models import Project
-from app.db.models.enums import EnvironmentEnum, RoleEnum
+from app.db.models import Project, Team
+from app.db.models.enums import AccountTypeEnum, EnvironmentEnum, RoleEnum
+from app.db.repositories.domain_repo import resolve_project_id
+from app.db.repositories.trash_repo import get_project
 from app.db.repositories.audit_repo import add_audit_event
-from app.db.repositories.invite_repo import join_project_by_invite
+from app.db.repositories.invite_repo import join_by_invite
 from app.db.repositories.membership_repo import (
     add_member_to_project,
     remove_member_from_project,
     set_environment_access,
+    set_member_project_operations,
 )
 from app.db.repositories.organization_repo import organization_id_for_project
 from app.db.repositories.project_repo import (
@@ -29,6 +33,18 @@ from app.db.repositories.project_repo import (
 )
 from app.services.policies import ProjectAccessPolicy
 from app.services.policies.resource_budget_policy import ResourceBudgetPolicy
+from app.services.trash_service import TrashService
+
+
+def record_invite_join(db, actor, target, source):
+    is_team = isinstance(target, Team)
+    add_audit_event(
+        db, actor_user_id=str(actor.id), project_slug=None if is_team else target.slug,
+        action="team_member_joined" if is_team else "member_joined",
+        target_type="team" if is_team else "project_member",
+        target_id=str(target.id if is_team else actor.id),
+        metadata={"source": source, "role": "member" if is_team else "viewer"},
+    )
 
 
 class ProjectService:
@@ -38,8 +54,6 @@ class ProjectService:
 
     # ---- Listing -------------------------------------------------------
     def list_visible(self, *, actor) -> List[Dict]:
-        # Global admin'in TUM projeleri gormesi kaldirildi (capraz kiraci
-        # sizintisiydi); herkes yalnizca yonettigi projeleri gorur.
         return list_managed_projects_for_user(self.db, str(actor.id))
 
     # ---- Authorization helper -----------------------------------------
@@ -47,33 +61,35 @@ class ProjectService:
         self.policy.assert_can_manage(actor, project_id)
 
     # ---- Davet kabulu ---------------------------------------------------
-    def accept_invite(self, *, actor, code: str) -> Dict:
-        """Mevcut hesapla davet kabul eder ve projeye viewer olarak katilir.
-
-        Kayit akisiyla ayni dogrulamayi kullanir (bkz. `join_project_by_invite`);
-        fark, kullanicinin zaten oturum acmis olmasi.
-        """
+    def accept_invite(self, *, actor, code: str, background_tasks) -> Dict:
+        """Accept an invitation using an existing authenticated account."""
         try:
-            project = join_project_by_invite(self.db, user=actor, code=code)
+            joined = join_by_invite(self.db, user=actor, code=code, defer_email_verification=True)
         except PermissionError as exc:
             raise ForbiddenAppError(public_message=str(exc)) from exc
         except ValueError as exc:
             raise ValidationAppError(public_message=str(exc)) from exc
 
-        add_audit_event(
-            self.db,
-            actor_user_id=str(actor.id),
-            project_slug=project.slug,
-            action="member_joined",
-            target_type="project_member",
-            target_id=str(actor.id),
-            metadata={"source": "invite_accept", "role": "viewer"},
-        )
-        self.db.commit()
+        target = joined.target
+        if joined.pending_verification:
+            from app.services.auth_service import issue_email_verification
+            from app.services.email_service import EmailSendError
+
+            try:
+                issue_email_verification(self.db, actor, background_tasks=background_tasks)
+            except EmailSendError as exc:
+                raise ExternalServiceAppError(status_code=503, public_message="Doğrulama e-postası gönderilemedi.") from exc
+        else:
+            record_invite_join(self.db, actor, target, "invite_accept")
+            self.db.commit()
+        pending = {"pendingVerification": True} if joined.pending_verification else {}
+        if isinstance(target, Team):
+            return {"teamName": target.name, "role": RoleEnum.member.value, **pending}
         return {
-            "projectId": project.slug,
-            "projectName": project.name,
+            "projectId": target.slug,
+            "projectName": target.name,
             "role": RoleEnum.viewer.value,
+            **pending,
         }
 
     # ---- Project CRUD --------------------------------------------------
@@ -120,7 +136,22 @@ class ProjectService:
         tags: Optional[List[str]],
         changed_fields: List[str],
     ) -> Dict:
-        self._assert_can_manage(actor, project_id)
+        if actor.account_type == AccountTypeEnum.company:
+            resolved = resolve_project_id(self.db, project_id)
+            if resolved is None:
+                raise NotFoundAppError(public_message="Project not found")
+            project = get_project(self.db, resolved)
+            if project is None:
+                raise NotFoundAppError(public_message="Project not found")
+            self.policy.assert_can_edit_project(actor, project)
+            ResourceBudgetPolicy(self.db).lock(actor.organization_id)
+            project = get_project(self.db, resolved)
+            if project is None:
+                raise NotFoundAppError(public_message="Project not found")
+            self.policy.assert_can_edit_project(actor, project)
+            project_id = str(project.id)
+        else:
+            self._assert_can_manage(actor, project_id)
         updated = update_project(
             self.db,
             project_id,
@@ -130,6 +161,8 @@ class ProjectService:
         )
         if not updated:
             raise NotFoundAppError(public_message="Project not found")
+        if not self.policy.can_manage(actor, project_id):
+            updated["members"] = []
         add_audit_event(
             self.db,
             actor_user_id=str(actor.id),
@@ -143,6 +176,12 @@ class ProjectService:
         return updated
 
     def delete(self, *, actor, project_id: str) -> None:
+        if actor.account_type == AccountTypeEnum.company:
+            resolved = resolve_project_id(self.db, project_id)
+            if resolved is None:
+                raise NotFoundAppError(public_message="Proje bulunamadı.")
+            TrashService(self.db).move_project(actor, resolved)
+            return
         self._assert_can_manage(actor, project_id)
 
         project = self.db.get(Project, project_id)
@@ -165,6 +204,25 @@ class ProjectService:
         self.db.commit()
 
     # ---- Member management --------------------------------------------
+    def update_member_project_operations(self, actor, project_id, user_id, permissions):
+        if actor.account_type != AccountTypeEnum.company:
+            raise ForbiddenAppError(public_message="Bu izinler şirket projeleri içindir.")
+        self._assert_can_manage(actor, project_id)
+        ResourceBudgetPolicy(self.db).lock(actor.organization_id)
+        self._assert_can_manage(actor, project_id)
+        project_uuid = resolve_project_id(self.db, project_id)
+        if project_uuid is None or not set_member_project_operations(
+            self.db, project_uuid, actor.organization_id, user_id,
+            can_edit=permissions.canEditProject, can_trash=permissions.canTrashProject,
+        ):
+            raise NotFoundAppError(public_message="Doğrudan proje üyesi bulunamadı.")
+        add_audit_event(
+            self.db, actor_user_id=str(actor.id), project_slug=project_id,
+            action="member_project_permissions_updated", target_type="user", target_id=str(user_id),
+            metadata=permissions.model_dump(),
+        )
+        self.db.commit()
+
     def add_member(
         self,
         *,
@@ -221,6 +279,9 @@ class ProjectService:
         user_id: str,
     ) -> None:
         self._assert_can_manage(actor, project_id)
+        if actor.account_type == AccountTypeEnum.company:
+            ResourceBudgetPolicy(self.db).lock(actor.organization_id)
+            self._assert_can_manage(actor, project_id)
         if not remove_member_from_project(self.db, project_id, user_id):
             raise NotFoundAppError(public_message="Member not found")
         add_audit_event(

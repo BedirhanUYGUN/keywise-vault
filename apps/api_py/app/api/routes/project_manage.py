@@ -1,4 +1,5 @@
 from typing import List
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -13,17 +14,20 @@ from app.db.repositories.service_token_repo import (
 from app.services.vault_service import VaultService
 from app.schemas.projects import (
     EnvironmentAccessRequest,
+    ManagedProjectDetailOut,
     ProjectCreateRequest,
     ProjectDetailOut,
     ProjectMemberAddRequest,
     ProjectMemberOut,
     ProjectMemberRoleUpdateRequest,
+    ProjectOperationPermissions,
     ServiceTokenCreateOut,
     ServiceTokenCreateRequest,
     ServiceTokenOut,
     ProjectUpdateRequest,
 )
 from app.schemas.vault import (
+    ProjectVaultAdminRecipientOut,
     ProjectVaultKeyOut,
     ProjectVaultKeyUpsertRequest,
     ProjectVaultMemberStatusOut,
@@ -34,7 +38,7 @@ from app.services.project_service import ProjectService
 router = APIRouter(prefix="/projects/manage", tags=["project-management"])
 
 
-@router.get("", response_model=List[ProjectDetailOut])
+@router.get("", response_model=List[ManagedProjectDetailOut])
 def get_all_projects(
     user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
@@ -134,6 +138,14 @@ def update_member_role(
     )
 
 
+@router.put("/{project_id}/members/{user_id}/project-permissions", status_code=204)
+def update_member_project_permissions(
+    project_id: str, user_id: UUID, payload: ProjectOperationPermissions,
+    user=Depends(get_current_user), db: Session = Depends(get_db_session),
+):
+    ProjectService(db).update_member_project_operations(user, project_id, user_id, payload)
+
+
 @router.get("/{project_id}/vault-key", response_model=ProjectVaultKeyOut)
 def get_my_project_vault_key(
     project_id: str,
@@ -156,20 +168,30 @@ def get_project_vault_members(
     )
 
 
+@router.get("/{project_id}/vault-initialization", response_model=list[ProjectVaultAdminRecipientOut])
+def get_project_vault_initialization(
+    project_id: str,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+):
+    return VaultService(db).list_initialization_recipients(actor=user, project_id=project_id)
+
+
 @router.put("/{project_id}/vault-keys/{target_user_id}", response_model=ProjectVaultKeyOut)
 def put_project_vault_key(
     project_id: str,
     target_user_id: str,
     payload: ProjectVaultKeyUpsertRequest,
+    ifMissing: bool = False,
     user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
     return VaultService(db).upsert_project_vault_key(
-        actor_user_id=str(user.id),
+        actor=user,
         project_id=project_id,
         target_user_id=target_user_id,
-        encrypted_project_key=payload.encryptedProjectKey.model_dump(),
-        algorithm=payload.encryptedProjectKey.algorithm,
+        payload=payload,
+        only_if_missing=ifMissing,
     )
 
 

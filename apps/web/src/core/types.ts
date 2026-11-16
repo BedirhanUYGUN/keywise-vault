@@ -4,6 +4,7 @@ export type { SecretContext } from "@keywise/crypto";
 export type Role = "admin" | "member" | "viewer";
 
 export type AccountType = "personal" | "company";
+export type CompanyRole = "admin" | "member";
 
 export type Environment = "local" | "dev" | "prod";
 
@@ -40,6 +41,7 @@ export type User = {
   name: string;
   /** Eski oturum payload'larinda bulunmayabilir; yoklugu "personal" sayilir. */
   accountType?: AccountType;
+  companyRole?: CompanyRole | null;
   /** Kiraci kimligi. Eski payload'larda yok. */
   organizationId?: string | null;
   /** Organizasyon sahibi mi: org ayarlari, kullanici yonetimi, denetim kaydi. */
@@ -51,11 +53,6 @@ export type User = {
 /** Kullanicinin belirli bir projedeki rolu (yoksa uye degildir). */
 export function projectRoleOf(user: User, projectId: string): Role | undefined {
   return user.assignments.find((a) => a.projectId === projectId)?.role;
-}
-
-/** En az bir projede admin mi (ekip yonetimi ekranini gorebilir mi). */
-export function managesAnyProject(user: User): boolean {
-  return user.assignments.some((a) => a.role === "admin");
 }
 
 export type Secret = {
@@ -122,6 +119,7 @@ export type ServiceTokenCreateResult = ServiceTokenInfo & {
 };
 
 export type ManagedUser = {
+  companyRole?: CompanyRole | null;
   id: string;
   email: string;
   displayName: string;
@@ -138,11 +136,24 @@ export type ProjectDetail = {
   members: ProjectMemberOut[];
 };
 
-export type ProjectMemberOut = {
+export type ProjectOperationPermissions = {
+  canEditProject: boolean;
+  canTrashProject: boolean;
+};
+
+export type ProjectMemberOut = Partial<ProjectOperationPermissions> & {
   userId: string;
   email: string;
   displayName: string;
   role: Role;
+  /** Returned by the project management list. Older servers may omit it. */
+  environmentAccess?: MemberEnvironmentAccess[];
+};
+
+export type MemberEnvironmentAccess = {
+  environment: Environment;
+  canRead: boolean;
+  canExport: boolean;
 };
 
 export type OrganizationSummary = {
@@ -173,6 +184,9 @@ export type AuditAction =
   | "secret_exported"
   | "secret_revealed"
   | "secret_restored"
+  | "secret_trashed"
+  | "secret_restored_from_trash"
+  | "secret_purged"
   | "invite_created"
   | "invite_rotated"
   | "invite_revoked"
@@ -183,6 +197,9 @@ export type AuditAction =
   | "project_created"
   | "project_updated"
   | "project_deleted"
+  | "project_trashed"
+  | "project_restored_from_trash"
+  | "project_purged"
   | "env_access_changed"
   | "service_token_created"
   | "service_token_revoked"

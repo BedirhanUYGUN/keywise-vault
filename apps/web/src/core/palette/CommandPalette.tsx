@@ -73,10 +73,10 @@ export function CommandPalette({ open, onClose, initialMode = null }: { open: bo
   const lastSuggestionKey = useRef<string>("");
   const editedFields = useRef({ name: false, keyName: false });
   const createMode = initialMode === "add";
-  // Acilis efekti yalnizca `open`'a bagli; projects her render'da yeni dizi
-  // gelebilir (context refresh) ve paleti kullanici yazarken sifirlamamali.
-  const projectsRef = useRef(projects);
-  projectsRef.current = projects;
+  const writableProjects = projects.filter((project) => project.editEnvironments?.length !== 0);
+  const targetProject = writableProjects.find((project) => project.id === projectId) ?? writableProjects[0];
+  const writableEnvironments = targetProject ? targetProject.editEnvironments ?? ENVIRONMENTS : [];
+  const targetEnvironment = writableEnvironments.includes(environment) ? environment : writableEnvironments[0];
 
   const suggestion = useMemo(() => suggestFromInput(input), [input]);
   // Kaydetmeden once formun standarda cekilmis hali (alan altindaki on izleme).
@@ -124,9 +124,7 @@ export function CommandPalette({ open, onClose, initialMode = null }: { open: bo
     editedFields.current = { name: false, keyName: false };
     setForm({ name: "", provider: "", type: "key", keyName: "", tags: "", notes: "" });
     const defaults = readQuickAddDefaults();
-    const available = projectsRef.current;
-    const fallback = available[0]?.id ?? "";
-    setProjectId(defaults.projectId && available.some((p) => p.id === defaults.projectId) ? defaults.projectId : fallback);
+    setProjectId(defaults.projectId ?? "");
     setEnvironment(defaults.environment);
     const timer = window.setTimeout(() => inputRef.current?.focus(), 30);
     return () => window.clearTimeout(timer);
@@ -205,7 +203,7 @@ export function CommandPalette({ open, onClose, initialMode = null }: { open: bo
   const handleSave = async () => {
     if (!user) return;
     const generation = getVaultGeneration();
-    const project = projects.find((p) => p.id === projectId);
+    const project = targetProject;
     const value = suggestion.value;
     // Ad/saglayici normalizasyonu (Temizlik plani Adim 2): kayit tek forma girer.
     const normalized = normalizeSecretMetadata({
@@ -215,8 +213,8 @@ export function CommandPalette({ open, onClose, initialMode = null }: { open: bo
     });
     const name = normalized.name;
     const keyName = normalized.keyName;
-    if (!project) {
-      setError("Önce bir proje seçin (Projeler ekranından proje oluşturabilirsiniz).");
+    if (!project || !targetEnvironment) {
+      setError("Kayıt ekleyebileceğin bir proje ortamı yok.");
       return;
     }
     if (!value || !name || !keyName) {
@@ -239,7 +237,7 @@ export function CommandPalette({ open, onClose, initialMode = null }: { open: bo
           name,
           provider: normalized.provider,
           type: form.type || "key",
-          environment,
+          environment: targetEnvironment,
           keyName,
           encryptedValue,
           tags: form.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
@@ -247,8 +245,8 @@ export function CommandPalette({ open, onClose, initialMode = null }: { open: bo
           context: normalizeSecretContext(form.context) ?? {},
         },
       });
-      writeQuickAddDefaults({ projectId: project.id, environment });
-      showToast(`${keyName} kaydedildi · ${project.name} · ${environment}`, "success");
+      writeQuickAddDefaults({ projectId: project.id, environment: targetEnvironment });
+      showToast(`${keyName} kaydedildi · ${project.name} · ${targetEnvironment}`, "success");
       window.dispatchEvent(new Event(SECRETS_CHANGED_EVENT));
       void refreshProjects();
       onClose();
@@ -500,17 +498,18 @@ export function CommandPalette({ open, onClose, initialMode = null }: { open: bo
               </div>}
               <div className="space-y-1">
                 <Label htmlFor="qa-project">Proje</Label>
-                <Select id="qa-project" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
-                  {projects.length === 0 && <option value="">Proje yok</option>}
-                  {projects.map((project) => (
+                <Select id="qa-project" value={targetProject?.id ?? ""} disabled={!targetProject} onChange={(event) => setProjectId(event.target.value)}>
+                  {!targetProject && <option value="">Kayıt eklenebilecek proje yok</option>}
+                  {writableProjects.map((project) => (
                     <option key={project.id} value={project.id}>{project.name}</option>
                   ))}
                 </Select>
               </div>
               <div className="space-y-1">
                 <Label htmlFor="qa-env">Ortam</Label>
-                <Select id="qa-env" value={environment} onChange={(event) => setEnvironment(event.target.value as Environment)}>
-                  {ENVIRONMENTS.map((env) => (
+                <Select id="qa-env" value={targetEnvironment ?? ""} disabled={!targetEnvironment} onChange={(event) => setEnvironment(event.target.value as Environment)}>
+                  {!targetEnvironment && <option value="">Ortam yok</option>}
+                  {writableEnvironments.map((env) => (
                     <option key={env} value={env}>{createMode ? ({ local: "Yerel", dev: "Geliştirme", prod: "Üretim" }[env]) : env}</option>
                   ))}
                 </Select>
@@ -569,7 +568,7 @@ export function CommandPalette({ open, onClose, initialMode = null }: { open: bo
               <span className="text-xs text-[var(--muted-foreground)]">
                 <kbd className="rounded border border-[var(--border)] px-1">Enter</kbd> kaydeder · değer bu cihazda şifrelenir
               </span>
-              <Button onClick={() => void handleSave()} disabled={busy || !suggestion.value}>
+              <Button onClick={() => void handleSave()} disabled={busy || !suggestion.value || !targetEnvironment}>
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                 {busy ? "Kaydediliyor…" : createMode ? "Kaydı ekle" : "Kaydet"}
               </Button>

@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Literal, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -78,10 +79,24 @@ class VaultProfileOut(BaseModel):
     updatedAt: Optional[datetime] = None
 
 
+class ProjectVaultAdminRecipientOut(BaseModel):
+    userId: UUID
+    publicKey: EcP256PublicKey
+
+
+class AdminKeyEnvelope(ProjectVaultAdminRecipientOut):
+    model_config = ConfigDict(extra="forbid")
+
+    encryptedProjectKey: EcdhProjectKeyEnvelope
+
+
 class ProjectVaultKeyUpsertRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     encryptedProjectKey: EcdhProjectKeyEnvelope
+    adminEnvelopes: list[AdminKeyEnvelope] = Field(default_factory=list)
+    creatorPublicKey: EcP256PublicKey | None = None
+    recipientPublicKey: EcP256PublicKey | None = None
 
 
 class ProjectVaultKeyOut(BaseModel):
@@ -100,3 +115,34 @@ class ProjectVaultMemberStatusOut(BaseModel):
     publicKey: Optional[EcP256PublicKey] = None
     hasProjectKey: bool
     projectKeyUpdatedAt: Optional[datetime] = None
+
+
+class ProjectKeyEnvelope(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    projectId: UUID
+    encryptedProjectKey: EcdhProjectKeyEnvelope
+
+
+class AdminVaultPromotion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    publicKey: EcP256PublicKey
+    projects: list[ProjectKeyEnvelope]
+
+
+class CompanyVaultTransferTask(ProjectKeyEnvelope):
+    recipients: list[ProjectVaultAdminRecipientOut]
+
+
+class CompanyVaultTransferProject(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    projectId: UUID
+    adminEnvelopes: list[AdminKeyEnvelope] = Field(min_length=1)
+
+
+class CompanyVaultTransferRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    projects: list[CompanyVaultTransferProject]

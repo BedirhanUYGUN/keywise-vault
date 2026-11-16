@@ -8,10 +8,11 @@ kapatmaz.
 
 from typing import Dict, List, Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.db.models import (
+    AccountTypeEnum,
     Environment,
     EnvironmentAccess,
     EnvironmentEnum,
@@ -24,25 +25,46 @@ from app.db.models import (
     User,
 )
 from app.db.repositories.domain_repo import _to_uuid
+from app.db.repositories.membership_repo import (
+    environment_permission, list_project_member_environment_access, project_operation_permission, project_organization_scope,
+)
+from app.db.repositories.organization_repo import company_admin_organization
+from app.db.repositories.team_repo import team_permission, team_project_operation
 
 
 def list_project_ids_for_user(db: Session, user_id: str) -> List:
-    """Return UUIDs of every project the user is a member of."""
+    """Return active project UUIDs visible to the user."""
     user_uuid = _to_uuid(user_id)
-    rows = db.execute(
-        select(ProjectMember.project_id).where(ProjectMember.user_id == user_uuid)
-    ).all()
-    return [row[0] for row in rows]
+    return list(db.scalars(_visible_projects(db, user_uuid, select(Project.id))))
+
+
+def _visible_projects(db, user_uuid, statement, *, managed=False, include_project_operations=False):
+    admin_org = company_admin_organization(db, user_uuid)
+    assigned = ProjectMember.user_id.is_not(None)
+    eligibility = select(User.id).where(User.id == user_uuid, project_organization_scope(Project.organization_id))
+    if managed:
+        assigned = ProjectMember.role == RoleEnum.admin
+        eligibility = eligibility.where(User.account_type != AccountTypeEnum.company)
+    else:
+        assigned = or_(assigned, team_permission(user_uuid, Project.id, Project.organization_id))
+        if include_project_operations:
+            assigned = or_(assigned, team_project_operation(user_uuid, Project.id, Project.organization_id))
+    return statement.outerjoin(
+        ProjectMember, and_(ProjectMember.project_id == Project.id, ProjectMember.user_id == user_uuid)
+    ).where(or_(
+        and_(assigned, eligibility.exists()),
+        and_(Project.organization_id.is_not(None), Project.organization_id == admin_org),
+    ))
 
 
 def list_projects_for_user(db: Session, user_id: str) -> List[Dict]:
     user_uuid = _to_uuid(user_id)
+    admin_org = company_admin_organization(db, user_uuid)
+    account_type = db.scalar(select(User.account_type).where(User.id == user_uuid))
 
     projects = (
         db.execute(
-            select(Project)
-            .join(ProjectMember, ProjectMember.project_id == Project.id)
-            .where(ProjectMember.user_id == user_uuid)
+            _visible_projects(db, user_uuid, select(Project), include_project_operations=account_type == AccountTypeEnum.company)
             .order_by(Project.name.asc())
         )
         .scalars()
@@ -53,6 +75,7 @@ def list_projects_for_user(db: Session, user_id: str) -> List[Dict]:
         return []
 
     project_ids = [p.id for p in projects]
+    company_projects = {p.id for p in projects if admin_org is not None and p.organization_id == admin_org}
 
     all_tags = db.execute(
         select(ProjectTag.project_id, ProjectTag.tag).where(ProjectTag.project_id.in_(project_ids))
@@ -61,14 +84,18 @@ def list_projects_for_user(db: Session, user_id: str) -> List[Dict]:
     for pid, t in all_tags:
         tags_map.setdefault(pid, []).append(t)
 
-    accessible_prod_env_ids = set(
-        db.execute(
-            select(EnvironmentAccess.environment_id).where(
-                EnvironmentAccess.user_id == user_uuid,
-                EnvironmentAccess.can_read.is_(True),
-            )
-        ).scalars()
+    access = {}
+    flags = db.execute(
+        select(
+            Environment.project_id, Environment.name,
+            environment_permission(user_uuid, admin_org),
+            environment_permission(user_uuid, admin_org, "edit"),
+            environment_permission(user_uuid, admin_org, "export"),
+        ).join(Project, Project.id == Environment.project_id)
+        .where(Environment.project_id.in_(project_ids))
     )
+    for pid, env, can_read, can_edit, can_export in flags:
+        access.setdefault(pid, {})[env] = (can_read, can_edit, can_export)
 
     count_rows = db.execute(
         select(
@@ -87,7 +114,7 @@ def list_projects_for_user(db: Session, user_id: str) -> List[Dict]:
     environment_counts: Dict = {}
     latest_record_update: Dict = {}
     for pid, env_name, env_id, cnt, last_updated in count_rows:
-        if env_name == EnvironmentEnum.prod and env_id not in accessible_prod_env_ids:
+        if not access.get(pid, {}).get(env_name, (False,))[0]:
             continue
         key_count_map[pid] = key_count_map.get(pid, 0) + cnt
         environment_counts.setdefault(pid, {})[env_name.value] = cnt
@@ -96,14 +123,12 @@ def list_projects_for_user(db: Session, user_id: str) -> List[Dict]:
             if previous is None or last_updated > previous:
                 latest_record_update[pid] = last_updated
 
-    prod_env_map = dict(
-        db.execute(
-            select(Environment.project_id, Environment.id).where(
-                Environment.project_id.in_(project_ids),
-                Environment.name == EnvironmentEnum.prod,
-            )
-        ).all()
-    )
+    operations = {}
+    if account_type == AccountTypeEnum.company:
+        operations = {pid: (can_edit, can_trash) for pid, can_edit, can_trash in db.execute(
+            select(Project.id, project_operation_permission(user_uuid, "edit"), project_operation_permission(user_uuid, "trash"))
+            .where(Project.id.in_(project_ids))
+        )}
 
     # Zero-knowledge mimaride bir uye, proje anahtari kendisi icin sarilana
     # kadar hicbir siri COZEMEZ. Arayuz bunu sessizce bos liste olarak
@@ -117,7 +142,7 @@ def list_projects_for_user(db: Session, user_id: str) -> List[Dict]:
         ).scalars()
     )
 
-    admin_project_ids = {
+    admin_project_ids = company_projects if account_type == AccountTypeEnum.company else {
         pid
         for pid in db.execute(
             select(ProjectMember.project_id).where(
@@ -150,8 +175,9 @@ def list_projects_for_user(db: Session, user_id: str) -> List[Dict]:
 
     output: List[Dict] = []
     for project in projects:
-        prod_env_id = prod_env_map.get(project.id)
-        prod_access = prod_env_id is not None and prod_env_id in accessible_prod_env_ids
+        grants = access.get(project.id, {})
+        project_edit, project_trash = operations.get(project.id, (False, False))
+        prod_access = bool(grants.get(EnvironmentEnum.prod, (False,))[0])
 
         output.append(
             {
@@ -171,6 +197,15 @@ def list_projects_for_user(db: Session, user_id: str) -> List[Dict]:
                 "tags": tags_map.get(project.id, []),
                 "keyCount": key_count_map.get(project.id, 0),
                 "prodAccess": prod_access,
+                "readEnvironments": [env for env in EnvironmentEnum if grants.get(env, (False,) * 3)[0]],
+                "editEnvironments": [env for env in EnvironmentEnum if grants.get(env, (False,) * 3)[1]],
+                "exportEnvironments": [
+                    env for env in EnvironmentEnum if grants.get(env, (False,) * 3)[2]
+                ] if account_type == AccountTypeEnum.company else None,
+                "canEditProject": (project.id in company_projects or project_edit)
+                if account_type == AccountTypeEnum.company else None,
+                "canTrashProject": (project.id in company_projects or project_trash)
+                if account_type == AccountTypeEnum.company else None,
                 "vaultKeyReady": project.id in own_vault_project_ids,
                 "pendingVaultKeys": pending_map.get(project.id, 0),
             }
@@ -228,6 +263,7 @@ def _batch_project_details(db: Session, projects: List[Project]) -> List[Dict]:
         .join(User, User.id == ProjectMember.user_id)
         .where(ProjectMember.project_id.in_(project_ids))
     ).all()
+    access_by_member = list_project_member_environment_access(db, project_ids)
     members_map: Dict = {}
     for pm, u in all_members:
         members_map.setdefault(pm.project_id, []).append(
@@ -236,6 +272,9 @@ def _batch_project_details(db: Session, projects: List[Project]) -> List[Dict]:
                 "email": u.email,
                 "displayName": u.display_name,
                 "role": pm.role,
+                "canEditProject": pm.can_edit_project,
+                "canTrashProject": pm.can_trash_project,
+                "environmentAccess": access_by_member.get((pm.project_id, pm.user_id), []),
             }
         )
 
@@ -260,13 +299,7 @@ def list_all_projects(db: Session) -> List[Dict]:
 def list_managed_projects_for_user(db: Session, user_id: str) -> List[Dict]:
     projects = (
         db.execute(
-            select(Project)
-            .join(ProjectMember, ProjectMember.project_id == Project.id)
-            .where(
-                ProjectMember.user_id == _to_uuid(user_id),
-                ProjectMember.role == RoleEnum.admin,
-            )
-            .order_by(Project.name.asc())
+            _visible_projects(db, _to_uuid(user_id), select(Project), managed=True).order_by(Project.name)
         )
         .scalars()
         .all()
@@ -280,15 +313,9 @@ def can_manage_project(db: Session, user_id: str, project_id: str) -> bool:
     except ValueError:
         return False
 
-    # Global rol kestirmesi kaldirildi: `users.role == admin` olan bir hesabi
-    # BASKA bir kiracinin projesine yonetici yapiyordu. Tek olcut proje uyeligi.
-    role = db.scalar(
-        select(ProjectMember.role).where(
-            ProjectMember.project_id == project_uuid,
-            ProjectMember.user_id == _to_uuid(user_id),
-        )
-    )
-    return role == RoleEnum.admin
+    return bool(db.scalar(
+        _visible_projects(db, _to_uuid(user_id), select(Project.id), managed=True).where(Project.id == project_uuid)
+    ))
 
 
 def create_project(
@@ -300,7 +327,7 @@ def create_project(
     tags: List[str],
     created_by: str,
 ) -> Dict:
-    existing = db.scalar(select(Project).where(Project.slug == slug))
+    existing = db.scalar(select(Project.id).where(Project.slug == slug).execution_options(include_trashed=True))
     if existing:
         raise ValueError("Bu slug zaten kullanilmaktadir")
 
@@ -336,6 +363,8 @@ def create_project(
             project_id=project.id,
             user_id=creator_uuid,
             role=RoleEnum.admin,
+            can_edit_project=True,
+            can_trash_project=True,
         )
     )
 
@@ -404,20 +433,17 @@ def list_managed_organizations_for_user(db: Session, user_id: str) -> List[Dict]
         .subquery()
     )
 
-    rows = db.execute(
+    rows = db.execute(_visible_projects(
+        db,
+        _to_uuid(user_id),
         select(
             Project.slug,
             Project.name,
             func.coalesce(member_count_subq.c.member_count, 0).label("member_count"),
         )
-        .join(ProjectMember, ProjectMember.project_id == Project.id)
-        .outerjoin(member_count_subq, member_count_subq.c.project_id == Project.id)
-        .where(
-            ProjectMember.user_id == _to_uuid(user_id),
-            ProjectMember.role == RoleEnum.admin,
-        )
-        .order_by(Project.name.asc())
-    ).all()
+        .outerjoin(member_count_subq, member_count_subq.c.project_id == Project.id),
+        managed=True,
+    ).order_by(Project.name)).all()
 
     return [
         {

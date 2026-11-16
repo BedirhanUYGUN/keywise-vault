@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from sqlalchemy import select
 
 from app.db.models import AccountTypeEnum, ProjectInvite, ProjectMember, RoleEnum
@@ -316,6 +318,8 @@ class TestInviteByEmail:
 
     def test_gonderilen_kod_katilmak_icin_gecerlidir(self, client, db, monkeypatch):
         yakalanan = {}
+        verification = {}
+        monkeypatch.setattr("app.services.email_service.send_email_verification", lambda email, token: verification.update(token=token))
         monkeypatch.setattr(
             "app.api.routes.organizations.send_project_invite_email",
             lambda email, **kw: yakalanan.update(kw),
@@ -328,6 +332,8 @@ class TestInviteByEmail:
         )
 
         katilan = _make_user(db, email="yeni@uye.com", organization=_org_of(db, sahip))
+        katilan.email_verified_at = None  # Account grandfathered by the email verification migration.
+        db.commit()
         katilan_token = _login(client, "yeni@uye.com")
         resp = client.post(
             "/organizations/invites/accept",
@@ -336,6 +342,26 @@ class TestInviteByEmail:
         )
         assert resp.status_code == 200, resp.text
         assert resp.json()["projectId"] == "nova"
+        assert resp.json()["pendingVerification"] is True
+        assert db.scalar(select(ProjectMember.id).where(ProjectMember.user_id == katilan.id)) is None
+        assert client.post("/auth/verify-email", json={**verification, "authKey": "testpass123"}).status_code == 200
+        assert db.scalar(select(ProjectMember.id).where(ProjectMember.user_id == katilan.id)) is not None
+
+    def test_email_invite_rejects_a_different_account_without_spending_the_code(self, client, db, monkeypatch):
+        captured = {}
+        monkeypatch.setattr("app.api.routes.organizations.send_project_invite_email", lambda email, **kw: captured.update(kw))
+        owner, _, token = self._kur(client, db)
+        assert client.post("/organizations/nova/invites/email", json={"email": "Target@example.com"},
+                           headers=_auth_header(token)).status_code == 200
+        outsider = _make_user(db, email="other@example.com", organization=_org_of(db, owner))
+        target = _make_user(db, email="target@example.com", organization=_org_of(db, owner))
+        target.email_verified_at = datetime.now(timezone.utc)
+        db.commit()
+        payload = {"code": captured["invite_code"]}
+        accept = "/organizations/invites/accept"
+        assert client.post(accept, json=payload, headers=_auth_header(_login(client, outsider.email))).status_code == 403
+        accepted = client.post(accept, json=payload, headers=_auth_header(_login(client, target.email)))
+        assert accepted.status_code == 200 and "pendingVerification" not in accepted.json()
 
     def test_proje_yoneticisi_olmayan_davet_gonderemez(self, client, db, monkeypatch):
         monkeypatch.setattr(

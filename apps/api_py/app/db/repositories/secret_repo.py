@@ -10,16 +10,14 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, cast
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.secret_search import public_context_values, search_keys
 from app.db.models import (
     Environment,
-    EnvironmentAccess,
     EnvironmentEnum,
     Project,
-    ProjectMember,
     RoleEnum,
     Secret,
     SecretNote,
@@ -31,6 +29,7 @@ from app.db.repositories.audit_repo import (
     get_secret_last_copied_at,
     get_secret_last_copied_map,
 )
+from app.db.repositories.organization_repo import company_admin_organization_query
 from app.db.repositories.domain_repo import (
     GENERIC_SECRET_MASK,
     LegacySecretMigrationRequired,
@@ -41,6 +40,8 @@ from app.db.repositories.domain_repo import (
     resolve_project_slug,
 )
 from app.db.repositories.membership_repo import (
+    environment_permission,
+    has_environment_edit_access,
     get_project_member_role,
     has_environment_export_access,
     has_environment_read_access,
@@ -128,21 +129,23 @@ def list_secrets(
     resource: Optional[str] = None,
     limit: int = 20,
     offset: int = 0,
+    include_encrypted: bool = True,
+    require_export_permission: bool = False,
 ) -> Dict:
     user_uuid = _to_uuid(user_id)
-
+    admin_org = company_admin_organization_query(user_uuid).scalar_subquery()
     query = (
         select(Secret, Environment.name, Project.slug)
         .join(Project, Project.id == Secret.project_id)
-        .join(
-            ProjectMember,
-            and_(
-                ProjectMember.project_id == Project.id,
-                ProjectMember.user_id == user_uuid,
-            ),
-        )
         .join(Environment, Environment.id == Secret.environment_id)
+        .where(
+            environment_permission(user_uuid, admin_org),
+            Project.trashed_at.is_(None),
+            Secret.trashed_at.is_(None),
+        )
     )
+    if require_export_permission:
+        query = query.where(environment_permission(user_uuid, admin_org, "export"))
 
     if project_slug:
         project_id = resolve_project_id(db, project_slug)
@@ -165,14 +168,6 @@ def list_secrets(
 
     # Authorization is a SQL predicate shared by count and page. Never fetch
     # ciphertext for an inaccessible environment, even into temporary memory.
-    query = query.where(or_(
-        Environment.name != EnvironmentEnum.prod,
-        select(EnvironmentAccess.environment_id).where(
-            EnvironmentAccess.environment_id == Secret.environment_id,
-            EnvironmentAccess.user_id == user_uuid,
-            EnvironmentAccess.can_read.is_(True),
-        ).exists(),
-    ))
     normalized_host = host.strip().casefold() if host else ""
     normalized_permission = " ".join(permission.split()).casefold() if permission else ""
     normalized_resource = " ".join(resource.split()).casefold() if resource else ""
@@ -239,7 +234,7 @@ def list_secrets(
                 "valueMasked": GENERIC_SECRET_MASK,
                 "encryptionMode": secret.encryption_mode,
                 "encryptedValue": _deserialize_encrypted_payload(secret.encrypted_payload)
-                if _is_client_encrypted(secret)
+                if include_encrypted and _is_client_encrypted(secret)
                 else None,
                 "updatedAt": secret.updated_at,
                 "tags": tags_map.get(secret.id, []),
@@ -286,9 +281,7 @@ def get_secret_for_user(db: Session, user_id: str, secret_id: str) -> Optional[S
 
     if not has_project_access(db, user_id, slug):
         return None
-    if env_name == EnvironmentEnum.prod and not has_environment_read_access(
-        db, user_id, slug, EnvironmentEnum.prod
-    ):
+    if not has_environment_read_access(db, user_id, slug, env_name):
         return None
 
     return secret
@@ -399,8 +392,8 @@ def restore_secret_version(
     # kontrolu yapar, proje rolune bakmaz. Rota katmanindaki global rol kapisi
     # kaldirildiginda bu kontrol olmazsa `viewer` surum geri yukleyebilirdi.
     project_slug = resolve_project_slug(db, secret.project_id)
-    project_role = get_project_member_role(db, user_id, project_slug)
-    if project_role not in (RoleEnum.admin, RoleEnum.member):
+    secret_env = db.scalar(select(Environment.name).where(Environment.id == secret.environment_id))
+    if not has_environment_edit_access(db, user_id, project_slug, secret_env):
         raise PermissionError("Forbidden")
 
     if version == secret.key_version:
@@ -451,11 +444,7 @@ def create_secret(db: Session, user_id: str, project_slug: str, payload: Dict) -
     if not env_id:
         raise ValueError("Environment not found")
 
-    if not has_environment_read_access(db, user_id, project_slug, payload["environment"]):
-        raise PermissionError("Forbidden")
-
-    project_role = get_project_member_role(db, user_id, project_slug)
-    if project_role not in (RoleEnum.admin, RoleEnum.member):
+    if not has_environment_edit_access(db, user_id, project_slug, payload["environment"]):
         raise PermissionError("Forbidden")
 
     now = datetime.now(timezone.utc)
@@ -510,8 +499,8 @@ def update_secret(
         return None
 
     slug = resolve_project_slug(db, secret.project_id)
-    project_role = get_project_member_role(db, user_id, slug)
-    if project_role not in (RoleEnum.admin, RoleEnum.member):
+    secret_env = db.scalar(select(Environment.name).where(Environment.id == secret.environment_id))
+    if not has_environment_edit_access(db, user_id, slug, secret_env):
         raise PermissionError("Forbidden")
 
     if payload.get("name") is not None:

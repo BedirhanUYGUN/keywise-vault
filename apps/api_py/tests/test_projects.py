@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta, timezone
 import pytest
 
-from tests.conftest import _assign_member, _auth_header, _login, _make_project, _make_user
+from tests.conftest import _assign_member, _auth_header, _login, _make_project, _make_user, _org_of
 
 from app.db.models import AuditEvent, Environment, Secret, ServiceToken
 from app.db.models.enums import RoleEnum
@@ -195,6 +195,46 @@ class TestProjectManageCRUD:
 
 
 class TestProjectMembers:
+    def test_yonetilen_projede_izinleri_uye_ve_ortam_bazinda_dondurur(self, client, db):
+        admin = _make_user(db, email="admin@test.com")
+        member = _make_user(db, email="member@test.com", organization=_org_of(db, admin))
+        projects = [
+            _make_project(db, slug=slug, name=slug, created_by=admin.id)
+            for slug in ("portal", "integration")
+        ]
+        for project in projects:
+            _assign_member(db, project_id=project.id, user_id=admin.id, role=RoleEnum.admin)
+            _assign_member(db, project_id=project.id, user_id=member.id, role=RoleEnum.viewer, grant_envs=False)
+        headers = _auth_header(_login(client, "admin@test.com"))
+
+        for environment, can_read in (("dev", False), ("prod", True)):
+            updated = client.post(
+                f"/projects/manage/{projects[0].id}/access",
+                json={"userId": str(member.id), "environment": environment, "canRead": can_read, "canExport": True},
+                headers=headers,
+            )
+            assert updated.status_code == 200
+
+        response = client.get("/projects/manage", headers=headers)
+        assert response.status_code == 200
+        permissions = {
+            project["slug"]: {
+                access["environment"]: (access["canRead"], access["canExport"])
+                for access in next(row for row in project["members"] if row["userId"] == str(member.id))["environmentAccess"]
+            }
+            for project in response.json()
+        }
+        assert permissions == {
+            "portal": {"local": (True, False), "dev": (True, True), "prod": (True, True)},
+            "integration": {"local": (True, False), "dev": (True, False), "prod": (False, False)},
+        }
+
+        # Viewer membership does not expose the management matrix.
+        member_headers = _auth_header(_login(client, "member@test.com"))
+        member_response = client.get("/projects/manage", headers=member_headers)
+        assert member_response.status_code == 200
+        assert member_response.json() == []
+
     def test_uye_eklenir_ve_cikarilir(self, client, db):
         admin = _make_user(db, email="admin@test.com")
         member = _make_user(db, email="member@test.com")
