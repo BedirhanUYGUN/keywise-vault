@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080a13">
+  <meta name="description" content="Keywise ile ekip üyelerini projelere alın, üretim ortamı için okuma ve dışa aktarma izinlerini belirleyin, işlemleri denetim kaydından izleyin.">
+  <title>Ekipler için proje erişimi — Keywise</title>
+  <link rel="canonical" href="https://keywise.bedirhanuygun.com/ekipler/">
+  <link rel="icon" type="image/png" href="../assets/keywise-mark-v2.png">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Keywise">
+  <meta property="og:title" content="Ekipler için proje erişimi — Keywise">
+  <meta property="og:description" content="Keywise ile ekip üyelerini projelere alın, üretim ortamı için okuma ve dışa aktarma izinlerini belirleyin, işlemleri denetim kaydından izleyin.">
+  <meta property="og:url" content="https://keywise.bedirhanuygun.com/ekipler/">
+  <meta property="og:locale" content="tr_TR">
+  <meta property="og:image" content="https://keywise.bedirhanuygun.com/assets/keywise-share-v3.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Keywise. Ajanlar çalışsın. Anahtarlar gizli kalsın.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://keywise.bedirhanuygun.com/assets/keywise-share-v3.jpg">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=Instrument+Sans:wght@400..700&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css?v=20261116-v6">
+</head>
+<body>
+  <a class="skip-link" href="#top">İçeriğe geç</a>
+  <header class="site-header">
+    <div class="wrap header-layout">
+      <a class="brand" href="../" aria-label="Keywise ana sayfa">
+        <img src="../assets/keywise-mark-v2.png" width="34" height="34" alt="">Keywise
+      </a>
+      <nav class="main-nav" aria-label="Ana navigasyon">
+        <a href="../">Anasayfa</a>
+        <a href="../bireysel/">Bireysel</a>
+        <a href="../ekipler/" aria-current="page">Ekipler</a>
+        <a href="../guvenlik/">Güvenlik</a>
+      </nav>
+      <div class="header-actions">
+        <a class="login-link" href="https://app.keywise.bedirhanuygun.com/login">Giriş yap</a>
+        <a class="button button-outline" href="https://app.keywise.bedirhanuygun.com/register">Hesap oluştur<span class="arrow" aria-hidden="true"></span></a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="subpage-hero" aria-labelledby="page-title">
+      <div class="wrap">
+        <h1 id="page-title">Ortak projeler.<br><span>Kontrollü erişim.</span></h1>
+        <p>Ekibinizi aynı proje kasasında buluşturun. Üretim kayıtlarını kimin okuyabileceğini ve kimin dışa aktarabileceğini belirleyin. Kayıtlarda yapılan işlemleri denetim geçmişinden izleyin.</p>
+        <div class="subpage-actions">
+          <a class="button button-primary" href="https://app.keywise.bedirhanuygun.com/register">Organizasyon hesabı oluştur<span class="arrow" aria-hidden="true"></span></a>
+          <a class="button button-outline" href="#erisim">Erişim örneğini incele</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="erisim" class="section team-section" aria-labelledby="access-title">
+      <div class="wrap">
+        <div class="team-heading">
+          <h2 id="access-title">Üretim izinlerini ayrı belirleyin.</h2>
+          <p>Örnekte Deniz, ödeme projesinin üretim kaydını gerektiğinde okuyabilir. Üretim ortamını toplu dışa aktarma izni kapalıdır. Proje yöneticisi iki izni ayrı ayarlayabilir.</p>
+        </div>
+
+        <div class="team-workbench">
+          <figure class="team-permissions">
+            <figcaption><strong>Proje erişimi</strong><span>Örnek izinler</span></figcaption>
+            <table aria-label="Deniz için ödeme projesi erişimi örneği">
+              <thead>
+                <tr><th scope="col">Ortam</th><th scope="col">Okuma</th><th scope="col">Dışa aktarma</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Geliştirme</th><td>İzinli</td><td>İzinli</td></tr>
+                <tr><th scope="row">Üretim</th><td>İzinli</td><td><span class="team-denied">Kapalı</span></td></tr>
+              </tbody>
+            </table>
+            <p>Proje: Ödeme altyapısı · Üye: Deniz</p>
+          </figure>
+
+          <figure class="team-audit">
+            <figcaption><strong>Denetim kaydı</strong><span>Örnek işlemler</span></figcaption>
+            <ol>
+              <li><time datetime="10:42">10:42</time><span><strong>Güncelleme</strong><small>Deniz · STRIPE_SECRET_KEY</small></span></li>
+              <li><time datetime="10:18">10:18</time><span><strong>Kopyalama</strong><small>Ece · PAYMENTS_DB</small></span></li>
+              <li><time datetime="09:54">09:54</time><span><strong>Üye katılımı</strong><small>Mert · Ödeme altyapısı</small></span></li>
+            </ol>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="ekip-akisi" class="section workflows" aria-labelledby="workflow-title">
+      <div class="wrap">
+        <div class="section-heading split-heading">
+          <h2 id="workflow-title">Bir ekip üyesini projeye alın.</h2>
+          <p>Üyelik, ortam izinleri ve kasa anahtarı paylaşımını Ekip &amp; Erişim ekranından yönetebilirsiniz.</p>
+        </div>
+        <dl class="workflow-list">
+          <div>
+            <dt><span class="workflow-label">Üyeyi davet edin.</span></dt>
+            <dd>Davet bağlantısını e-postayla gönderin. Üyenin çalışacağı projeleri ve proje rolünü seçin.</dd>
+          </div>
+          <div>
+            <dt><span class="workflow-label">Ortam izinlerini belirleyin.</span></dt>
+            <dd>Üretim verisini okuma ve toplu dışa aktarma izinlerini üye bazında ayrı ayarlayın.</dd>
+          </div>
+          <div>
+            <dt><span class="workflow-label">Proje kasa anahtarını paylaşın.</span></dt>
+            <dd>Üye kendi kasasını kurunca proje anahtarını onunla paylaşın. Üye, izin verilen kayıtları kendi cihazında açabilir.</dd>
+          </div>
+          <div>
+            <dt><span class="workflow-label">İşlemleri takip edin.</span></dt>
+            <dd>Kayıt oluşturma, güncelleme ve kopyalama gibi işlemleri proje, kullanıcı, tarih ve işlem türüne göre filtreleyin.</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="section faq-section" aria-labelledby="team-faq-title">
+      <div class="wrap faq-layout">
+        <h2 id="team-faq-title">Ekip erişimi hakkında</h2>
+        <div class="faq-list">
+          <details>
+            <summary>Üyeyi projeye eklemek değerleri açması için yeterli mi?</summary>
+            <p>Üyenin kendi kasasını kurması ve yetkili bir proje yöneticisinin proje kasa anahtarını o üyeyle paylaşması gerekir. Ortam izinleri, açabileceği kayıtları belirler.</p>
+          </details>
+          <details>
+            <summary>Ekip üyeleri kodlama ajanıyla çalışabilir mi?</summary>
+            <p>Üye, kendi oturumu ve kasa erişimiyle Keywise MCP’yi kullanabilir. Gizli değer yerel komuta aktarılır. Ajanın MCP yanıtında işlem durumu ve kullanılan değişkenin adı yer alır.</p>
+          </details>
+          <details>
+            <summary>Şifreleme ve MCP erişim sınırı nasıl çalışır?</summary>
+            <p>Sunucunun, yerel komutun ve ajanın hangi veriyi aldığını <a href="../guvenlik/">Güvenlik sayfasında</a> inceleyin.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="final-cta" aria-labelledby="cta-title">
+      <div class="wrap final-layout">
+        <div><h2 id="cta-title">Ekibinize bir proje açın.</h2><p>Kayıt sırasında Organizasyon seçeneğini işaretleyin ve ekip üyelerinizi davet edin.</p></div>
+        <a class="button button-primary" href="https://app.keywise.bedirhanuygun.com/register">Organizasyon hesabı oluştur<span class="arrow" aria-hidden="true"></span></a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-layout">
+      <a class="brand" href="../" aria-label="Keywise ana sayfa"><img src="../assets/keywise-mark-v2.png" width="34" height="34" alt="">Keywise</a>
+      <nav aria-label="Alt bilgi"><a href="#erisim">Erişim örneği</a><a href="../bireysel/">Bireysel</a><a href="../guvenlik/">Güvenlik</a><a href="https://app.keywise.bedirhanuygun.com/login">Giriş yap</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

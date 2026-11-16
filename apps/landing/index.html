@@ -3,453 +3,272 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0a0a0a">
-  <meta name="color-scheme" content="dark light">
-  <meta name="description" content="Keywise; API key, token, ortam değişkeni, SSH ve veritabanı girişleri ile kimlik dosyalarını uçtan uca şifreli saklar. Terminalden ve Claude Code'dan değerini göstermeden kullanılır.">
-
-  <title>Keywise | Güvenli Key Yönetimi</title>
+  <meta name="theme-color" content="#080a13">
+  <meta name="description" content="API anahtarlarını ve bağlantı bilgilerini şifreli kasada yönetin. Keywise MCP ile Claude Code ve Codex, gizli değerleri MCP yanıtında almadan komutlarda kullanabilir.">
+  <title>Anasayfa | Keywise</title>
   <link rel="canonical" href="https://keywise.bedirhanuygun.com/">
-  <link rel="icon" type="image/png" href="assets/keywise-logo.png">
+  <link rel="icon" type="image/png" href="assets/keywise-mark-v2.png">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Keywise">
-  <meta property="og:title" content="Keywise — Güvenli Key Yönetimi">
-  <meta property="og:description" content="API key, SSH, veritabanı ve kimlik dosyalarını zero-knowledge saklayın; terminalden ve Claude Code'dan değerini göstermeden kullanın.">
+  <meta property="og:title" content="Keywise — Ajanlar çalışsın. Anahtarlar gizli kalsın.">
+  <meta property="og:description" content="API anahtarlarını, ortam değişkenlerini ve bağlantı bilgilerini şifreli kasada yönetin. Keywise MCP, gizli değeri yerelde komuta verir. Model işlem sonucunu alır.">
   <meta property="og:url" content="https://keywise.bedirhanuygun.com/">
-  <meta property="og:image" content="https://keywise.bedirhanuygun.com/assets/keywise-logo.png">
   <meta property="og:locale" content="tr_TR">
-
+  <meta property="og:image" content="https://keywise.bedirhanuygun.com/assets/keywise-share-v3.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Keywise. Ajanlar çalışsın. Anahtarlar gizli kalsın.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Keywise — Güvenli Key Yönetimi">
-  <meta name="twitter:description" content="API key, SSH, veritabanı ve kimlik dosyalarını zero-knowledge saklayın; terminalden ve Claude Code'dan değerini göstermeden kullanın.">
-  <meta name="twitter:image" content="https://keywise.bedirhanuygun.com/assets/keywise-logo.png">
+  <meta name="twitter:image" content="https://keywise.bedirhanuygun.com/assets/keywise-share-v3.jpg">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Afacad:wght@400;500;600;700&family=Chivo:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
-
-  <!-- Three.js is vendored locally so a CDN compromise cannot inject JS into
-       the landing page. To upgrade, replace the file under /vendor/ and bump
-       the query string here for cache busting. -->
-  <script src="vendor/three-0.160.0.min.js?v=20260525b" defer></script>
-  <script src="scripts/landing-scene.js?v=20260525b" defer></script>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=Instrument+Sans:wght@400..700&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=20261116-v6">
+  <script src="scripts/agent-film-v4.js?v=3" defer></script>
 </head>
 <body>
+  <a class="skip-link" href="#top">İçeriğe geç</a>
   <header class="site-header">
-    <a class="brand" href="#top" aria-label="Keywise ana sayfa">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span>Keywise</span>
-    </a>
-    <nav class="nav" aria-label="Ana navigasyon">
-      <a href="#product">Ürün</a>
-      <a href="#records">Kayıtlar</a>
-      <a href="#cli">Terminal</a>
-      <a href="#roles">Yetkiler</a>
-      <a href="#security">Güvenlik</a>
-      <a href="#sss">SSS</a>
-    </nav>
-    <a class="header-cta" href="https://app.keywise.bedirhanuygun.com">Uygulamayı Aç</a>
+    <div class="wrap header-layout">
+      <a class="brand" href="#top" aria-label="Keywise ana sayfa">
+        <img src="assets/keywise-mark-v2.png" width="34" height="34" alt="">Keywise
+      </a>
+      <nav class="main-nav" aria-label="Ana navigasyon">
+        <a href="./" aria-current="page">Anasayfa</a>
+        <a href="bireysel/">Bireysel</a>
+        <a href="ekipler/">Ekipler</a>
+        <a href="guvenlik/">Güvenlik</a>
+      </nav>
+      <div class="header-actions">
+        <a class="login-link" href="https://app.keywise.bedirhanuygun.com/login">Giriş yap</a>
+        <a class="button button-outline" href="https://app.keywise.bedirhanuygun.com/register">Hesap oluştur<span class="arrow" aria-hidden="true"></span></a>
+      </div>
+    </div>
   </header>
 
   <main id="top">
     <section class="hero" aria-labelledby="hero-title">
-      <div class="hero-scene" aria-hidden="true">
-        <canvas id="accessGraph"></canvas>
-        <canvas id="binaryRain"></canvas>
-      </div>
-
-      <div class="hero-copy">
-        <p class="eyebrow"><span></span> Kişisel kullanım ve ekipler için key operasyon paneli</p>
-        <h1 id="hero-title">Anahtarlarınız tek yerde şifreli dursun, kullanılırken bile görünmesin</h1>
-        <p class="hero-text">
-          API key, token, ortam değişkeni, SSH ve veritabanı girişi, servis hesabı dosyası —
-          hepsi tek panelde. Değerler cihazınızda şifrelenir, sunucu yalnızca şifreli payload görür.
-          Terminal ve Claude Code entegrasyonu değeri ekrana düşürmeden kullanır.
-        </p>
-        <div class="hero-actions">
-          <a class="button button-primary" href="https://app.keywise.bedirhanuygun.com">Uygulamayı Aç</a>
-          <a class="button button-secondary" href="#roles">Yetki Matrisini İncele</a>
-        </div>
-      </div>
-
-      <aside class="hero-console" aria-label="Ürün görünümü">
-        <div class="console-top">
-          <span class="dot green"></span>
-          <span>prod / payments-service</span>
-          <strong>masked</strong>
-        </div>
-        <div class="key-list">
-          <div class="key-row">
-            <span class="key">STRIPE_API_KEY</span>
-            <span class="value">sk_live_••••••9xK</span>
-            <span class="pill warn">erişim audit</span>
-          </div>
-          <div class="key-row">
-            <span class="key">DATABASE_URL</span>
-            <span class="value">postgres://••••••@db.internal</span>
-            <span class="pill">prod</span>
-          </div>
-          <div class="key-row">
-            <span class="key">RESEND_API_KEY</span>
-            <span class="value">re_••••••send</span>
-            <span class="pill">email</span>
+      <div class="wrap hero-layout">
+        <div class="hero-copy">
+          <h1 id="hero-title">Ajanlar çalışsın.<br><span>Anahtarlar<br> gizli kalsın.</span></h1>
+          <p>Keywise, API anahtarlarını ve bağlantı bilgilerini şifreli kasada saklar. Claude Code ve Codex, anahtarları yerel MCP üzerinden komutlarda kullanabilir. Gizli değer komuta gider, ajanın MCP yanıtına girmez.</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#agent">Ajan demosunu aç<span class="arrow" aria-hidden="true"></span></a>
+            <a class="button button-outline" href="https://app.keywise.bedirhanuygun.com/register">Hesap oluştur<span class="arrow" aria-hidden="true"></span></a>
           </div>
         </div>
-        <div class="audit-stream">
-          <span>12:41 Admin prod erişimini onayladı</span>
-          <span>12:39 Member dev değeri güncelledi</span>
-          <span>12:32 Viewer prod export için engellendi</span>
-        </div>
-      </aside>
-    </section>
-
-    <section class="section problem" aria-labelledby="problem-title">
-      <div>
-        <p class="eyebrow"><span></span> Problem</p>
-        <h2 id="problem-title">Key'ler dağıldığında erişim kontrolü de dağılır</h2>
-      </div>
-      <div class="problem-grid">
-        <article>
-          <strong>Chat ve not araçları</strong>
-          <p>API key'ler Slack, Notion veya kişisel dosyalarda kaldığında kimde hangi değer var sorusu belirsizleşir.</p>
-        </article>
-        <article>
-          <strong>Ortam karışıklığı</strong>
-          <p>Dev, local ve prod değerleri aynı akışta paylaşıldığında yanlış ortamda yanlış key kullanımı kolaylaşır.</p>
-        </article>
-        <article>
-          <strong>Audit boşluğu</strong>
-          <p>Incident sonrası “kim ne zaman gördü, kopyaladı veya export aldı?” sorusu elle takip edilemez.</p>
-        </article>
-      </div>
-    </section>
-
-    <section class="section product" id="product" aria-labelledby="product-title">
-      <div class="section-copy">
-        <p class="eyebrow"><span></span> Ürün modeli</p>
-        <h2 id="product-title">Proje, ortam ve role göre tek kontrol katmanı</h2>
-        <p>
-          Her kişisel iş, müşteri, servis veya ürün kendi proje alanına ayrılır. Hassas değerler local, dev ve prod
-          ortamlarında tutulur; kullanıcılar sadece rolünün izin verdiği aksiyonları görür.
-        </p>
-      </div>
-      <div class="control-stack" aria-label="Kontrol katmanları">
-        <div class="control-layer">
-          <span>01</span>
-          <strong>Project</strong>
-          <p>Payments, CRM, onboarding veya müşteri projeleri birbirinden ayrılır.</p>
-        </div>
-        <div class="control-layer">
-          <span>02</span>
-          <strong>Environment</strong>
-          <p>local / dev / prod değerleri aynı isimle ama farklı kapsamda yönetilir.</p>
-        </div>
-        <div class="control-layer">
-          <span>03</span>
-          <strong>Role</strong>
-          <p>Admin, member ve viewer aksiyonları aynı ekranda net sınırlarla ayrılır.</p>
+        <div class="hero-art">
+          <img src="assets/keywise-vault-v3.jpg" width="1536" height="1024" alt="" fetchpriority="high">
         </div>
       </div>
-    </section>
-
-    <section class="section security" id="records" aria-labelledby="records-title">
-      <div class="section-copy">
-        <p class="eyebrow"><span></span> Kayıt türleri</p>
-        <h2 id="records-title">Sadece key değil; bağlanmak için gereken her şey</h2>
-        <p>
-          Bir sunucuya girmek için host, kullanıcı ve parola ayrı yerlerde durmasın. Keywise kaydı
-          bir bütün olarak saklar; bağlantı bilgisi okunabilir kalır, gizli alan gizli kalır.
-        </p>
-      </div>
-      <div class="security-grid">
-        <article>
-          <strong>Tek değer</strong>
-          <p>API key, token, parola veya ortam değişkeni. Sağlayıcı ön ekinden tür otomatik önerilir.</p>
-        </article>
-        <article>
-          <strong>SSH erişimi</strong>
-          <p>Host, port, kullanıcı, parola veya özel anahtar tek kayıtta. Bağlanırken anahtar geçici dosyaya yazılır, iş bitince silinir.</p>
-        </article>
-        <article>
-          <strong>Veritabanı</strong>
-          <p>Host, port, kullanıcı, parola, veritabanı ve SSL modu. Bağlantı dizesi istendiğinde üretilir, hiçbir yerde düz durmaz.</p>
-        </article>
-        <article>
-          <strong>Panel girişi</strong>
-          <p>URL, kullanıcı adı, parola ve TOTP anahtarı. Panel adresi görünür, giriş bilgisi maskeli kalır.</p>
-        </article>
-        <article>
-          <strong>Kimlik dosyaları</strong>
-          <p><code>.json</code>, <code>.pem</code>, <code>.jks</code> ve <code>.env</code> dosyaları 512 KB'a kadar saklanır; geri alırken doğrudan diske yazılır.</p>
-        </article>
-        <article>
-          <strong>Nerede kullanılıyor</strong>
-          <p>Her kayıt bir runbook satırına işaretlenebilir. Anahtarın hangi deploy adımına ait olduğu kaybolmaz.</p>
-        </article>
+      <div class="wrap">
+        <ul class="hero-proof" aria-label="Keywise özellikleri">
+          <li><i aria-hidden="true"></i>Cihazda şifreleme</li>
+          <li><i aria-hidden="true"></i>Yerel CLI ve MCP</li>
+          <li><i aria-hidden="true"></i>Proje ve ortam bazlı erişim</li>
+        </ul>
       </div>
     </section>
 
-    <section class="section security" id="cli" aria-labelledby="cli-title">
-      <div class="section-copy">
-        <p class="eyebrow"><span></span> Terminal ve Claude Code</p>
-        <h2 id="cli-title">Değeri kimse görmeden işi yapan bir katman</h2>
-        <p>
-          <code>kw</code> komutu ve MCP sunucusu aynı kasayı kullanır. Değer Keywise'tan çıkar,
-          hedefe (dosya, süreç ortamı, pano, uzak sunucu) gider; ekrana ve sohbete düşmez.
-        </p>
-      </div>
-      <div class="cli-split">
-        <div class="cli-terminal" aria-label="kw komut örnekleri">
-<pre><b>kw</b> get STRIPE_SECRET_KEY      <i># panoya, 30 sn sonra temizlenir</i>
-<b>kw</b> describe PROD_SSH          <i># host/port/user görünür, parola görünmez</i>
-<b>kw</b> ssh PROD_SSH -- docker ps  <i># uzak komut, anahtar süreçten çıkmaz</i>
-<b>kw</b> dsn ANALYTICS_DB           <i># bağlantı dizesi panoya</i>
-<b>kw</b> env pull -e dev -o .env    <i># .gitignore kontrolüyle</i>
-<b>kw</b> run -e prod -- npm start   <i># değerler yalnızca süreç ortamında</i></pre>
+    <section id="agent" class="section agent-section" aria-labelledby="agent-title">
+      <div class="wrap">
+        <div class="section-heading split-heading">
+          <h2 id="agent-title">Bir mesajla<br>başlar.</h2>
+          <p>Bir geliştirici ajanından Stripe bağlantısını kontrol etmesini istiyor. Ajanın gördüklerini ve Keywise’ın anahtarı yerelde nasıl kullandığını dört sahnede izleyin.</p>
         </div>
-        <div class="security-grid cli-notes">
-          <article>
-            <strong>Sıfır görünürlük kuralı</strong>
-            <p>MCP tarafında değer döndüren bir araç yok — ve eklenemez; kural testle sabitlenmiştir. Model yalnızca ad, sayı, yol ve komut çıktısı görür.</p>
-          </article>
-          <article>
-            <strong>Bağlantıyı Keywise kurmaz, gerekeni verir</strong>
-            <p>Asistan önce nereye bağlanacağını öğrenir, sonra gizli kısmı görmeden kullanır: uzak komut, ortam değişkeni veya panoya kopyalama.</p>
-          </article>
-          <article>
-            <strong>Her okuma denetime düşer</strong>
-            <p>Terminalden veya asistandan yapılan her açma işlemi, panelden yapılanla aynı audit kaydını üretir.</p>
-          </article>
+
+        <div class="agent-film" data-agent-demo>
+          <div class="film-top">
+            <strong><span class="film-indicator" aria-hidden="true"></span>Stripe bağlantı kontrolü</strong>
+            <div class="film-controls" data-demo-controls hidden>
+              <div class="film-chapters" role="group" aria-label="Demo sahneleri">
+                <button type="button" data-demo-step="0" aria-controls="film-prompt" aria-pressed="true" data-step-status="İstek sahnesi. Geliştirici, ajandan Stripe bağlantısını kontrol etmesini ister." title="İstek"><span class="sr-only">İstek</span></button>
+                <button type="button" data-demo-step="1" aria-controls="film-find" aria-pressed="false" data-step-status="Arama sahnesi. Ajan Stripe kaydının açık bilgilerini alır." title="Arama"><span class="sr-only">Arama</span></button>
+                <button type="button" data-demo-step="2" aria-controls="film-run" aria-pressed="false" data-step-status="Yerel çalıştırma sahnesi. Keywise gizli değeri hedef komuta aktarır." title="Yerel komut"><span class="sr-only">Yerel komut</span></button>
+                <button type="button" data-demo-step="3" aria-controls="film-result" aria-pressed="false" data-step-status="Sonuç sahnesi. Ajan çıkış kodunu ve değişkenin adını alır." title="Sonuç"><span class="sr-only">Sonuç</span></button>
+              </div>
+              <button type="button" class="button film-action film-play" data-demo-play hidden><i class="play-icon" aria-hidden="true"></i><span class="sr-only" data-demo-play-label>Demoyu oynat</span></button>
+              <button type="button" class="button film-action" data-demo-restart aria-label="Demoyu baştan başlat" title="Demoyu baştan başlat" hidden><i class="restart-icon" aria-hidden="true"></i></button>
+            </div>
+          </div>
+
+          <div class="film-stage">
+            <section class="film-scene scene-prompt" id="film-prompt" data-step-panel="0" aria-labelledby="film-prompt-title">
+              <div class="film-copy">
+                <span class="film-trace" aria-hidden="true">01 / İSTEK</span>
+                <h3 id="film-prompt-title">Ne yapmak istediğinizi söyleyin.</h3>
+                <p>Ajan, proje ve ortam bilgisini isteğinizden alır.</p>
+              </div>
+              <div class="film-visual film-chat">
+                <div class="film-frame-title"><i aria-hidden="true"></i><strong>Kodlama ajanı</strong></div>
+                <div class="film-message film-message-user"><span>Siz</span><p>“Ödeme projesinin geliştirme ortamındaki Stripe anahtarıyla bağlantıyı kontrol et.”</p></div>
+                <div class="film-message film-message-agent"><span>Ajan</span><p>Ödeme projesindeki Stripe kaydını arıyorum.</p></div>
+              </div>
+            </section>
+
+            <section class="film-scene scene-find" id="film-find" data-step-panel="1" aria-labelledby="film-find-title">
+              <div class="film-copy">
+                <span class="film-trace" aria-hidden="true">02 / ARAMA</span>
+                <h3 id="film-find-title">Ajan doğru kaydı bulur.</h3>
+                <p>Keywise MCP, kaydın kimliğini ve açık kullanım bilgilerini döndürür. Bunlar, doğru anahtarı seçmek için yeterlidir.</p>
+              </div>
+              <div class="film-visual film-search">
+                <div class="film-frame-title"><i aria-hidden="true"></i><code>keywise_list_keys</code></div>
+                <div class="film-filters" aria-label="Arama filtreleri"><span>payments</span><span>dev</span><span>stripe</span></div>
+                <div class="film-match"><i class="film-mark" aria-hidden="true"></i><div><strong><code>STRIPE_TEST_KEY</code></strong><small>Stripe test bağlantısı</small></div><span>Eşleşti</span></div>
+                <p class="film-frame-note">Ajanın gördüğü bilgiler: kayıt kimliği, ad ve açıklama.</p>
+              </div>
+            </section>
+
+            <section class="film-scene scene-run" id="film-run" data-step-panel="2" aria-labelledby="film-run-title">
+              <div class="film-copy">
+                <span class="film-trace" aria-hidden="true">03 / YEREL ÇALIŞTIRMA</span>
+                <h3 id="film-run-title">Gizli değer komuta gider.</h3>
+                <p>Ajan çağrıda kaydı belirtir. Keywise anahtarı cihazınızda çözer ve <code>STRIPE_API_KEY</code> olarak yerel komuta verir.</p>
+              </div>
+              <div class="film-visual film-route" aria-label="Ajan, kayıt adını Keywise’a verir. Keywise gerçek değeri yerel komuta aktarır.">
+                <div class="film-route-node"><strong>Ajan</strong><span>Kayıt adı</span></div>
+                <div class="film-wire" aria-hidden="true"></div>
+                <div class="film-route-node film-route-vault"><img src="assets/keywise-mark-v2.png" width="32" height="32" alt=""><strong>Yerel Keywise</strong><code>MCP</code></div>
+                <div class="film-wire film-wire-private" aria-hidden="true"></div>
+                <div class="film-route-node film-route-command"><strong>Yerel komut</strong><code>npm run check:stripe</code><span>Gizli değer komutun ortamında</span></div>
+              </div>
+            </section>
+
+            <section class="film-scene scene-result" id="film-result" data-step-panel="3" aria-labelledby="film-result-title">
+              <div class="film-copy">
+                <span class="film-trace" aria-hidden="true">04 / SONUÇ</span>
+                <h3 id="film-result-title">Ajan komutun sonucunu alır.</h3>
+                <p>Örnekte komut başarıyla tamamlanır. MCP yanıtında çıkış kodu ve değişkenin adı vardır. Anahtarın değeri yanıta girmez.</p>
+              </div>
+              <div class="film-visual film-result">
+                <div class="film-frame-title"><i aria-hidden="true"></i><strong>Ajanın aldığı MCP yanıtı</strong></div>
+                <div class="film-response"><span class="film-tick" aria-hidden="true"></span><strong>Bağlantı kontrolü tamamlandı</strong><code>exit=0 · enjekte edilen: STRIPE_API_KEY</code></div>
+              </div>
+            </section>
+          </div>
+
+          <p class="sr-only" data-demo-status role="status"></p>
+        </div>
+
+        <p class="film-caption">Temsili bir akış. Herhangi bir Stripe hesabına bağlanmaz.</p>
+
+        <details class="film-technical">
+          <summary>Örnekteki MCP çağrılarını göster</summary>
+          <div class="film-technical-grid">
+            <div><h3>Kaydı ara</h3><code>keywise_list_keys</code><pre><code>{
+  "project": "payments",
+  "env": "dev",
+  "provider": "stripe"
+}</code></pre></div>
+            <div><h3>Seçili kayıtla çalıştır</h3><code>keywise_run_with_key</code><pre><code>{
+  "query": "STRIPE_TEST_KEY",
+  "project": "payments",
+  "env": "dev",
+  "command": "npm",
+  "args": ["run", "check:stripe"],
+  "env_name": "STRIPE_API_KEY"
+}</code></pre></div>
+          </div>
+          <p>Örnekte kayıt adı proje ve ortam içinde benzersizdir. Aynı adla birden fazla eşleşme varsa arama sonucundaki kesin kayıt kimliğini kullanın.</p>
+        </details>
+      </div>
+    </section>
+
+    <section id="cli" class="section workflows" aria-labelledby="workflows-title">
+      <div class="wrap">
+        <div class="section-heading split-heading">
+          <h2 id="workflows-title">Ajanınıza hangi işleri verebilirsiniz?</h2>
+          <p>Yerel Keywise MCP, kasanızı Claude Code, Codex ve stdio destekleyen istemcilere bağlar. İstemci, oturum açtığınız hesabın erişebildiği kayıtlarla çalışır.</p>
+        </div>
+        <dl class="workflow-list">
+          <div>
+            <dt><span class="workflow-label">Doğru kaydı seçme</span><code>keywise_list_keys</code></dt>
+            <dd>Kayıtları proje, ortam, sağlayıcı, kaynak ve izin notlarına göre bulun. Aynı sağlayıcının okuma ve yayınlama token’larını kullanım bağlamıyla ayırın.</dd>
+          </div>
+          <div>
+            <dt><span class="workflow-label">Komut çalıştırma</span><code>keywise_run_with_key</code> <code>keywise_run</code></dt>
+            <dd>Seçili bir anahtarı ya da bir proje ortamının kayıtlarını komuta verin. MCP yanıtı komutun çıkış durumunu bildirir.</dd>
+          </div>
+          <div>
+            <dt><span class="workflow-label">SSH üzerinden işlem</span><code>keywise_ssh_run</code></dt>
+            <dd>Kayıtlı SSH özel anahtarıyla hedef sunucuda komut çalıştırın. MCP yanıtı hedefi ve çıkış kodunu döndürür. SSH sunucu kimliği <code>known_hosts</code> ile doğrulanır.</dd>
+          </div>
+          <div>
+            <dt><span class="workflow-label">Panodan şifreli kasaya kayıt</span><code>keywise_add_key_from_clipboard</code></dt>
+            <dd>Sağlayıcıdan kopyaladığınız değeri sohbete yapıştırmadan kaydedin. Keywise panoyu kendi sürecinde okur ve değeri şifreler. Ajan kayıt bilgilerini alır.</dd>
+          </div>
+          <div>
+            <dt><span class="workflow-label">Yerel <code>.env</code> dosyası</span><code>keywise_write_env</code></dt>
+            <dd>Proje ortamını diske yazdırın. MCP yanıtı dosya yolu ve kayıt adlarını içerir. Dosya, programların kullanabilmesi için gerçek değerleri içerir.</dd>
+          </div>
+        </dl>
+
+        <div class="setup">
+          <div class="setup-intro">
+            <h3>Kendi terminalinizden, aynı kasa.</h3>
+            <p>Araçları doğrudan <code>kw</code> ile kullanın veya ajana yerel MCP üzerinden bağlayın. Bugünkü kurulum için Keywise kaynak deposuna erişim gerekir.</p>
+            <pre aria-label="Keywise CLI komutu"><code><span aria-hidden="true">$</span> kw run -p store -e dev -- npm run dev</code></pre>
+          </div>
+          <details class="setup-details">
+            <summary>Claude Code ve Codex bağlantı adımları</summary>
+            <ol>
+              <li>Keywise depo kökünde CLI ve MCP uygulamasını derleyin.
+                <pre><code>npm install
+npm run build:crypto
+npm run build -w packages/keywise-mcp
+npm link -w packages/keywise-mcp</code></pre>
+              </li>
+              <li>Yerel terminalinizde <code>kw login</code> komutuyla hesabınıza giriş yapın. Bu işlem MCP istemcisinin kullanacağı yerel oturumu açar.</li>
+              <li>Claude Code, Keywise deposundaki <code>.mcp.json</code> kaydını kullanabilir. Farklı bir projede, stdio yapılandırmasında komut olarak <code>node</code> ve argüman olarak aşağıdaki dosyanın mutlak yolunu ve <code>mcp</code> verin. Codex CLI örneği:
+                <pre><code>codex mcp add keywise -- node "/yol/Keywise/packages/keywise-mcp/dist/cli.js" mcp</code></pre>
+              </li>
+              <li>İstemciyi yeniden bağlayın. <code>keywise_status</code> ile oturumu ve proje erişimini kontrol edin.</li>
+            </ol>
+          </details>
         </div>
       </div>
     </section>
 
-    <section class="section roles" id="roles" aria-labelledby="roles-title">
-      <div class="section-copy">
-        <p class="eyebrow"><span></span> Yetki matrisi</p>
-        <h2 id="roles-title">Kim ne yapabilir?</h2>
-        <p>Rol seçimi, key operasyonlarının nasıl sınırlandığını gösterir. Prod ortam erişimi ayrıca proje politikasına göre daraltılabilir.</p>
-      </div>
-      <div class="role-panel">
-        <div class="role-tabs" role="tablist" aria-label="Roller">
-          <button class="role-tab active" type="button" data-role="admin">Admin</button>
-          <button class="role-tab" type="button" data-role="member">Member</button>
-          <button class="role-tab" type="button" data-role="viewer">Viewer</button>
+    <section class="section audience-section" id="product" aria-labelledby="audience-title">
+      <div class="wrap">
+        <h2 id="audience-title">Keywise’ı keşfedin.</h2>
+        <div class="audience-links">
+          <a href="bireysel/" id="records"><strong>Bireysel<span class="arrow" aria-hidden="true"></span></strong><span>Kişisel projeler, şifreli kayıtlar, <code>.env</code> ve terminal akışı.</span></a>
+          <a href="ekipler/" id="roles"><strong>Ekipler<span class="arrow" aria-hidden="true"></span></strong><span>Proje üyeliği, üretim erişimi ve denetim geçmişi.</span></a>
+          <a href="guvenlik/" id="security"><strong>Güvenlik<span class="arrow" aria-hidden="true"></span></strong><span>Cihazda şifreleme, kasa kurtarma ve MCP’nin erişim sınırı.</span></a>
         </div>
-        <div class="matrix" id="roleMatrix" aria-live="polite"></div>
       </div>
     </section>
 
-    <section class="section security" id="security" aria-labelledby="security-title">
-      <div class="section-copy">
-        <p class="eyebrow"><span></span> Güvenlik katmanları</p>
-        <h2 id="security-title">Şifreleme sınırı sunucuda değil, sizin cihazınızda</h2>
-      </div>
-      <div class="security-grid">
-        <article>
-          <strong>Client-side encryption</strong>
-          <p>Hassas değerler backend'e gitmeden önce tarayıcıda proje anahtarıyla şifrelenir.</p>
-        </article>
-        <article>
-          <strong>Zero-knowledge payload</strong>
-          <p>API ve veritabanı normal akışta yalnızca <code>zkn-v2</code> şifreli payload görür.</p>
-        </article>
-        <article>
-          <strong>Tek şifre, iki anahtar</strong>
-          <p>Sunucuya giriş anahtarı gider, kasa anahtarı gitmez. İkisi de aynı şifreden ama yalnızca sizin cihazınızda türetilir.</p>
-        </article>
-        <article>
-          <strong>Kurtarma anahtarı</strong>
-          <p>Şifrenizi unutursanız kasayı geri getiren tek şey budur. Bir kez gösterilir; sunucuda kopyası yoktur.</p>
-        </article>
-        <article>
-          <strong>Project key wrapping</strong>
-          <p>Proje anahtarı, yetkili her kullanıcı için ayrı şekilde wrap edilir.</p>
-        </article>
-        <article>
-          <strong>Client-side import/export</strong>
-          <p>.env parse, şifreleme, dışa aktarma ve dosya üretimi kullanıcı cihazında yapılır.</p>
-        </article>
-        <article>
-          <strong>Audit-first operasyon</strong>
-          <p>Erişim, kopyalama, import/export ve yönetim aksiyonları içerik sızdırmadan izlenebilir kalır.</p>
-        </article>
-        <article>
-          <strong>Session hardening</strong>
-          <p>Refresh token'lar hashli saklanır; oturumlar ve cihaz erişimleri yönetilebilir.</p>
-        </article>
-        <article>
-          <strong>Cihazda kalıcı kasa</strong>
-          <p>Kasa anahtarı tarayıcıda dışa aktarılamaz biçimde saklanır; sayfa yenilemede şifre tekrar sorulmaz, 8 saat işlemsizlikte kilitlenir.</p>
-        </article>
-        <article>
-          <strong>Production posture</strong>
-          <p>Production'da docs kapalıdır, CORS wildcard kullanılmaz ve loglar hassas içerik taşımaz.</p>
-        </article>
-      </div>
-    </section>
-
-    <section class="section workflow" id="workflow" aria-labelledby="workflow-title">
-      <div class="section-copy">
-        <p class="eyebrow"><span></span> Günlük kullanım</p>
-        <h2 id="workflow-title">Bir ekip bunu nasıl kullanır?</h2>
-      </div>
-      <ol class="workflow-list">
-        <li>
-          <span>01</span>
-          <strong>Proje oluştur</strong>
-          <p>Kişisel proje, müşteri, ürün veya servis için ayrı key alanı aç.</p>
-        </li>
-        <li>
-          <span>02</span>
-          <strong>Ortamları ayır</strong>
-          <p>`DATABASE_URL` ve `JWT_SIGNING_KEY` gibi değerleri local/dev/prod olarak düzenle.</p>
-        </li>
-        <li>
-          <span>03</span>
-          <strong>Key'leri içeri al</strong>
-          <p>.env akışını preview ile kontrol et, tarayıcıda şifrele ve sonra kaydet.</p>
-        </li>
-        <li>
-          <span>04</span>
-          <strong>Çalışırken kullan</strong>
-          <p><code>kw run</code> ile komuta enjekte et, <code>kw env pull</code> ile .env üret; değer ekrana düşmez.</p>
-        </li>
-        <li>
-          <span>05</span>
-          <strong>Erişimi izle</strong>
-          <p>Erişim, kopyalama ve export gibi kritik hareketleri audit log üzerinden takip et.</p>
-        </li>
-      </ol>
-    </section>
-
-    <section class="section security" id="sss" aria-labelledby="sss-title">
-      <div class="section-copy">
-        <p class="eyebrow"><span></span> Sık sorulanlar</p>
-        <h2 id="sss-title">Sormadan önce merak edilenler</h2>
-        <p>
-          Bir sır yöneticisine güvenmek kolay bir karar değil. Aşağıdakiler en çok
-          sorulan ve cevabı en çok önem taşıyan sorular.
-        </p>
-      </div>
-
-      <div class="faq">
-        <details>
-          <summary>Keywise benim değerlerimi görebiliyor mu?</summary>
-          <p>
-            Hayır. Değerler sizin cihazınızda, sizin şifrenizden türetilen bir anahtarla
-            şifrelenir; sunucuya yalnızca şifreli hâli gider. Veritabanına doğrudan erişen
-            biri de, biz de düz metni göremeyiz. Bu bir söz değil, mimarinin sonucu:
-            çözecek anahtar sunucuda hiç bulunmuyor.
-          </p>
-        </details>
-
-        <details>
-          <summary>Şifremi unutursam ne olur?</summary>
-          <p>
-            Kasanızı yalnızca <strong>kurtarma anahtarı</strong> geri getirir. Hesabınızı
-            ilk kurduğunuzda bir kez gösterilir; güvenli bir yere kaydetmeniz gerekir.
-            Kurtarma anahtarınız yoksa şifre sıfırlama hesabınızı açar ama kasanız
-            <strong>silinir</strong> — çünkü kimse onu çözemez. Bu, sıfır bilgi mimarisinin
-            kaçınılmaz bedeli; "şifremi unuttum, siz açın" diyebildiğiniz bir sistem,
-            sizin değerlerinizi okuyabilen bir sistemdir.
-          </p>
-        </details>
-
-        <details>
-          <summary>Claude gibi bir yapay zekâ ajanı sırlarımı görüyor mu?</summary>
-          <p>
-            Hayır. Keywise'ın MCP sunucusunda değer döndüren bir araç <em>yoktur</em> ve
-            eklenemez; bu kural kodda ve testlerde sabitlenmiştir. Asistan bir sunucuya
-            bağlanıp komut çalıştırabilir, <code>.env</code> yazabilir, panoya kopyalayabilir —
-            ama gizli değeri kendisi görmez. Ona dönen tek şey adlar, sayılar, yollar ve
-            komut çıktısıdır.
-          </p>
-        </details>
-
-        <details>
-          <summary>Verilerim nerede duruyor?</summary>
-          <p>
-            Kendi kontrolümüzdeki bir sunucuda, PostgreSQL veritabanında ve şifreli olarak.
-            Sunucu ile tarayıcınız arasındaki trafik TLS ile korunur. Veritabanı yedekleri
-            günlük alınır ve saklama süresi sınırlıdır. Değerler bu katmanların hepsinde
-            şifreli kalır.
-          </p>
-        </details>
-
-        <details>
-          <summary>Kendi sunucuma kurabilir miyim?</summary>
-          <p>
-            Evet. Proje MIT lisanslıdır ve Docker Compose ile tek komutta ayağa kalkar:
-            PostgreSQL, API ve web arayüzü. Kurulum adımları depodaki
-            <code>README</code> ve <code>docs/runbooks/self-host-vps.md</code> içinde.
-            Hiçbir aşamada bize bağımlı kalmazsınız.
-          </p>
-        </details>
-
-        <details>
-          <summary>Verilerimi dışarı alabilir miyim? Keywise kapanırsa ne olur?</summary>
-          <p>
-            Ayarlar ekranından hesabınızdaki her şeyi tek bir JSON dosyası olarak
-            indirebilirsiniz: profil, projeler, kayıtlar ve denetim geçmişi. Kayıt değerleri
-            şifreli çıkar ve kendi şifrenizle çözülür. Ayrıca ürünü kendi sunucunuza
-            kurabildiğiniz için, servis dursa bile verinize erişiminiz devam eder.
-          </p>
-        </details>
-
-        <details>
-          <summary>Hesabımı silebilir miyim?</summary>
-          <p>
-            Evet, Ayarlar ekranından kendiniz silersiniz; destek talebine gerek yok.
-            Hesabınız, projeleriniz ve kayıtlarınız kalıcı olarak gider. Silmeden önce
-            verilerinizi indirmenizi öneririz. Ekibinizde başka kullanıcı varsa önce
-            onları kaldırmanız gerekir — aksi halde erişimlerini sessizce kaybederlerdi.
-          </p>
-        </details>
-
-        <details>
-          <summary>Ücretli mi?</summary>
-          <p>
-            Şu an tüm hesaplar ücretsiz ve kullanıcı ile kayıt sayısında bir sınır
-            uygulanmıyor. İleride ücretli bir plan gelirse önceden duyurulur; mevcut
-            verileriniz her hâlükârda indirilebilir durumda kalır.
-          </p>
-        </details>
-
-        <details>
-          <summary>Ekip arkadaşım projeye katıldı ama hiçbir değeri göremiyor. Neden?</summary>
-          <p>
-            Çünkü kimse onun için kasa erişimini paylaşmadı. Değerler uçtan uca şifreli
-            olduğu için sunucu yeni üyeye erişim "veremez"; proje anahtarının o kişinin
-            açık anahtarıyla yeniden sarılması gerekir. Bunu bir proje yöneticisi
-            <strong>Ekip &amp; Erişim</strong> ekranından tek tıkla yapar. Uygulama hem üyeye
-            hem yöneticiye bu durumu açıkça gösterir.
-          </p>
-        </details>
-
-        <details>
-          <summary>Bir güvenlik açığı bulursam ne yapmalıyım?</summary>
-          <p>
-            Lütfen açığı herkese açık bir yerde paylaşmadan önce bize bildirin. Bildirimi
-            aldıktan sonra doğrular, düzeltir ve sizinle birlikte açıklama zamanını
-            belirleriz. Bildirim için proje deposundaki iletişim bilgilerini kullanabilirsiniz.
-          </p>
-        </details>
+    <section id="sss" class="section faq-section" aria-labelledby="faq-title">
+      <div class="wrap faq-layout">
+        <h2 id="faq-title">Sık sorulanlar</h2>
+        <div class="faq-list">
+          <details><summary>Ajan anahtarı kullanabiliyorsa değerini görüyor mu?</summary><p>Keywise MCP, gizli değeri çağrı argümanı veya yanıtı olarak modele taşımaz. Örneğin <code>keywise_run_with_key</code> gerçek değeri yerel alt sürece verir. Model çıkış durumunu ve değişkenin adını alır. Ajanın diğer araçlardan sahip olduğu erişimler ayrıca yönetilir.</p></details>
+          <details><summary>MCP kullanmadan da Keywise kullanabilir miyim?</summary><p>Evet. Web kasasını tek başına kullanabilir, projelerinizi ve kayıtlarınızı yönetebilir veya <code>kw</code> komutlarını kendi terminalinizden çalıştırabilirsiniz.</p></details>
+          <details><summary>Bireysel ve şirket hesabı arasındaki fark nedir?</summary><p><a href="bireysel/">Bireysel hesap</a> kendi projelerinizi düzenlemenizi sağlar. <a href="ekipler/">Şirket hesabı</a> ekip davetleri, proje erişimi ve denetim geçmişi için yönetim araçları ekler.</p></details>
+          <details><summary>Şifremi unutursam kasamı nasıl açarım?</summary><p>Şifre sıfırlarken mevcut kasanızı korumak için kurtarma anahtarınızı kullanın. Ayrıntıları <a href="guvenlik/">Güvenlik</a> sayfasında bulabilirsiniz.</p></details>
+          <details><summary>Kendi sunucuma kurabilir miyim?</summary><p>Evet. Kaynak depoya erişiminiz varsa Docker Compose ile web arayüzünü, API’yi ve PostgreSQL’i kendi sunucunuzda çalıştırabilirsiniz.</p></details>
+        </div>
       </div>
     </section>
 
     <section class="final-cta" aria-labelledby="cta-title">
-      <p class="eyebrow"><span></span> Domain ayrımı hazır</p>
-      <h2 id="cta-title">Tanıtım sitesi burada, gerçek uygulama ayrı app domaininde çalışır</h2>
-      <p>`keywise.bedirhanuygun.com` ürünü anlatır. `app.keywise.bedirhanuygun.com` kişisel ve ekip key operasyonlarının yürütüldüğü uygulama alanıdır.</p>
-      <a class="button button-primary" href="https://app.keywise.bedirhanuygun.com">Uygulamayı Aç</a>
+      <div class="wrap final-layout">
+        <div><h2 id="cta-title">İlk projenizi kasaya alın.</h2><p>Bir proje açın, anahtarlarınızı ekleyin ve kendi ortamınızda kullanın.</p></div>
+        <a class="button button-primary" href="https://app.keywise.bedirhanuygun.com/register">Hesap oluştur<span class="arrow" aria-hidden="true"></span></a>
+      </div>
     </section>
   </main>
 
   <footer class="site-footer">
-    <span>Keywise</span>
-    <span>React, FastAPI, PostgreSQL ve Docker ile geliştirilen, self-host edilebilir key yönetimi. MIT lisansli.</span>
+    <div class="wrap footer-layout">
+      <a class="brand" href="#top" aria-label="Keywise ana sayfa"><img src="assets/keywise-mark-v2.png" width="34" height="34" alt="">Keywise</a>
+      <nav aria-label="Alt bilgi"><a href="#cli">CLI ve MCP</a><a href="bireysel/">Bireysel</a><a href="ekipler/">Ekipler</a><a href="guvenlik/">Güvenlik</a></nav>
+    </div>
   </footer>
 </body>
 </html>

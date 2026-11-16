@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080a13">
+  <meta name="description" content="Kişisel projelerinizin API anahtarlarını, .env değişkenlerini ve bağlantı bilgilerini şifreli kasada toplayın. Geliştirme ve üretim kayıtlarını ayrı yönetin.">
+  <title>Bireysel kullanım — Keywise</title>
+  <link rel="canonical" href="https://keywise.bedirhanuygun.com/bireysel/">
+  <link rel="icon" type="image/png" href="../assets/keywise-mark-v2.png">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Keywise">
+  <meta property="og:title" content="Bireysel kullanım — Keywise">
+  <meta property="og:description" content="Kişisel projelerinizin API anahtarlarını, .env değişkenlerini ve bağlantı bilgilerini şifreli kasada toplayın. Geliştirme ve üretim kayıtlarını ayrı yönetin.">
+  <meta property="og:url" content="https://keywise.bedirhanuygun.com/bireysel/">
+  <meta property="og:locale" content="tr_TR">
+  <meta property="og:image" content="https://keywise.bedirhanuygun.com/assets/keywise-share-v3.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Keywise. Ajanlar çalışsın. Anahtarlar gizli kalsın.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://keywise.bedirhanuygun.com/assets/keywise-share-v3.jpg">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=Instrument+Sans:wght@400..700&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css?v=20261116-v6">
+</head>
+<body>
+  <a class="skip-link" href="#top">İçeriğe geç</a>
+  <header class="site-header">
+    <div class="wrap header-layout">
+      <a class="brand" href="../" aria-label="Keywise ana sayfa">
+        <img src="../assets/keywise-mark-v2.png" width="34" height="34" alt="">Keywise
+      </a>
+      <nav class="main-nav" aria-label="Ana navigasyon">
+        <a href="../">Anasayfa</a>
+        <a href="../bireysel/" aria-current="page">Bireysel</a>
+        <a href="../ekipler/">Ekipler</a>
+        <a href="../guvenlik/">Güvenlik</a>
+      </nav>
+      <div class="header-actions">
+        <a class="login-link" href="https://app.keywise.bedirhanuygun.com/login">Giriş yap</a>
+        <a class="button button-outline" href="https://app.keywise.bedirhanuygun.com/register">Hesap oluştur<span class="arrow" aria-hidden="true"></span></a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="subpage-hero" aria-labelledby="page-title">
+      <div class="wrap">
+        <h1 id="page-title">Kendi projeleriniz.<br><span>Tek bir kasa.</span></h1>
+        <p>API anahtarlarını, ortam değişkenlerini ve bağlantı bilgilerini projelerinize göre düzenleyin. Aynı anahtar adını geliştirme ve üretim ortamlarında farklı değerlerle kullanın.</p>
+        <div class="subpage-actions">
+          <a class="button button-primary" href="https://app.keywise.bedirhanuygun.com/register">Bireysel hesap oluştur<span class="arrow" aria-hidden="true"></span></a>
+          <a class="button button-outline" href="#kasa">Örnek kasayı incele</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="kasa" class="section product-section" aria-labelledby="vault-title">
+      <div class="wrap">
+        <div class="product-heading">
+          <h2 id="vault-title">Doğru kaydı bulun.</h2>
+          <p>Tek başınıza geliştirdiğiniz bir uygulama, yan projeniz veya müşteri işi için ayrı bir proje açın. Kayıtları ad, ortam, sağlayıcı ve kullanım amacına göre ayırt edin.</p>
+        </div>
+        <figure class="product-workbench">
+          <figcaption class="product-window-bar">
+            <span class="product-window-dots" aria-hidden="true"></span>
+            <span>Anahtarlar</span>
+            <span class="product-window-caption">Örnek kasa görünümü</span>
+          </figcaption>
+          <div class="product-workbench-grid">
+            <aside class="product-projects" aria-label="Örnek projeler">
+              <span class="product-projects-title">Projeler</span>
+              <ul>
+                <li class="product-project-selected">Atölye API</li>
+                <li>Bülten</li>
+                <li>Kişisel site</li>
+              </ul>
+            </aside>
+            <div class="product-records">
+              <div class="product-records-heading">
+                <p class="product-project-name">Atölye API</p>
+                <span class="product-environment">Geliştirme</span>
+              </div>
+              <dl class="product-record-list">
+                <div>
+                  <dt><code>RESEND_API_KEY</code><small>API anahtarı</small></dt>
+                  <dd class="product-record-purpose">E-posta gönderimi</dd>
+                  <dd class="product-record-masked" aria-label="Değer maskeli">••••••••</dd>
+                </div>
+                <div>
+                  <dt><code>ATOLYE_DB</code><small>Veritabanı</small></dt>
+                  <dd class="product-record-purpose">PostgreSQL bağlantısı</dd>
+                  <dd class="product-record-masked" aria-label="Değer maskeli">••••••••</dd>
+                </div>
+                <div>
+                  <dt><code>PREVIEW_SSH</code><small>SSH erişimi</small></dt>
+                  <dd class="product-record-purpose">Önizleme sunucusu</dd>
+                  <dd class="product-record-masked" aria-label="Değer maskeli">••••••••</dd>
+                </div>
+                <div>
+                  <dt><code>STORAGE_CREDENTIALS</code><small>Kimlik dosyası</small></dt>
+                  <dd class="product-record-purpose">Depolama servisi hesabı</dd>
+                  <dd class="product-record-masked" aria-label="Değer maskeli">••••••••</dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+        </figure>
+
+        <div class="product-import" id="ice-aktarim">
+          <div class="product-import-copy">
+            <h3>Mevcut <code>.env</code> dosyanızla başlayın.</h3>
+            <p>Hedef projeyi ve ortamı seçin. Önizlemede içe aktarılacak kayıtları kontrol edip onaylayın. Aynı değişken adını üretimde kullanıyorsanız değerini üretim ortamında saklayın.</p>
+            <p>SSH ve veritabanı bağlantılarında adres, kullanıcı adı ve kimlik bilgilerini kaydın kendi alanlarına girin.</p>
+          </div>
+          <figure class="product-import-sample">
+            <figcaption><code>.env</code><span>İçe aktarma önizlemesi</span></figcaption>
+            <ul aria-label="Maskeli örnek ortam değişkenleri">
+              <li><code>DATABASE_URL<span>=</span>••••••••</code></li>
+              <li><code>RESEND_API_KEY<span>=</span>••••••••</code></li>
+              <li><code>WEBHOOK_SECRET<span>=</span>••••••••</code></li>
+            </ul>
+            <p>Atölye API <span aria-hidden="true">/</span> Geliştirme</p>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="gelistirme" class="section workflows" aria-labelledby="development-title">
+      <div class="wrap">
+        <div class="section-heading split-heading">
+          <h2 id="development-title">Yerel geliştirmede kullanın.</h2>
+          <p>Kasadaki değerleri kullanmak için projenizin komutunu seçili ortamla başlatın. İsterseniz yerel MCP üzerinden aynı kasayı kodlama ajanınıza bağlayın.</p>
+        </div>
+        <div class="setup">
+          <div class="setup-intro">
+            <h3>Geliştirme komutunu başlatın.</h3>
+            <p><code>kw run</code>, <code>atelye-api</code> projesinin geliştirme ortamını komuta aktarır.</p>
+            <pre aria-label="Örnek Keywise CLI komutu"><code><span aria-hidden="true">$</span> kw run -p atelye-api -e dev -- npm run dev</code></pre>
+          </div>
+          <div class="setup-intro">
+            <h3>Ajanınızla kullanın.</h3>
+            <p>Ajan kayıt adı ve kullanım amacıyla doğru kaydı bulur. Keywise değeri yerel komuta verir. MCP yanıtında komutun çıkış kodu ve değişkenin adı yer alır.</p>
+            <p><a href="../#agent">Ajan demosunu izle<span class="arrow" aria-hidden="true"></span></a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="final-cta" aria-labelledby="cta-title">
+      <div class="wrap final-layout">
+        <div><h2 id="cta-title">İlk projenizi kasaya alın.</h2><p>Kayıt sırasında Bireysel seçeneğini işaretleyin ve ilk projenizi oluşturun.</p></div>
+        <a class="button button-primary" href="https://app.keywise.bedirhanuygun.com/register">Bireysel hesap oluştur<span class="arrow" aria-hidden="true"></span></a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-layout">
+      <a class="brand" href="../" aria-label="Keywise ana sayfa"><img src="../assets/keywise-mark-v2.png" width="34" height="34" alt="">Keywise</a>
+      <nav aria-label="Alt bilgi"><a href="#kasa">Örnek kasa</a><a href="../ekipler/">Ekipler</a><a href="../guvenlik/">Güvenlik</a><a href="https://app.keywise.bedirhanuygun.com/login">Giriş yap</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

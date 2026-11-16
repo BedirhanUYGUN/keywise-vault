@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080a13">
+  <meta name="description" content="Keywise’ın cihazda şifreleme, proje erişimi ve kasa kurtarma modelini inceleyin. Yerel komutların ve MCP araçlarının hangi verilere eriştiğini öğrenin.">
+  <title>Güvenlik — Keywise</title>
+  <link rel="canonical" href="https://keywise.bedirhanuygun.com/guvenlik/">
+  <link rel="icon" type="image/png" href="../assets/keywise-mark-v2.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Keywise">
+  <meta property="og:title" content="Keywise Güvenlik — Cihazda şifreleme, yerelde kullanım">
+  <meta property="og:description" content="Şifreli kasanın, yerel komutun ve ajanın MCP yanıtının erişim sınırlarını inceleyin.">
+  <meta property="og:url" content="https://keywise.bedirhanuygun.com/guvenlik/">
+  <meta property="og:locale" content="tr_TR">
+  <meta property="og:image" content="https://keywise.bedirhanuygun.com/assets/keywise-share-v3.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Keywise logosu ve ürün tanıtımı">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://keywise.bedirhanuygun.com/assets/keywise-share-v3.jpg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=Instrument+Sans:wght@400..700&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css?v=20261116-v6">
+</head>
+<body>
+  <a class="skip-link" href="#top">İçeriğe geç</a>
+  <header class="site-header">
+    <div class="wrap header-layout">
+      <a class="brand" href="../" aria-label="Keywise ana sayfa">
+        <img src="../assets/keywise-mark-v2.png" width="34" height="34" alt="">Keywise
+      </a>
+      <nav class="main-nav" aria-label="Ana navigasyon">
+        <a href="../">Anasayfa</a>
+        <a href="../bireysel/">Bireysel</a>
+        <a href="../ekipler/">Ekipler</a>
+        <a href="../guvenlik/" aria-current="page">Güvenlik</a>
+      </nav>
+      <div class="header-actions">
+        <a class="login-link" href="https://app.keywise.bedirhanuygun.com/login">Giriş yap</a>
+        <a class="button button-outline" href="https://app.keywise.bedirhanuygun.com/register">Hesap oluştur<span class="arrow" aria-hidden="true"></span></a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="subpage-hero" aria-labelledby="security-title">
+      <div class="wrap">
+        <h1 id="security-title">Anahtarlar cihazınızda şifrelenir.</h1>
+        <p>Keywise, gizli değerleri şifreli olarak saklar. Yetkili bir komutun değere ihtiyacı olduğunda Keywise değeri cihazınızda çözer. Ajan, Keywise MCP üzerinden işlem durumunu alır.</p>
+        <div class="subpage-actions">
+          <a class="button button-primary" href="#veri-akisi">Veri akışını incele<span class="arrow" aria-hidden="true"></span></a>
+          <a class="button button-outline" href="../#agent">Ajan demosunu aç<span class="arrow" aria-hidden="true"></span></a>
+        </div>
+      </div>
+    </section>
+
+    <section id="veri-akisi" class="section security" aria-labelledby="flow-title">
+      <div class="wrap">
+        <div class="section-heading split-heading">
+          <h2 id="flow-title">Gizli değerin yolu</h2>
+          <p>Kasa, yerel komut ve ajan farklı verilere erişir. Bir anahtar kullanıldığında her noktada görülebilen bilgi şu şekilde değişir.</p>
+        </div>
+        <div class="security-map">
+          <article>
+            <i aria-hidden="true"></i>
+            <h3>Sunucu</h3>
+            <p>Şifreli kayıtları saklar. Kayıt adı, proje, ortam ve sağlayıcı gibi bilgiler arama ve erişim denetimi için okunabilir kalır.</p>
+          </article>
+          <article>
+            <i aria-hidden="true"></i>
+            <h3>Yerel komut</h3>
+            <p>Tek anahtarla çalıştırmada Keywise seçilen değeri cihazınızda çözer. Komut, gerçek değeri bir ortam değişkeni olarak alır.</p>
+          </article>
+          <article id="mcp">
+            <i aria-hidden="true"></i>
+            <h3>Ajanın MCP yanıtı</h3>
+            <p>Arama kayıt bilgisini döndürür. Tek anahtarla çalıştırmada ajan çıkış durumunu ve kullanılan değişkenin adını alır. Gizli değer, <code>stdout</code> ve <code>stderr</code> çalıştırma yanıtına eklenmez.</p>
+          </article>
+        </div>
+        <div class="security-boundary">
+          <h3>Cihazdaki erişimler</h3>
+          <p>Keywise MCP’nin yanıt sınırı, ajanın diğer araçlarına verilen izinlerden ayrıdır. Komut kendi ortamını okuyabilir. Dosya, pano, kabuk ve ağ erişimini MCP istemcisinin ve işletim sisteminin izinleri belirler.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="kasa" class="section workflows" aria-labelledby="vault-title">
+      <div class="wrap">
+        <div class="section-heading split-heading">
+          <h2 id="vault-title">Kasanın anahtarları</h2>
+          <p>Keywise, oturum açma ile kasayı açmayı ayrı anahtarlarla yürütür. Proje paylaşımı ve parola kurtarma bu ayrımı korur.</p>
+        </div>
+        <dl class="workflow-list">
+          <div>
+            <dt><span class="workflow-label">Cihazda şifreleme</span><code>AES-256-GCM</code></dt>
+            <dd>İstemci, gizli alanları proje anahtarıyla şifreler. Sunucu standart kayıt akışında şifreli veriyi alıp saklar.</dd>
+          </div>
+          <div>
+            <dt><span class="workflow-label">Tek parola, iki ayrı anahtar</span></dt>
+            <dd>Giriş anahtarı ve kasa anahtarı, paroladan cihazda ayrı ayrı türetilir. Sunucu oturum açmak için türetilmiş giriş anahtarını kullanır. Kasa anahtarı istemcide kalır.</dd>
+          </div>
+          <div>
+            <dt><span class="workflow-label">Kullanıcıya özel proje erişimi</span></dt>
+            <dd>Paylaşım sırasında proje anahtarı, yetkili üyenin açık anahtarıyla şifrelenir. Üye, bu kopyayı kendi özel anahtarıyla cihazında açar. Okuma ve dışa aktarma için proje ve ortam izinleri uygulanır.</dd>
+          </div>
+          <div>
+            <dt><span class="workflow-label">Kasa kurtarma</span></dt>
+            <dd>Kurulumda verilen kurtarma anahtarı, parola sıfırlarken mevcut kasanıza erişiminizi korur. Bu anahtarı güvenli bir yerde saklayın.</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section id="sss" class="section faq-section" aria-labelledby="faq-title">
+      <div class="wrap faq-layout">
+        <h2 id="faq-title">Güvenlik soruları</h2>
+        <div class="faq-list">
+          <details>
+            <summary>Ajanın bulduğu kayıtta hangi bilgiler görünür?</summary>
+            <p>Yetkili arama sonuçları kayıt adı, sağlayıcı ve eklediğiniz kullanım bağlamı gibi açık bilgileri içerir. API anahtarı, parola ve bağlantı bilgisindeki gizli alanlar şifreli değerde tutulur. Açıklama ve diğer aranabilir alanlara yalnızca paylaşılabilir bilgiler yazın.</p>
+          </details>
+          <details>
+            <summary>Terminal çıktısı ile MCP yanıtı nasıl ayrılır?</summary>
+            <p><code>kw</code> ile kendi terminalinizde çalıştırdığınız komut çıktısı terminalde görünür. MCP’nin komut ve SSH araçları ise komutun ham çıktısını atar ve çıkış kodu gibi işlem bilgisini döndürür.</p>
+          </details>
+          <details>
+            <summary>Panoya veya <code>.env</code> dosyasına ne yazılır?</summary>
+            <p>Açıkça kopyalama veya dışa aktarma istediğinizde değer cihazınızda çözülür. Panoya veya <code>.env</code> dosyasına gerçek değer yazılır. Bu değere kullanıcı oturumunda hangi araçların erişebildiği cihaz ve dosya izinlerine bağlıdır.</p>
+          </details>
+          <details>
+            <summary>Etiketteki izinler API anahtarının yetkisini değiştirir mi?</summary>
+            <p>Kayıt bağlamındaki izin ve kaynak etiketleri doğru anahtarı bulmaya yarar. Anahtarın dış serviste hangi işlemleri yapabileceğini ilgili sağlayıcıdaki izinler belirler.</p>
+          </details>
+          <details>
+            <summary>Kurtarma anahtarımı kaybedersem ne olur?</summary>
+            <p>Parolanızla kasayı açmaya devam edebilirsiniz. Parolanızı da unutursanız e-posta ile parola sıfırlama, eski kişisel kasayı tek başına geri getirmez. Ekip projeleri için yetkili bir üye proje anahtarını yeniden paylaşabilir.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="final-cta" aria-labelledby="start-title">
+      <div class="wrap final-layout">
+        <div>
+          <h2 id="start-title">İlk kaydınızı kasaya alın.</h2>
+          <p>Bir proje oluşturun ve anahtarlarınızı kullandığınız ortama göre düzenleyin.</p>
+        </div>
+        <a class="button button-primary" href="https://app.keywise.bedirhanuygun.com/register">Hesap oluştur<span class="arrow" aria-hidden="true"></span></a>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-layout">
+      <a class="brand" href="../" aria-label="Keywise ana sayfa">
+        <img src="../assets/keywise-mark-v2.png" width="34" height="34" alt="">Keywise
+      </a>
+      <nav aria-label="Alt navigasyon">
+        <a href="../">Anasayfa</a>
+        <a href="../bireysel/">Bireysel</a>
+        <a href="../ekipler/">Ekipler</a>
+        <a href="../guvenlik/" aria-current="page">Güvenlik</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

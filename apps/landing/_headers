@@ -23,3 +23,12 @@
 
 /index.html
   Cache-Control: public, max-age=0, must-revalidate
+
+/bireysel/
+  Cache-Control: public, max-age=0, must-revalidate
+
+/ekipler/
+  Cache-Control: public, max-age=0, must-revalidate
+
+/guvenlik/
+  Cache-Control: public, max-age=0, must-revalidate
