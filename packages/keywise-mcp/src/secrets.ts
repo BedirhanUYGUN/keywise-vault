@@ -63,11 +63,11 @@ export function resolveEnv(env?: string): Environment {
   return value as Environment;
 }
 
-export async function listSecrets(project: Project, env?: Environment): Promise<SecretMeta[]> {
+export async function listSecrets(project: Project, env?: Environment, forExport = false): Promise<SecretMeta[]> {
   const out: SecretMeta[] = [];
   let offset = 0;
   for (;;) {
-    const page = await api.listSecrets(project.id, env, offset);
+    const page = await api.listSecrets(project.id, env, offset, forExport);
     out.push(...page.items);
     if (!page.hasMore || page.items.length === 0) break;
     offset += page.items.length;
@@ -275,12 +275,19 @@ export function fieldToEnvSuffix(key: string): string {
 }
 
 async function buildEnv(project: Project, env: Environment): Promise<EnvBuildResult> {
-  const secrets = await listSecrets(project, env);
+  await api.assertBulkExportSupported();
+  const secrets = await listSecrets(project, env, true);
   const entries: Record<string, string> = {};
   const skipped: string[] = [];
   for (const s of secrets) {
     try {
-      const decoded = decodeSecretValue(await readValue(s));
+      if (s.encryptionMode !== "client" || !s.encryptedValue) {
+        skipped.push(s.keyName);
+        continue;
+      }
+      const key = await getProjectKey(s.projectId);
+      const decoded = decodeSecretValue(await decryptSecretValue(s.encryptedValue, key));
+      void api.trackCopy(s.projectId, s.id);
       if (decoded.kind === "single") {
         entries[s.keyName] = decoded.value;
         continue;

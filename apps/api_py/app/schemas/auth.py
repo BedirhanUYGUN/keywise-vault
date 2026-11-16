@@ -35,6 +35,7 @@ class AuthUserOut(BaseModel):
     accountType: Optional[AccountTypeEnum] = None
     organizationId: Optional[str] = None
     isOwner: bool = False
+    companyRole: str | None = None
     assignments: List[AssignmentOut]
     preferences: Dict[str, Any] = {}
 
@@ -97,6 +98,8 @@ class CredentialsChangeRequest(BaseModel):
 
 class EmailVerificationConfirmSchema(BaseModel):
     token: str
+    # Validate in the service so malformed credentials are never echoed by a 422 response.
+    authKey: Any = None
 
 
 class EmailVerificationResendSchema(BaseModel):
@@ -163,7 +166,8 @@ class RegisterOut(BaseModel):
     userId: str
     name: str
     email: EmailStr
-    projectId: str
-    projectName: str
+    projectId: Optional[str] = None
+    projectName: Optional[str] = None
+    teamName: Optional[str] = None
     membershipRole: RoleEnum
     inviteCode: Optional[str] = None

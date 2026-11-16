@@ -1,4 +1,4 @@
-import type { AccountType, Assignment, SessionInfo, User, UserPreferences } from "../types";
+import type { AccountType, Assignment, CompanyRole, SessionInfo, User, UserPreferences } from "../types";
 import { ApiError, request } from "./http";
 import type { VaultProfileUpsertPayload } from "./vaultApi";
 
@@ -7,6 +7,7 @@ export type MeResponse = {
   email: string;
   name: string;
   accountType?: AccountType;
+  companyRole?: CompanyRole | null;
   organizationId?: string | null;
   isOwner?: boolean;
   assignments: Assignment[];
@@ -18,6 +19,7 @@ export type ApiCapabilities = {
   secretContextFilters: boolean;
   secretIdSearch: boolean;
   projectVaultKeyInitialization?: boolean;
+  companyVaultProvisioning?: boolean;
 };
 
 /** No permanent cache: the same API may be upgraded while the tab stays open. */
@@ -51,6 +53,7 @@ export function mapMeResponse(response: MeResponse): User {
     email: response.email,
     name: response.name,
     accountType: response.accountType,
+    companyRole: response.companyRole,
     organizationId: response.organizationId ?? null,
     isOwner: response.isOwner ?? false,
     assignments: response.assignments,

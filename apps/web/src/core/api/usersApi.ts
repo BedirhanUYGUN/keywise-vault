@@ -1,5 +1,6 @@
-import type { ManagedUser } from "../types";
+import type { CompanyRole, ManagedUser } from "../types";
 import { request } from "./http";
+import type { AdminVaultPromotion } from "./vaultApi";
 
 export function fetchUsers() {
   return request<ManagedUser[]>("/users");
@@ -17,10 +18,16 @@ export function updateUser(params: {
   displayName?: string;
   isActive?: boolean;
   password?: string;
+  companyRole?: CompanyRole;
+  adminVault?: AdminVaultPromotion;
 }) {
   const { userId, ...body } = params;
   return request<ManagedUser>(`/users/${userId}`, {
     method: "PATCH",
     body,
   });
+}
+
+export function fetchAdminVaultPromotion(userId: string) {
+  return request<AdminVaultPromotion>(`/users/${userId}/admin-vault`);
 }

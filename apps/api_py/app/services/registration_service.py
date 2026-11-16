@@ -14,8 +14,9 @@ logger = logging.getLogger(__name__)
 from app.core.config import get_settings
 from app.core.security import get_password_hash
 from app.db.repositories.invite_repo import (
+    InviteJoin,
     grant_joined_viewer_access,
-    join_project_by_invite,
+    join_by_invite,
 )
 from app.db.repositories.organization_repo import ensure_organization_for_user
 from app.db.models import (
@@ -28,6 +29,7 @@ from app.db.models import (
     ProjectInvite,
     ProjectMember,
     RoleEnum,
+    Team,
     User,
 )
 from app.db.repositories.users_repo import get_user_by_email
@@ -37,6 +39,7 @@ from app.schemas.auth import (
     RegisterPurposeEnum,
     RegisterRequest,
 )
+from app.services.project_service import record_invite_join
 
 
 INVITE_CHARSET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()-_=+"
@@ -110,7 +113,8 @@ def _create_project_with_owner(
     db.flush()
 
     _create_default_environments(db, project.id)
-    db.add(ProjectMember(project_id=project.id, user_id=user.id, role=RoleEnum.admin))
+    db.add(ProjectMember(project_id=project.id, user_id=user.id, role=RoleEnum.admin,
+                         can_edit_project=True, can_trash_project=True))
     _grant_owner_access(db, project.id, user.id)
     return project
 
@@ -136,13 +140,9 @@ def _create_project_invite(db: Session, *, project_id, created_by) -> str:
     return code
 
 
-def _join_project_by_invite(db: Session, *, user: User, invite_code: str) -> Project:
-    """Davet dogrulamasi ve katilim tek yerde: `invite_repo.join_project_by_invite`.
-
-    Burasi yalnizca hata turlerini bu modulun HTTP sozlesmesine cevirir.
-    """
+def _join_by_invite(db: Session, *, user: User, invite_code: str) -> InviteJoin:
     try:
-        return join_project_by_invite(db, user=user, code=invite_code)
+        return join_by_invite(db, user=user, code=invite_code, defer_email_verification=True)
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ValueError as exc:
@@ -241,6 +241,7 @@ def register_with_profile(
 
     invite_code = None
     membership_role = RoleEnum.admin
+    team = None
 
     if payload.purpose == RegisterPurposeEnum.personal:
         project = _create_project_with_owner(
@@ -267,22 +268,17 @@ def register_with_profile(
             )
         )
     else:
-        project = _join_project_by_invite(
+        joined = _join_by_invite(
             db,
             user=user,
             invite_code=(payload.inviteCode or "").strip(),
         )
-        membership_role = RoleEnum.viewer
-        db.add(
-            AuditEvent(
-                actor_user_id=user.id,
-                project_id=project.id,
-                action="member_joined",
-                target_type="project_member",
-                target_id=user.id,
-                meta={"source": "invite", "role": "viewer"},
-            )
-        )
+        target = joined.target
+        team = target if isinstance(target, Team) else None
+        project = None if team else target
+        membership_role = RoleEnum.member if team else RoleEnum.viewer
+        if not joined.pending_verification:
+            record_invite_join(db, user, target, "invite")
 
     db.commit()
 
@@ -299,8 +295,9 @@ def register_with_profile(
         userId=str(user.id),
         name=user.display_name,
         email=user.email,
-        projectId=project.slug,
-        projectName=project.name,
+        projectId=project.slug if project else None,
+        projectName=project.name if project else None,
+        teamName=team.name if team else None,
         membershipRole=membership_role,
         inviteCode=invite_code,
     )

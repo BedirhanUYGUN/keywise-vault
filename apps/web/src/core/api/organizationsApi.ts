@@ -44,8 +44,10 @@ export function revokeOrganizationInvite(params: { projectId: string; inviteId: 
 }
 
 export type InviteAcceptResult = {
-  projectId: string;
-  projectName: string;
+  projectId?: string | null;
+  projectName?: string | null;
+  teamName?: string | null;
+  pendingVerification?: boolean;
   role: string;
 };
 

@@ -7,12 +7,17 @@ from app.db.models.enums import EnvironmentEnum, RoleEnum
 
 
 class ProjectSummaryOut(BaseModel):
+    readEnvironments: list[EnvironmentEnum] | None = None
+    editEnvironments: list[EnvironmentEnum] | None = None
+    canEditProject: bool | None = None
+    canTrashProject: bool | None = None
     id: str
     managementId: Optional[str] = None
     name: str
     tags: List[str]
     keyCount: int
     prodAccess: bool
+    exportEnvironments: list[EnvironmentEnum] | None = None
     description: str = ""
     environmentCounts: dict[EnvironmentEnum, int] = Field(default_factory=dict)
     updatedAt: Optional[datetime] = None
@@ -44,6 +49,22 @@ class ProjectDetailOut(BaseModel):
     members: List[ProjectMemberOut]
 
 
+class MemberEnvironmentAccessOut(BaseModel):
+    environment: EnvironmentEnum
+    canRead: bool
+    canExport: bool
+
+
+class ManagedProjectMemberOut(ProjectMemberOut):
+    environmentAccess: List[MemberEnvironmentAccessOut]
+    canEditProject: bool = False
+    canTrashProject: bool = False
+
+
+class ManagedProjectDetailOut(ProjectDetailOut):
+    members: List[ManagedProjectMemberOut]
+
+
 class ProjectCreateRequest(BaseModel):
     name: str
     slug: str
@@ -64,6 +85,11 @@ class ProjectMemberAddRequest(BaseModel):
 
 class ProjectMemberRoleUpdateRequest(BaseModel):
     role: RoleEnum
+
+
+class ProjectOperationPermissions(BaseModel):
+    canEditProject: bool
+    canTrashProject: bool
 
 
 class EnvironmentAccessRequest(BaseModel):
@@ -111,8 +137,10 @@ class InviteAcceptRequest(BaseModel):
 
 
 class InviteAcceptOut(BaseModel):
-    projectId: str
-    projectName: str
+    projectId: Optional[str] = None
+    projectName: Optional[str] = None
+    teamName: Optional[str] = None
+    pendingVerification: bool = False
     role: RoleEnum
 
 

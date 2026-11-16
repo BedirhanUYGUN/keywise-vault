@@ -27,6 +27,7 @@ const mockFetchMyProjectVaultKey = vi.fn();
 const mockSaveProjectVaultKey = vi.fn();
 const mockFetchProjectVaultMembers = vi.fn();
 const mockFetchApiCapabilities = vi.fn();
+const mockInitializationRecipients = vi.fn();
 
 vi.mock("@core/api/client", () => ({
   fetchVaultProfile: (...args: unknown[]) => mockFetchVaultProfile(...args),
@@ -34,6 +35,7 @@ vi.mock("@core/api/client", () => ({
   fetchMyProjectVaultKey: (...args: unknown[]) => mockFetchMyProjectVaultKey(...args),
   saveProjectVaultKey: (...args: unknown[]) => mockSaveProjectVaultKey(...args),
   fetchProjectVaultMembers: (...args: unknown[]) => mockFetchProjectVaultMembers(...args),
+  fetchProjectVaultInitialization: (...args: unknown[]) => mockInitializationRecipients(...args),
 }));
 vi.mock("@core/api/meApi", () => ({
   fetchApiCapabilities: (...args: unknown[]) => mockFetchApiCapabilities(...args),
@@ -112,6 +114,24 @@ describe("vaultSession (zkn-v2)", () => {
         encryptedProjectKey: expect.objectContaining({ algorithm: "ECDH-ES+A256GCM" }),
       }),
     );
+  });
+
+  it("includes the same project key for administrators in the first saved company envelope", async () => {
+    configureVaultIdentity({ userId: "u1", email: EMAIL, companyAccount: true });
+    const member = await seedUnlockedV2();
+    const admin = await createVaultIdentityWithKey(credentials.vaultKey, credentials.kdf);
+    mockFetchApiCapabilities.mockResolvedValue({ projectVaultKeyInitialization: true, companyVaultProvisioning: true });
+    mockFetchMyProjectVaultKey.mockRejectedValue({ status: 404 });
+    mockInitializationRecipients.mockResolvedValue([{ userId: "u2", publicKey: admin.profile.publicKey }]);
+
+    const key = await getProjectVaultKey({ projectId: "company-first", userId: "u1", allowCreate: true });
+
+    const [{ creatorPublicKey, adminEnvelopes }] = mockSaveProjectVaultKey.mock.calls[0];
+    expect(creatorPublicKey).toEqual(member.profile.publicKey);
+    expect(adminEnvelopes).toHaveLength(1);
+    expect(adminEnvelopes[0].userId).toBe("u2");
+    const opened = await unwrapProjectVaultKey(adminEnvelopes[0].encryptedProjectKey, admin.privateKey);
+    expect(await crypto.subtle.exportKey("raw", opened)).toEqual(await crypto.subtle.exportKey("raw", key));
   });
 
   it("does not create a new project key when another member already holds a wrapped key", async () => {

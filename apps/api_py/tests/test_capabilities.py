@@ -15,4 +15,6 @@ def test_api_capabilities_are_explicit_and_do_not_contain_account_data(client, d
         "secretContextFilters": True,
         "secretIdSearch": True,
         "projectVaultKeyInitialization": True,
+        "companyVaultProvisioning": True,
+        "environmentExportPermissions": True,
     }

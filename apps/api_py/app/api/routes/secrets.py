@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_session
 from app.core.rate_limit import check_rate_limit
-from app.db.models.enums import EnvironmentEnum
+from app.db.models.enums import AccountTypeEnum, EnvironmentEnum
 from app.schemas.secrets import (
     SecretCreateRequest,
     SecretOut,
@@ -28,12 +28,19 @@ def get_project_secrets(
     provider: Optional[str] = Query(default=None),
     tag: Optional[str] = Query(default=None),
     type: Optional[str] = Query(default=None),
+    for_export: bool = Query(default=False, alias="forExport"),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
-    ProjectAccessPolicy(db).assert_can_access_project(str(user.id), project_id)
+    policy = ProjectAccessPolicy(db)
+    policy.assert_can_access_project(str(user.id), project_id)
+    if for_export and user.account_type == AccountTypeEnum.company:
+        if env is None:
+            raise HTTPException(status_code=422, detail="Dışa aktarma için ortam seçin.")
+        policy.assert_can_read_env(str(user.id), project_id, env)
+        policy.assert_can_export_env(str(user.id), project_id, env)
     return SecretService(db).list_for_project(
         user_id=str(user.id),
         project_slug=project_id,
@@ -43,6 +50,8 @@ def get_project_secrets(
         secret_type=type,
         limit=limit,
         offset=offset,
+        include_encrypted=for_export or user.account_type != AccountTypeEnum.company,
+        require_export_permission=for_export and user.account_type == AccountTypeEnum.company,
     )
 
 
@@ -80,7 +89,7 @@ def remove_secret(
     user=Depends(get_current_user),
     db: Session = Depends(get_db_session),
 ):
-    SecretService(db).delete(user_id=str(user.id), secret_id=secret_id)
+    SecretService(db).delete(actor=user, secret_id=secret_id)
 
 
 @router.get(

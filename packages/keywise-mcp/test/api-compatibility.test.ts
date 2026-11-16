@@ -6,13 +6,13 @@ vi.mock("../src/session.js", () => ({ loadSession: () => ({ accessToken: "synthe
 vi.mock("../src/vault.js", () => ({ getProjectKey: mocks.getProjectKey }));
 
 import { api } from "../src/api.js";
-import { addStructuredSecret, findOne, searchSecrets } from "../src/secrets.js";
+import { addStructuredSecret, findOne, runWithEnv, searchSecrets, writeEnvFile } from "../src/secrets.js";
 
 const sentinel = "SYNTHETIC_SECRET_MUST_NOT_APPEAR";
 const id = "11111111-2222-4333-8444-555555555555";
 const record = { id, projectId: "infra", keyName: "SERVER_A", name: "Server A", provider: "VPS", type: "ssh", environment: "dev", encryptionMode: "client", updatedAt: "2026-10-24", tags: [] };
 const payload = { name: "Server A", provider: "VPS", type: "key", environment: "dev", keyName: "SERVER_A", encryptedValue: { scheme: "zkn-v1", algorithm: "AES-256-GCM", nonce: "synthetic", ciphertext: sentinel } };
-const modern = { secretContext: true, secretContextFilters: true, secretIdSearch: true };
+const modern = { secretContext: true, secretContextFilters: true, secretIdSearch: true, environmentExportPermissions: true };
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 describe("old/new API compatibility without mutation retries", () => {
@@ -35,6 +35,30 @@ describe("old/new API compatibility without mutation retries", () => {
 
   afterEach(() => vi.unstubAllGlobals());
   const mutations = () => fetchMock.mock.calls.filter(([, init]) => init?.method === "POST" || init?.method === "PATCH");
+
+  it("requires export permission before writing files or injecting environment secrets", async () => {
+    capabilities = modern;
+    const previous = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      const url = new URL(input);
+      if (url.pathname.endsWith("/secrets")) {
+        return url.searchParams.get("forExport") === "true" ? response({ detail: "Forbidden" }, 403)
+          : response({ items: [record], total: 1, hasMore: false });
+      }
+      return previous(input, init);
+    });
+    const project = { id: "infra", name: "Infra" };
+    // These destinations must never be reached when the server denies export.
+    await expect(writeEnvFile(project, "dev", "missing-test-output-directory/fixture.env")).rejects.toMatchObject({ status: 403 });
+    await expect(runWithEnv(project, "dev", "missing-test-command", [])).rejects.toMatchObject({ status: 403 });
+    expect(fetchMock.mock.calls.filter(([url]) => new URL(url).pathname.endsWith("/reveal"))).toHaveLength(0);
+  });
+
+  it("fails closed for bulk export when an old server cannot confirm company enforcement", async () => {
+    await expect(writeEnvFile({ id: "infra", name: "Infra" }, "dev", "missing-test-output-directory/fixture.env"))
+      .rejects.toMatchObject({ status: 426 });
+    expect(fetchMock.mock.calls.some(([url]) => new URL(url).pathname.endsWith("/secrets"))).toBe(false);
+  });
 
   it("omits absent/empty create context and sends one mutation on an old API", async () => {
     await api.createSecret("infra", { ...payload, context: {} });

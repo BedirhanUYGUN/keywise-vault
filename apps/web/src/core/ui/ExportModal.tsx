@@ -14,6 +14,7 @@ type ExportModalProps = {
   projectId: string;
   projectName: string;
   activeEnv: Environment;
+  exportEnvironments?: Environment[] | null;
   initialScope?: ExportScope;
   availableTags: string[];
   onBuildExport: (params: {
@@ -51,6 +52,7 @@ export function ExportModal({
   onClose,
   projectName,
   activeEnv,
+  exportEnvironments,
   availableTags,
   onBuildExport,
   initialScope = "current",
@@ -64,7 +66,7 @@ export function ExportModal({
   const [errorMessage, setErrorMessage] = useState("");
   const [prodConfirmed, setProdConfirmed] = useState(false);
 
-  const needsProdConfirm = (scope === "current" && activeEnv === "prod") || scope === "all";
+  const needsProdConfirm = scope === "current" ? activeEnv === "prod" : exportEnvironments?.includes("prod") ?? true;
 
   const resetState = useCallback(() => {
     setScope(initialScope);
@@ -145,8 +147,8 @@ export function ExportModal({
         <div className="space-y-2">
           <Label htmlFor="export-scope">Kapsam</Label>
           <Select id="export-scope" value={scope} onChange={(e) => { setScope(e.target.value as ExportScope); setProdConfirmed(false); }}>
-            <option value="current">Mevcut ortam ({activeEnv.toUpperCase()})</option>
-            <option value="all">Tum ortamlar</option>
+            <option value="current" disabled={Boolean(exportEnvironments && !exportEnvironments.includes(activeEnv))}>Mevcut ortam ({activeEnv.toUpperCase()})</option>
+            <option value="all">{exportEnvironments ? "İzinli ortamlar" : "Tum ortamlar"}</option>
           </Select>
         </div>
 

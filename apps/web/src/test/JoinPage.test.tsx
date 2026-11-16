@@ -73,6 +73,13 @@ describe("JoinPage", () => {
     );
   });
 
+  it("shows the team name after accepting a direct team invitation", async () => {
+    mockAccept.mockResolvedValueOnce({ teamName: "Platform", role: "member" });
+    goster("/join?code=ABC123456789");
+    expect(await screen.findByText(/ekibine katıldınız/i)).toBeInTheDocument();
+    expect(screen.getByText("Platform")).toBeInTheDocument();
+  });
+
   it("oturum yoksa daveti kullanmaz, giris secenekleri sunar", async () => {
     authState.isAuthenticated = false;
 

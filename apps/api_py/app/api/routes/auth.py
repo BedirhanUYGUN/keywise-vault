@@ -368,7 +368,7 @@ def verify_email(
             detail="Too many attempts. Please try again later.",
         )
 
-    verify_email_with_token(db, token=payload.token)
+    verify_email_with_token(db, token=payload.token, auth_key=payload.authKey)
     return {"message": "ok"}
 
 

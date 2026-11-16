@@ -1,5 +1,6 @@
-import type { AccountType, Assignment, Role, UserPreferences } from "../types";
+import type { Role } from "../types";
 import { request } from "./http";
+import type { MeResponse } from "./meApi";
 import type { VaultProfileResponse, VaultProfileUpsertPayload } from "./vaultApi";
 
 export type RegisterPurpose = "personal" | "organization";
@@ -20,21 +21,11 @@ export type RegisterResponse = {
   userId: string;
   name: string;
   email: string;
-  projectId: string;
-  projectName: string;
+  projectId: string | null;
+  projectName: string | null;
+  teamName?: string | null;
   membershipRole: Role;
   inviteCode: string | null;
-};
-
-type MeResponse = {
-  id: string;
-  email: string;
-  name: string;
-  accountType?: AccountType;
-  organizationId?: string | null;
-  isOwner?: boolean;
-  assignments: Assignment[];
-  preferences: UserPreferences;
 };
 
 type AuthTokensResponse = {
@@ -102,7 +93,7 @@ export function requestPasswordReset(params: { email: string }) {
   });
 }
 
-export function verifyEmail(params: { token: string }) {
+export function verifyEmail(params: { token: string; authKey?: string }) {
   return request<{ message: string }>("/auth/verify-email", {
     method: "POST",
     body: { token: params.token },

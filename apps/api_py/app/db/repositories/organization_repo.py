@@ -9,10 +9,10 @@ import re
 import uuid
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Organization, User
+from app.db.models import AccountTypeEnum, Organization, User
 
 
 def _slugify(value: str) -> str:
@@ -89,3 +89,22 @@ def organization_id_for_project(db: Session, project_slug: str):
     if project_id is None:
         return None
     return db.scalar(select(Project.organization_id).where(Project.id == project_id))
+
+
+def company_admin_organization(db: Session, user_id):
+    """Return the one company in which this active user has administrator access."""
+    return db.scalar(company_admin_organization_query(user_id))
+
+
+def company_admin_organization_query(user_id):
+    return (
+        select(User.organization_id)
+        .join(Organization, Organization.id == User.organization_id)
+        .where(
+            User.id == uuid.UUID(str(user_id)),
+            User.account_type == AccountTypeEnum.company,
+            User.is_active.is_(True),
+            or_(User.company_admin.is_(True), Organization.owner_user_id == User.id),
+        )
+        .correlate_except(User, Organization)
+    )

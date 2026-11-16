@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_session
-from app.db.models.enums import EnvironmentEnum
+from app.db.models.enums import AccountTypeEnum, EnvironmentEnum
 from app.db.repositories.secret_repo import list_secrets
 from app.schemas.secrets import SecretPageOut
 
@@ -42,4 +42,5 @@ def search(
         resource=resource,
         limit=limit,
         offset=offset,
+        include_encrypted=user.account_type != AccountTypeEnum.company,
     )

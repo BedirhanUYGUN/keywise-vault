@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandPalette } from "@core/palette/CommandPalette";
 import { invalidateVaultLifecycle } from "@core/crypto/vaultLifecycle";
+import type { ProjectSummary } from "@core/api/projectsApi";
 
 const mockSearchSecrets = vi.fn();
 const mockCreateProjectSecret = vi.fn();
@@ -16,6 +17,7 @@ const mockCopyWithTimer = vi.fn();
 const mockShowToast = vi.fn();
 const mockRefreshProjects = vi.fn();
 const mockNavigate = vi.fn();
+const mockProjects = vi.fn<() => ProjectSummary[]>();
 
 vi.mock("@core/api/client", () => ({
   searchSecrets: (...args: unknown[]) => mockSearchSecrets(...args),
@@ -39,10 +41,7 @@ vi.mock("@core/auth/AuthContext", () => ({
 
 vi.mock("@core/projects/ProjectDataContext", () => ({
   useProjectData: () => ({
-    projects: [
-      { id: "p1", name: "TBR", tags: [], keyCount: 3, prodAccess: true },
-      { id: "p2", name: "Acmehub", tags: [], keyCount: 0, prodAccess: true },
-    ],
+    projects: mockProjects(),
     refreshProjects: (...args: unknown[]) => mockRefreshProjects(...args),
   }),
 }));
@@ -116,6 +115,10 @@ describe("CommandPalette", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    mockProjects.mockReturnValue([
+      { id: "p1", name: "TBR", tags: [], keyCount: 3, prodAccess: true },
+      { id: "p2", name: "Acmehub", tags: [], keyCount: 0, prodAccess: true },
+    ]);
     mockSearchSecrets.mockResolvedValue({ items: [stripeSecret], total: 1, limit: 8, offset: 0, hasMore: false });
     mockRevealSecretValue.mockResolvedValue({
       secretId: "s1",
@@ -130,6 +133,26 @@ describe("CommandPalette", () => {
     mockCopyWithTimer.mockResolvedValue(undefined);
     mockCreateProjectSecret.mockResolvedValue(stripeSecret);
     mockTrackCopyEvent.mockResolvedValue({ ok: true });
+  });
+
+  it("uses an editable team environment instead of a revoked quick-add default", async () => {
+    localStorage.setItem("keywise:quick-add-defaults", JSON.stringify({ projectId: "p2", environment: "prod" }));
+    mockProjects.mockReturnValue([
+      { id: "p1", name: "Team Dev", tags: [], keyCount: 3, prodAccess: true, editEnvironments: ["dev"] },
+      { id: "p2", name: "Read Only", tags: [], keyCount: 2, prodAccess: true, editEnvironments: [] },
+    ]);
+    const user = userEvent.setup();
+    render(<MemoryRouter><CommandPalette open initialMode="add" onClose={vi.fn()} /></MemoryRouter>);
+    expect(screen.queryByRole("option", { name: "Read Only" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Üretim" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Proje")).toHaveValue("p1");
+    expect(screen.getByLabelText("Ortam")).toHaveValue("dev");
+    await user.type(screen.getByLabelText("Kaydın adı"), "Ekip kaydı");
+    await user.type(screen.getByLabelText("Gizli değer"), "demo-only-value");
+    await user.click(screen.getByRole("button", { name: "Kaydı ekle" }));
+    await waitFor(() => expect(mockCreateProjectSecret).toHaveBeenCalledWith(expect.objectContaining({
+      projectId: "p1", payload: expect.objectContaining({ environment: "dev" }),
+    })));
   });
 
   it.each(["123456", "hunter2", "two word password"])("pasted %s goes straight to encrypted add and never to search", async (value) => {

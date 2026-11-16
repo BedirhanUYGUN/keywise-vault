@@ -4,15 +4,18 @@ Sadece veri erisim katmanidir: `db.commit()` cagrisi yapilmaz; commit/rollback
 hizmet veya route katmaninda (UnitOfWork siniri) yapilir.
 """
 
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Literal, Optional, Union
+from uuid import UUID
 
-from sqlalchemy import and_, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, func, literal, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from app.db.models import (
+    AccountTypeEnum,
     Environment,
     EnvironmentAccess,
     EnvironmentEnum,
+    Organization,
     Project,
     ProjectMember,
     RoleEnum,
@@ -23,32 +26,76 @@ from app.db.repositories.domain_repo import (
     _to_uuid,
     resolve_environment_id,
 )
+from app.db.repositories.organization_repo import company_admin_organization
+from app.db.repositories.team_repo import team_permission, team_project_operation
 
 
 def has_project_access(db: Session, user_id: str, project_slug: str) -> bool:
-    result = db.scalar(
-        select(func.count(ProjectMember.id))
-        .join(Project, Project.id == ProjectMember.project_id)
-        .where(ProjectMember.user_id == _to_uuid(user_id), Project.slug == project_slug)
-    )
-    return int(result or 0) > 0
+    return get_project_member_role(db, user_id, project_slug) is not None
+
+
+def project_operation_permission(user_id, operation: Literal["edit", "trash"]):
+    column = ProjectMember.can_edit_project if operation == "edit" else ProjectMember.can_trash_project
+    direct = select(ProjectMember.id).where(
+        ProjectMember.project_id == Project.id, ProjectMember.user_id == user_id, column.is_(True),
+    ).correlate_except(ProjectMember).exists()
+    return or_(direct, team_project_operation(user_id, Project.id, Project.organization_id, operation))
 
 
 def get_project_member_role(
-    db: Session, user_id: str, project_slug: str
+    db: Session, user_id: str, project_slug: str,
 ) -> Optional[RoleEnum]:
-    return db.scalar(
-        select(ProjectMember.role)
-        .join(Project, Project.id == ProjectMember.project_id)
-        .where(ProjectMember.user_id == _to_uuid(user_id), Project.slug == project_slug)
+    user_uuid = _to_uuid(user_id)
+    row = db.execute(
+        select(
+            Project.organization_id, ProjectMember.role,
+            team_permission(user_uuid, Project.id, Project.organization_id),
+            team_permission(user_uuid, Project.id, Project.organization_id, operation="edit"),
+        )
+        .outerjoin(ProjectMember, and_(
+            ProjectMember.project_id == Project.id, ProjectMember.user_id == _to_uuid(user_id)
+        ))
+        .where(Project.slug == project_slug)
+    ).one_or_none()
+    if row is None:
+        return None
+    organization_id, role, team_read, team_edit = row
+    admin_org = company_admin_organization(db, user_id)
+    if admin_org is not None and admin_org == organization_id:
+        return RoleEnum.admin
+    if not db.scalar(select(User.id).where(
+        User.id == _to_uuid(user_id), project_organization_scope(organization_id),
+    )):
+        return None
+    if role in (RoleEnum.admin, RoleEnum.member):
+        return role
+    return RoleEnum.member if team_edit else RoleEnum.viewer if team_read else role
+
+
+def project_organization_scope(organization_id):
+    owner = aliased(User)
+    company_project = (
+        select(Organization.id)
+        .join(owner, owner.id == Organization.owner_user_id)
+        .where(Organization.id == organization_id, owner.account_type == AccountTypeEnum.company)
+        .correlate_except(Organization, owner)
+        .exists()
+    )
+    return or_(
+        and_(User.account_type == AccountTypeEnum.company, User.organization_id == organization_id),
+        and_(User.account_type != AccountTypeEnum.company, ~company_project),
     )
 
 
-def is_project_admin(db: Session, user_id: str, project_slug: str) -> bool:
-    # Global admin kestirmesi kaldirildi (can_manage_project ile ayni gerekce):
-    # bir kiracinin admin'ini digerinin projesine yonetici yapiyordu.
-    role = get_project_member_role(db, user_id, project_slug)
-    return role == RoleEnum.admin
+def has_company_admin_access(db: Session, user_id: str, project_slug: str) -> bool:
+    organization_id = company_admin_organization(db, user_id)
+    return organization_id is not None and bool(db.scalar(
+        select(Project.id).where(Project.slug == project_slug, Project.organization_id == organization_id)
+    ))
+
+
+def _requires_read_grant(env: EnvironmentEnum) -> bool:
+    return env == EnvironmentEnum.prod
 
 
 def has_environment_read_access(
@@ -57,25 +104,7 @@ def has_environment_read_access(
     project_slug: str,
     env: Union[EnvironmentEnum, str],
 ) -> bool:
-    try:
-        env_enum = _normalize_env(env)
-    except ValueError:
-        return False
-
-    if env_enum != EnvironmentEnum.prod:
-        return has_project_access(db, user_id, project_slug)
-
-    result = db.scalar(
-        select(EnvironmentAccess.can_read)
-        .join(Environment, Environment.id == EnvironmentAccess.environment_id)
-        .join(Project, Project.id == Environment.project_id)
-        .where(
-            Project.slug == project_slug,
-            Environment.name == env_enum,
-            EnvironmentAccess.user_id == _to_uuid(user_id),
-        )
-    )
-    return bool(result)
+    return _has_environment_permission(db, user_id, project_slug, env, "read")
 
 
 def has_environment_export_access(
@@ -84,33 +113,107 @@ def has_environment_export_access(
     project_slug: str,
     env: Union[EnvironmentEnum, str],
 ) -> bool:
+    return _has_environment_permission(db, user_id, project_slug, env, "export")
+
+
+def has_environment_edit_access(db, user_id, project_slug, env):
+    return _has_environment_permission(db, user_id, project_slug, env, "edit")
+
+
+def environment_permission(user_uuid, admin_org, operation="read"):
+    """Predicate for queries containing Project and Environment, shared by lists and guards."""
+    member = aliased(ProjectMember)
+    access = aliased(EnvironmentAccess)
+    has_grant = select(access.id).where(
+        access.environment_id == Environment.id, access.user_id == user_uuid, access.can_read.is_(True),
+    ).correlate_except(access)
+    direct_access = or_(Environment.name != EnvironmentEnum.prod, has_grant.exists())
+    membership = select(member.id).where(
+        member.project_id == Project.id, member.user_id == user_uuid,
+    ).correlate_except(member)
+    if operation == "edit":
+        membership = membership.where(member.role.in_((RoleEnum.admin, RoleEnum.member)))
+    if operation == "export":
+        direct_access = and_(direct_access, select(access.id).where(
+            access.environment_id == Environment.id, access.user_id == user_uuid, access.can_export.is_(True),
+        ).correlate_except(access).exists())
+    eligible = select(User.id).where(
+        User.id == user_uuid, project_organization_scope(Project.organization_id),
+    ).correlate_except(User).exists()
+    return or_(
+        and_(Project.organization_id.is_not(None), Project.organization_id == admin_org),
+        and_(eligible, or_(
+            and_(membership.exists(), direct_access),
+            team_permission(user_uuid, Project.id, Project.organization_id, Environment.name, operation=operation),
+        )),
+    )
+
+
+def _has_environment_permission(db, user_id, project_slug, env, operation):
     try:
         env_enum = _normalize_env(env)
     except ValueError:
         return False
-
-    result = db.scalar(
-        select(EnvironmentAccess.can_export)
-        .join(Environment, Environment.id == EnvironmentAccess.environment_id)
-        .join(Project, Project.id == Environment.project_id)
+    return bool(db.scalar(
+        select(literal(True)).select_from(Environment).join(Project, Project.id == Environment.project_id)
         .where(
-            Project.slug == project_slug,
-            Environment.name == env_enum,
-            EnvironmentAccess.user_id == _to_uuid(user_id),
+            Project.slug == project_slug, Environment.name == env_enum,
+            environment_permission(_to_uuid(user_id), company_admin_organization(db, user_id), operation),
         )
+    ))
+
+
+def list_project_member_environment_access(
+    db: Session, project_ids: list[UUID]
+) -> dict[tuple[UUID, UUID], list[dict]]:
+    """Return effective read access and saved export grants for current members."""
+    rows = db.execute(
+        select(
+            Environment.project_id,
+            ProjectMember.user_id,
+            Environment.name,
+            EnvironmentAccess.can_read,
+            EnvironmentAccess.can_export,
+        )
+        .select_from(Environment)
+        .join(ProjectMember, ProjectMember.project_id == Environment.project_id)
+        .outerjoin(
+            EnvironmentAccess,
+            and_(
+                EnvironmentAccess.environment_id == Environment.id,
+                EnvironmentAccess.user_id == ProjectMember.user_id,
+            ),
+        )
+        .where(Environment.project_id.in_(project_ids))
     )
-    return bool(result)
+    access_by_member: dict[tuple[UUID, UUID], list[dict]] = {}
+    for project_id, user_id, environment, can_read, can_export in rows:
+        access_by_member.setdefault((project_id, user_id), []).append({
+            "environment": environment,
+            "canRead": not _requires_read_grant(environment) or bool(can_read),
+            "canExport": bool(can_export),
+        })
+    return access_by_member
 
 
 def get_assignments(db: Session, user_id: str) -> List[Dict]:
     user_uuid = _to_uuid(user_id)
+    admin_org = company_admin_organization(db, user_id)
+    company_projects = and_(Project.organization_id.is_not(None), Project.organization_id == admin_org)
+    team_read = team_permission(user_uuid, Project.id, Project.organization_id)
+    team_edit = team_permission(user_uuid, Project.id, Project.organization_id, operation="edit")
     rows = db.execute(
         select(
             Project.slug,
             func.coalesce(EnvironmentAccess.can_read, False).label("prod_access"),
             ProjectMember.role,
+            Project.organization_id,
+            team_edit,
+            team_permission(user_uuid, Project.id, Project.organization_id, EnvironmentEnum.prod.value),
         )
-        .join(ProjectMember, ProjectMember.project_id == Project.id)
+        .outerjoin(ProjectMember, and_(
+            ProjectMember.project_id == Project.id, ProjectMember.user_id == user_uuid
+        ))
         .outerjoin(
             Environment,
             and_(
@@ -125,14 +228,27 @@ def get_assignments(db: Session, user_id: str) -> List[Dict]:
                 EnvironmentAccess.user_id == user_uuid,
             ),
         )
-        .where(ProjectMember.user_id == user_uuid)
+        .where(or_(
+            and_(
+                or_(ProjectMember.user_id == user_uuid, team_read),
+                select(User.id).where(User.id == user_uuid, project_organization_scope(Project.organization_id)).exists(),
+            ),
+            company_projects,
+        ))
     ).all()
 
     # `role` bu projedeki yetkidir; arayuz gating'i global rol yerine bunu
     # kullanir (global rol Faz 1'de yetki kaynagi olmaktan cikti).
     return [
-        {"projectId": slug, "prodAccess": bool(prod_access), "role": role.value}
-        for slug, prod_access, role in rows
+        {
+            "projectId": slug,
+            "prodAccess": bool(prod_access or team_prod) or (admin_org is not None and admin_org == org_id),
+            "role": (
+                RoleEnum.admin.value if admin_org is not None and admin_org == org_id
+                else (RoleEnum.member if team_edit and role != RoleEnum.admin else (role or RoleEnum.viewer)).value
+            ),
+        }
+        for slug, prod_access, role, org_id, team_edit, team_prod in rows
     ]
 
 
@@ -232,6 +348,18 @@ def remove_member_from_project(db: Session, project_id: str, user_id: str) -> bo
 
     db.delete(member)
     db.flush()
+    return True
+
+
+def set_member_project_operations(db, project_id, organization_id, user_id, *, can_edit, can_trash):
+    member = db.scalar(select(ProjectMember).join(User, User.id == ProjectMember.user_id).where(
+        ProjectMember.project_id == project_id, ProjectMember.user_id == user_id,
+        User.organization_id == organization_id, User.account_type == AccountTypeEnum.company,
+    ))
+    if member is None:
+        return False
+    member.can_edit_project = can_edit
+    member.can_trash_project = can_trash
     return True
 
 

@@ -5,10 +5,12 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, cast
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.db.models import (
+    AccountTypeEnum,
+    Organization,
     Project,
     ProjectMember,
     ProjectVaultKey,
@@ -17,7 +19,9 @@ from app.db.models import (
     User,
     UserVaultProfile,
 )
+from app.db.repositories.membership_repo import get_project_member_role
 from app.db.repositories.project_repo import can_manage_project
+from app.db.repositories.team_repo import team_permission
 
 
 def _to_uuid(value: str | UUID) -> UUID:
@@ -41,15 +45,8 @@ def is_project_member_by_id(db: Session, project_id: str, user_id: str) -> bool:
     except ValueError:
         return False
 
-    return (
-        db.scalar(
-            select(ProjectMember.id).where(
-                ProjectMember.project_id == project_uuid,
-                ProjectMember.user_id == user_uuid,
-            )
-        )
-        is not None
-    )
+    slug = db.scalar(select(Project.slug).where(Project.id == project_uuid))
+    return slug is not None and get_project_member_role(db, str(user_uuid), slug) is not None
 
 
 def get_user_vault_profile(db: Session, user_id: str) -> Optional[Dict]:
@@ -77,7 +74,7 @@ def delete_user_vault_identity(db: Session, user_id: str) -> bool:
     artik acilamaz; sargilar birakilsa kullanici sessizce kilitlenir.
     """
     user_uuid = _to_uuid(user_id)
-    row = db.scalar(select(UserVaultProfile).where(UserVaultProfile.user_id == user_uuid))
+    row = db.scalar(select(UserVaultProfile).where(UserVaultProfile.user_id == user_uuid).with_for_update())
     db.query(ProjectVaultKey).filter(ProjectVaultKey.user_id == user_uuid).delete(
         synchronize_session=False
     )
@@ -99,7 +96,7 @@ def upsert_user_vault_profile(
 ) -> Dict:
     user_uuid = _to_uuid(user_id)
     row = db.scalar(
-        select(UserVaultProfile).where(UserVaultProfile.user_id == user_uuid)
+        select(UserVaultProfile).where(UserVaultProfile.user_id == user_uuid).with_for_update()
     )
     new_public_key_json = _serialize_json_object(public_key)
     recovery_json = _serialize_json_object(recovery_envelope) if recovery_envelope else None
@@ -151,30 +148,38 @@ def lock_project_for_vault_key_write(db: Session, project_id: str) -> bool:
 
 def project_has_vault_key_material(db: Session, project_id: str) -> bool:
     """Missing member envelopes do not establish that a project is uninitialized."""
-    project_uuid = _to_uuid(project_id)
-    if db.scalar(
-        select(ProjectVaultKey.id).where(ProjectVaultKey.project_id == project_uuid).limit(1)
-    ) is not None:
-        return True
-    if db.scalar(
+    return bool(db.scalar(select(_has_vault_material(_to_uuid(project_id))).execution_options(include_trashed=True)))
+
+
+def _has_vault_material(project_id):
+    return or_(
+        select(ProjectVaultKey.id)
+        .where(ProjectVaultKey.project_id == project_id)
+        .correlate_except(ProjectVaultKey)
+        .exists(),
         select(Secret.id).where(
-            Secret.project_id == project_uuid,
+            Secret.project_id == project_id,
             or_(Secret.encryption_mode == "client", Secret.encrypted_payload.is_not(None)),
-        ).limit(1)
-    ) is not None:
-        return True
-    return db.scalar(
+        ).correlate_except(Secret).exists(),
         select(SecretVersion.id)
         .join(Secret, Secret.id == SecretVersion.secret_id)
         .where(
-            Secret.project_id == project_uuid,
+            Secret.project_id == project_id,
             or_(
                 SecretVersion.encryption_mode == "client",
                 SecretVersion.encrypted_payload.is_not(None),
             ),
         )
-        .limit(1)
-    ) is not None
+        .correlate_except(Secret, SecretVersion)
+        .exists(),
+    )
+
+
+def list_company_projects_with_vault_material(db: Session, organization_id):
+    return list(db.scalars(
+        select(Project.id).where(Project.organization_id == organization_id, _has_vault_material(Project.id))
+        .order_by(Project.id).execution_options(include_trashed=True)
+    ))
 
 
 def upsert_project_vault_key(
@@ -184,17 +189,9 @@ def upsert_project_vault_key(
     project_id: str,
     target_user_id: str,
     encrypted_project_key: Dict[str, Any],
-) -> Optional[Dict]:
-    if not can_manage_project(db, actor_user_id, project_id):
-        return None
-    if not is_project_member_by_id(db, project_id, actor_user_id):
-        return None
-
+) -> Dict:
     project_uuid = _to_uuid(project_id)
     target_uuid = _to_uuid(target_user_id)
-    if not is_project_member_by_id(db, project_id, target_user_id):
-        return None
-
     row = db.scalar(
         select(ProjectVaultKey).where(
             ProjectVaultKey.project_id == project_uuid,
@@ -242,6 +239,48 @@ def get_project_vault_key_for_user(
     return _project_vault_key_to_out(row)
 
 
+def company_admin_public_keys(db: Session, organization_id):
+    rows = db.execute(
+        select(User.id, UserVaultProfile.public_key)
+        .join(Organization, Organization.id == User.organization_id)
+        .outerjoin(UserVaultProfile, UserVaultProfile.user_id == User.id)
+        .where(
+            User.organization_id == organization_id,
+            User.account_type == AccountTypeEnum.company,
+            User.is_active.is_(True),
+            or_(User.company_admin.is_(True), User.id == Organization.owner_user_id),
+        ).order_by(User.id)
+    )
+    return {user_id: _deserialize_json_object(public_key) if public_key else None for user_id, public_key in rows}
+
+
+def lock_vault_public_keys(db: Session, users):
+    if not users:
+        return {}
+    rows = db.execute(
+        select(UserVaultProfile.user_id, UserVaultProfile.public_key)
+        .where(UserVaultProfile.user_id.in_(users)).order_by(UserVaultProfile.user_id).with_for_update()
+    )
+    return {user_id: _deserialize_json_object(public_key) for user_id, public_key in rows}
+
+
+def company_user_envelopes(db: Session, user_id, organization_id, *, assigned_only=False):
+    query = select(ProjectVaultKey.project_id, ProjectVaultKey.encrypted_project_key).join(
+        Project, Project.id == ProjectVaultKey.project_id
+    ).where(ProjectVaultKey.user_id == user_id, Project.organization_id == organization_id)
+    if assigned_only:
+        query = query.where(or_(
+            select(ProjectMember.id).where(
+                ProjectMember.project_id == Project.id, ProjectMember.user_id == user_id,
+            ).exists(),
+            team_permission(user_id, Project.id, Project.organization_id),
+        ))
+    return {
+        project_id: _deserialize_json_object(envelope)
+        for project_id, envelope in db.execute(query.order_by(Project.id).execution_options(include_trashed=True))
+    }
+
+
 def list_project_vault_member_statuses(
     db: Session,
     *,
@@ -259,17 +298,27 @@ def list_project_vault_member_statuses(
     except ValueError:
         return None
 
+    team_read = team_permission(User.id, Project.id, Project.organization_id)
+    team_edit = team_permission(User.id, Project.id, Project.organization_id, operation="edit")
     rows = (
         db.execute(
-            select(ProjectMember, User, UserVaultProfile, ProjectVaultKey)
-            .join(User, User.id == ProjectMember.user_id)
-            .outerjoin(UserVaultProfile, UserVaultProfile.user_id == ProjectMember.user_id)
+            select(ProjectMember, User, UserVaultProfile, ProjectVaultKey, team_edit)
+            .select_from(Project)
+            .join(User, or_(
+                select(ProjectMember.id).where(
+                    ProjectMember.project_id == Project.id, ProjectMember.user_id == User.id,
+                ).correlate(Project, User).exists(),
+                and_(User.organization_id == Project.organization_id, User.account_type == AccountTypeEnum.company,
+                     User.is_active.is_(True), team_read),
+            ))
+            .outerjoin(ProjectMember, and_(ProjectMember.project_id == Project.id, ProjectMember.user_id == User.id))
+            .outerjoin(UserVaultProfile, UserVaultProfile.user_id == User.id)
             .outerjoin(
                 ProjectVaultKey,
-                (ProjectVaultKey.project_id == ProjectMember.project_id)
-                & (ProjectVaultKey.user_id == ProjectMember.user_id),
+                (ProjectVaultKey.project_id == Project.id)
+                & (ProjectVaultKey.user_id == User.id),
             )
-            .where(ProjectMember.project_id == project_uuid)
+            .where(Project.id == project_uuid)
             .order_by(User.display_name.asc(), User.email.asc())
         )
         .all()
@@ -280,13 +329,13 @@ def list_project_vault_member_statuses(
             "userId": str(user.id),
             "email": user.email,
             "displayName": user.display_name,
-            "role": member.role.value,
+            "role": member.role.value if member else "member" if can_edit else "viewer",
             "vaultConfigured": profile is not None,
             "publicKey": _deserialize_json_object(profile.public_key) if profile else None,
             "hasProjectKey": project_key is not None,
             "projectKeyUpdatedAt": project_key.updated_at if project_key else None,
         }
-        for member, user, profile, project_key in rows
+        for member, user, profile, project_key, can_edit in rows
     ]
 
 

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { TeamAccessPage } from "@features/team-access/TeamAccessPage";
@@ -12,7 +12,16 @@ const mockProjects: ProjectDetail[] = [
     name: "Apollo API",
     description: "Test API",
     tags: ["api"],
-    members: [{ userId: "u1", email: "admin@test.com", displayName: "Admin", role: "admin" }],
+    members: [
+      { userId: "u1", email: "admin@test.com", displayName: "Admin", role: "admin" },
+      {
+        userId: "u2", email: "member@test.com", displayName: "Ada Koç", role: "viewer",
+        environmentAccess: [
+          { environment: "dev", canRead: true, canExport: false },
+          { environment: "prod", canRead: true, canExport: true },
+        ],
+      },
+    ],
   },
 ];
 
@@ -25,7 +34,9 @@ const mockAllUsers: ManagedUser[] = [
 const mockFetchProjectDetails = vi.fn();
 const mockFetchUsers = vi.fn();
 const mockFetchOrganizationInvites = vi.fn();
+const mockFetchProjectVaultMembers = vi.fn();
 const mockCreateOrganizationInvite = vi.fn();
+const mockSendOrganizationInviteEmail = vi.fn();
 const mockRotateOrganizationInvite = vi.fn();
 const mockRevokeOrganizationInvite = vi.fn();
 const mockCreateProject = vi.fn();
@@ -40,12 +51,18 @@ const mockRevokeServiceToken = vi.fn();
 const mockUpdateEnvironmentAccess = vi.fn();
 const mockShowToast = vi.fn();
 const mockRefreshProjects = vi.fn();
+const mockAuthUser = {
+  id: "u1", email: "admin@test.com", name: "Admin", accountType: "company", companyRole: "admin", isOwner: true,
+  assignments: [{ projectId: "apollo-api", role: "admin", prodAccess: true }], preferences: {},
+};
 
 vi.mock("@core/api/client", () => ({
   fetchProjectDetails: (...args: unknown[]) => mockFetchProjectDetails(...args),
   fetchUsers: (...args: unknown[]) => mockFetchUsers(...args),
   fetchOrganizationInvites: (...args: unknown[]) => mockFetchOrganizationInvites(...args),
+  fetchProjectVaultMembers: (...args: unknown[]) => mockFetchProjectVaultMembers(...args),
   createOrganizationInvite: (...args: unknown[]) => mockCreateOrganizationInvite(...args),
+  sendOrganizationInviteEmail: (...args: unknown[]) => mockSendOrganizationInviteEmail(...args),
   rotateOrganizationInvite: (...args: unknown[]) => mockRotateOrganizationInvite(...args),
   revokeOrganizationInvite: (...args: unknown[]) => mockRevokeOrganizationInvite(...args),
   createProject: (...args: unknown[]) => mockCreateProject(...args),
@@ -62,7 +79,7 @@ vi.mock("@core/api/client", () => ({
 
 vi.mock("@core/auth/AuthContext", () => ({
   useAuth: () => ({
-    user: { id: "u1", email: "admin@test.com", name: "Admin", role: "admin", assignments: [], preferences: {} },
+    user: mockAuthUser,
     loading: false,
   }),
 }));
@@ -82,6 +99,7 @@ beforeEach(() => {
   mockFetchUsers.mockResolvedValue(mockAllUsers);
   mockFetchServiceTokens.mockResolvedValue([]);
   mockFetchOrganizationInvites.mockResolvedValue([]);
+  mockFetchProjectVaultMembers.mockResolvedValue([]);
   mockCreateOrganizationInvite.mockResolvedValue({
     id: "inv-1",
     projectId: "p1",
@@ -97,6 +115,27 @@ beforeEach(() => {
 });
 
 describe("TeamAccessPage", () => {
+  it("kayıtlı üretim izinlerini açar ve sadece seçilen üyenin dışa aktarma iznini kaldırır", async () => {
+    mockUpdateEnvironmentAccess.mockResolvedValueOnce({ ok: true });
+    const user = userEvent.setup();
+    render(<TeamAccessPage />);
+
+    await user.click(await screen.findByRole("tab", { name: /Üyeler/i }));
+    await user.click(screen.getByRole("button", { name: /Ada Koç/i }));
+    await user.click(screen.getByRole("button", { name: "Üretim iznini düzenle" }));
+    expect(screen.getByRole("checkbox", { name: "Kayıtları oku" })).toBeChecked();
+    const exportPermission = screen.getByRole("checkbox", { name: "Dışa aktar" });
+    expect(exportPermission).toBeChecked();
+    await user.click(exportPermission);
+    await user.click(screen.getByRole("button", { name: "İzni kaydet" }));
+
+    await waitFor(() => expect(mockUpdateEnvironmentAccess).toHaveBeenCalledWith({
+      projectId: "p1", userId: "u2", environment: "prod", canRead: true, canExport: false,
+    }));
+    const productionRow = await screen.findByRole("row", { name: /Üretim Açık Kapalı/ });
+    expect(within(productionRow).getByRole("cell", { name: "Kapalı" })).toBeInTheDocument();
+  });
+
   it("proje listesini gosterir", async () => {
     render(<TeamAccessPage />);
 
@@ -110,8 +149,7 @@ describe("TeamAccessPage", () => {
     render(<TeamAccessPage />);
 
     await waitFor(() => expect(screen.getAllByText("Apollo API").length).toBeGreaterThanOrEqual(1));
-    // The button is labeled "Yeni" (not "Yeni Proje") in the new UI
-    await user.click(screen.getByRole("button", { name: /Yeni/i }));
+    await user.click(screen.getByRole("button", { name: "Yeni proje" }));
 
     expect(screen.getByPlaceholderText("Proje Adı")).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/slug/i)).toBeInTheDocument();
@@ -130,7 +168,7 @@ describe("TeamAccessPage", () => {
     render(<TeamAccessPage />);
 
     await waitFor(() => expect(screen.getAllByText("Apollo API").length).toBeGreaterThanOrEqual(1));
-    await user.click(screen.getByRole("button", { name: /Yeni/i }));
+    await user.click(screen.getByRole("button", { name: "Yeni proje" }));
 
     await user.type(screen.getByPlaceholderText("Proje Adı"), "Yeni Proje");
     await user.type(screen.getByPlaceholderText(/slug/i), "yeni-proje");
@@ -149,32 +187,26 @@ describe("TeamAccessPage", () => {
     render(<TeamAccessPage />);
 
     await waitFor(() => expect(screen.getAllByText("Apollo API").length).toBeGreaterThanOrEqual(1));
-    // Click the project name button in the left panel (first occurrence)
-    await user.click(screen.getAllByText("Apollo API")[0]);
-    await user.click(screen.getByRole("tab", { name: /Üyeler/i }));
-
-    // After selection, slug and member email appear (slug appears in both panels — use getAllByText)
-    await waitFor(() => {
-      expect(screen.getAllByText(/apollo-api/).length).toBeGreaterThanOrEqual(1);
-      expect(screen.getByText(/admin@test.com/)).toBeInTheDocument();
-    });
+    expect(screen.getByRole("combobox", { name: "Proje" })).toHaveValue("p1");
+    await user.click(screen.getByRole("button", { name: /^Admin.*Düzenleyebilir/ }));
+    expect(screen.getByText("admin@test.com")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Proje ayarları" }));
+    expect(screen.getByText(/apollo-api/)).toBeInTheDocument();
   });
 
-  it("proje silinir", async () => {
+  it("proje Çöp Kutusu’na taşınır", async () => {
     mockDeleteProject.mockResolvedValueOnce(undefined);
     const user = userEvent.setup();
     render(<TeamAccessPage />);
 
     await waitFor(() => expect(screen.getAllByText("Apollo API").length).toBeGreaterThanOrEqual(1));
 
-    // The "Sil" button appears in the detail panel when a project is selected
-    // First project is auto-selected, so "Sil" should be visible
-    await waitFor(() => expect(screen.getByRole("button", { name: /^Sil$/i })).toBeInTheDocument());
+    await user.click(screen.getByRole("tab", { name: "Proje ayarları" }));
     await user.click(screen.getByRole("button", { name: /^Sil$/i }));
 
     await waitFor(() => {
       expect(mockDeleteProject).toHaveBeenCalledWith("p1");
-      expect(mockShowToast).toHaveBeenCalledWith("Proje silindi", "success");
+      expect(mockShowToast).toHaveBeenCalledWith("Proje Çöp Kutusu’na taşındı.", "success");
     });
   });
 
@@ -184,13 +216,29 @@ describe("TeamAccessPage", () => {
 
     await waitFor(() => expect(screen.getAllByText("Apollo API").length).toBeGreaterThanOrEqual(1));
     await user.click(screen.getByRole("tab", { name: /Davetler/i }));
+    await user.click(screen.getByText("Davet anahtarı ayarları", { selector: "summary" }));
     await user.click(screen.getByRole("button", { name: /Anahtar Üret/i }));
 
     await waitFor(() => {
       expect(mockCreateOrganizationInvite).toHaveBeenCalledWith(
-        expect.objectContaining({ projectId: "p1" }),
+        expect.objectContaining({ projectId: "apollo-api" }),
       );
       expect(screen.getByText("Aa1!Bb2@Cc3#")).toBeInTheDocument();
     });
+  });
+
+  it("e-posta davetini seçili projeye ve seçilen süreyle gönderir", async () => {
+    mockSendOrganizationInviteEmail.mockResolvedValueOnce({ email: "invite@example.com" });
+    const user = userEvent.setup();
+    render(<TeamAccessPage />);
+
+    await user.click(await screen.findByRole("button", { name: "Davet et" }));
+    await user.type(screen.getByRole("textbox", { name: "E-posta adresi" }), "invite@example.com");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Geçerlilik" }), "24");
+    await user.click(screen.getByRole("button", { name: "Daveti gönder" }));
+
+    await waitFor(() => expect(mockSendOrganizationInviteEmail).toHaveBeenCalledWith({
+      projectId: "apollo-api", email: "invite@example.com", expiresInHours: 24,
+    }));
   });
 });

@@ -20,7 +20,6 @@ import {
   Vault,
   ShieldCheck,
 } from "lucide-react";
-import { managesAnyProject } from "../types";
 import { isCompanyAccount, visibleNavItemsFor } from "./navItems";
 
 const pageTitles: Record<string, string> = {
@@ -62,11 +61,13 @@ export function MainLayout() {
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const { theme, toggle: toggleTheme } = useTheme();
+  const currentPageTitle = pathname === "/trash"
+    ? user?.companyRole === "admin" ? "Çöp Kutusu" : "Silme taleplerim"
+    : pageTitles[pathname];
 
   useEffect(() => {
-    const pageTitle = pageTitles[pathname];
-    document.title = pageTitle ? `${brandName} - ${pageTitle}` : brandName;
-  }, [pathname]);
+    document.title = currentPageTitle ? `${brandName} - ${currentPageTitle}` : brandName;
+  }, [currentPageTitle]);
 
   useEffect(() => {
     setSidebarOpen(false);
@@ -98,8 +99,7 @@ export function MainLayout() {
   }, []);
 
   const breadcrumb = useMemo(() => {
-    const pageTitle = pageTitles[pathname] ?? pathname;
-    const parts: string[] = [pageTitle];
+    const parts: string[] = [currentPageTitle ?? pathname];
 
     if (pathname === "/" || pathname === "/projects") {
       const projectId = searchParams.get("project");
@@ -112,7 +112,7 @@ export function MainLayout() {
     }
 
     return parts;
-  }, [pathname, searchParams, projects]);
+  }, [currentPageTitle, pathname, searchParams, projects]);
 
   if (!user) return null;
 
@@ -194,7 +194,7 @@ export function MainLayout() {
             <div className="flex flex-col truncate">
               <span className="truncate text-sm font-medium">{user.name}</span>
               <span className="text-xs text-[var(--muted-foreground)]">
-                {companyAccount ? (user.isOwner ? "SAHİP" : "ÜYE") : "Bireysel"}
+                 {companyAccount ? (user.companyRole === "admin" ? "Yönetici" : "Üye") : "Bireysel"}
               </span>
             </div>
             <div className="flex items-center gap-1">
@@ -285,17 +285,6 @@ export function MainLayout() {
             >
               <Keyboard className="h-4 w-4" />
             </button>
-            {companyAccount && (
-              !managesAnyProject(user) && !user.assignments.some((a) => a.role === "member") ? (
-                <span className="rounded-full bg-warning-500/15 px-2.5 py-0.5 text-xs font-medium text-warning-500">
-                  Salt okunur
-                </span>
-              ) : (
-                <span className="rounded-full bg-brand-500/15 px-2.5 py-0.5 text-xs font-medium text-brand-400">
-                  Düzenleme aktif
-                </span>
-              )
-            )}
           </div>
         </header>
         <div className="flex-1 overflow-y-auto">

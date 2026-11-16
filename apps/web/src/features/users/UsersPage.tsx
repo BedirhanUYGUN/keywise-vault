@@ -2,18 +2,23 @@ import { useEffect, useState } from "react";
 import { Check, Pencil, Plus, Users, X } from "lucide-react";
 import { createUser, fetchUsers, updateUser } from "@core/api/client";
 import { useAuth } from "@core/auth/AuthContext";
-import type { ManagedUser } from "@core/types";
+import { prepareAdminVaultPromotion } from "@core/crypto/vaultSession";
+import type { CompanyRole, ManagedUser } from "@core/types";
 import { useAppUi } from "@core/ui/AppUiContext";
 import { Badge } from "@core/ui/Badge";
 import { Button } from "@core/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/ui/Card";
 import { Input } from "@core/ui/Input";
 import { Label } from "@core/ui/Label";
+import { Select } from "@core/ui/Select";
 import { Spinner } from "@core/ui/Spinner";
+import { UnlockPromptModal } from "@core/vault/UnlockPromptModal";
+import { useVaultUnlockPrompt } from "@core/vault/useVaultUnlockPrompt";
 
 export function UsersPage() {
   const { user } = useAuth();
   const { showToast, confirm } = useAppUi();
+  const unlock = useVaultUnlockPrompt();
 
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [errorMessage, setErrorMessage] = useState("");
@@ -27,6 +32,8 @@ export function UsersPage() {
   });
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [companyRole, setCompanyRole] = useState<CompanyRole>();
+  const [saving, setSaving] = useState(false);
   const [editForm, setEditForm] = useState({
     displayName: "",
     password: "",
@@ -75,27 +82,41 @@ export function UsersPage() {
 
   const startEdit = (u: ManagedUser) => {
     setEditingId(u.id);
+    setCompanyRole(u.companyRole ?? undefined);
     setEditForm({ displayName: u.displayName, password: "" });
   };
 
   const handleUpdate = async () => {
-    if (!editingId) return;
+    if (!editingId || saving) return;
+    const current = users.find(item => item.id === editingId);
+    const newRole = user?.isOwner && current?.companyRole && companyRole !== current.companyRole ? companyRole : undefined;
+    if (newRole === "admin" && editForm.password.trim()) {
+      setErrorMessage("Rolü ve şifreyi ayrı ayrı değiştir.");
+      return;
+    }
+    setSaving(true);
     try {
       setErrorMessage("");
+      const adminVault = newRole === "admin" ? await prepareAdminVaultPromotion(editingId, unlock.request) : undefined;
       await updateUser({
         userId: editingId,
         displayName: editForm.displayName.trim() || undefined,
         password: editForm.password.trim() || undefined,
+        companyRole: newRole,
+        ...(adminVault && { adminVault }),
       });
       setEditingId(null);
       showToast("Kullanıcı güncellendi", "success");
       await loadUsers();
     } catch (error) {
       if (error instanceof Error) setErrorMessage(error.message);
+    } finally {
+      setSaving(false);
     }
   };
 
   const toggleActive = async (u: ManagedUser) => {
+    if (saving) return;
     const confirmed = await confirm({
       title: u.isActive ? "Kullanıcıyı Deaktif Et" : "Kullanıcıyı Aktif Et",
       message: u.isActive
@@ -107,13 +128,19 @@ export function UsersPage() {
     });
     if (!confirmed) return;
 
+    setSaving(true);
     try {
       setErrorMessage("");
-      await updateUser({ userId: u.id, isActive: !u.isActive });
+      const adminVault = !u.isActive && u.companyRole === "admin"
+        ? await prepareAdminVaultPromotion(u.id, unlock.request)
+        : undefined;
+      await updateUser({ userId: u.id, isActive: !u.isActive, ...(adminVault && { adminVault }) });
       showToast(u.isActive ? "Kullanıcı deaktif edildi" : "Kullanıcı aktif edildi", "success");
       await loadUsers();
     } catch (error) {
       if (error instanceof Error) setErrorMessage(error.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -250,12 +277,20 @@ export function UsersPage() {
                           className="h-8 text-sm"
                         />
                       </div>
+                      {user.isOwner && u.id !== user.id && u.companyRole && <div className="space-y-1.5">
+                        <Label className="text-xs" htmlFor="company-role">Şirket rolü</Label>
+                        <Select id="company-role" value={companyRole} disabled={saving} onChange={event => setCompanyRole(event.target.value as CompanyRole)}>
+                          <option value="member">Üye</option>
+                          <option value="admin">Yönetici</option>
+                        </Select>
+                        {companyRole === "admin" && u.companyRole !== "admin" && <p className="text-xs text-[var(--muted-foreground)]">Yönetici tüm şirket kasalarına erişebilir.</p>}
+                      </div>}
                       <div className="flex gap-2">
-                        <Button size="sm" onClick={() => void handleUpdate()}>
+                        <Button size="sm" disabled={saving} onClick={() => void handleUpdate()}>
                           <Check className="h-3.5 w-3.5" />
-                          Kaydet
+                          {saving ? "Kaydediliyor…" : "Kaydet"}
                         </Button>
-                        <Button size="sm" variant="outline" onClick={() => setEditingId(null)}>
+                        <Button size="sm" variant="outline" onClick={() => setEditingId(null)} disabled={saving}>
                           <X className="h-3.5 w-3.5" />
                           İptal
                         </Button>
@@ -271,6 +306,7 @@ export function UsersPage() {
                     <span className="text-sm text-[var(--muted-foreground)] truncate">
                       {u.email}
                     </span>
+                    <span className="text-sm">{u.companyRole === "admin" ? "Yönetici" : u.companyRole === "member" ? "Üye" : "—"}</span>
                     <Badge variant={u.isActive ? "success" : "secondary"}>
                       {u.isActive ? "Aktif" : "Deaktif"}
                     </Badge>
@@ -279,6 +315,7 @@ export function UsersPage() {
                         size="sm"
                         variant="outline"
                         onClick={() => startEdit(u)}
+                        disabled={saving || (!user.isOwner && u.companyRole === "admin")}
                       >
                         <Pencil className="h-3.5 w-3.5" />
                         Düzenle
@@ -287,6 +324,7 @@ export function UsersPage() {
                         size="sm"
                         variant={u.isActive ? "destructive" : "secondary"}
                         onClick={() => void toggleActive(u)}
+                        disabled={saving || u.id === user.id || (!user.isOwner && u.companyRole === "admin")}
                       >
                         {u.isActive ? "Deaktif Et" : "Aktif Et"}
                       </Button>
@@ -298,6 +336,7 @@ export function UsersPage() {
           </CardContent>
         </Card>
       )}
+      <UnlockPromptModal {...unlock.modal} />
     </div>
   );
 }

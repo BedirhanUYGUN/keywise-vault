@@ -3,6 +3,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
     Enum,
     ForeignKey,
@@ -21,6 +22,7 @@ class Project(Base):
     __tablename__ = "projects"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     slug: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str] = mapped_column(String(500), nullable=True)
@@ -73,6 +75,8 @@ class ProjectMember(Base):
     role: Mapped[RoleEnum] = mapped_column(
         Enum(RoleEnum, name="role_type", native_enum=False), nullable=False
     )
+    can_edit_project: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    can_trash_project: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -119,11 +123,18 @@ class EnvironmentAccess(Base):
 
 class ProjectInvite(Base):
     __tablename__ = "project_invites"
+    __table_args__ = (CheckConstraint(
+        "(project_id is not null and team_id is null) or "
+        "(project_id is null and team_id is not null and recipient_email is not null and max_uses = 1)",
+        name="ck_project_invites_target",
+    ),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    project_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=True
     )
+    team_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), index=True)
+    recipient_email: Mapped[str | None] = mapped_column(String(255))
     code_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
     created_by: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True

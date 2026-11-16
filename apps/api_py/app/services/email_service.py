@@ -147,35 +147,38 @@ def _build_verification_email_text(verify_link: str, expire_hours: int) -> str:
 
 
 def _build_invite_email_html(
-    join_link: str, project_name: str, inviter_name: str, expire_hours: int
+    join_link: str, name: str, inviter_name: str, expire_hours: int, *, team: bool = False,
 ) -> str:
+    target = "ekibine" if team else "projesine"
     body = (
         f"<p>Bu davet <strong>{expire_hours} saat</strong> boyunca geçerlidir ve "
         "yalnızca bir kez kullanılabilir.</p>"
         "<p>Hesabınız yoksa bağlantı sizi kayıt ekranına götürür; hesabınız varsa "
-        "giriş yaptıktan sonra projeye katılırsınız.</p>"
+        "davetin gönderildiği e-posta adresiyle giriş yapın.</p>"
         "<p>Bu daveti beklemiyorsanız bu e-postayı yok sayabilirsiniz.</p>"
         f'<p style="word-break:break-all;color:#6b7280;">{escape(join_link)}</p>'
     )
     return _build_email_html(
-        title=f"{escape(project_name)} projesine davet edildiniz",
+        title=f"{escape(name)} {target} davet edildiniz",
         intro=(
             f"{escape(inviter_name)} sizi Keywise üzerinde "
-            f"<strong>{escape(project_name)}</strong> projesine davet etti."
+            f"<strong>{escape(name)}</strong> {target} davet etti."
         ),
         button_url=join_link,
-        button_label="Projeye Katıl",
+        button_label="Ekibe Katıl" if team else "Projeye Katıl",
         body=body,
     )
 
 
 def _build_invite_email_text(
-    join_link: str, project_name: str, inviter_name: str, expire_hours: int
+    join_link: str, name: str, inviter_name: str, expire_hours: int, *, team: bool = False,
 ) -> str:
+    target = "ekibine" if team else "projesine"
     return (
         "Keywise\n\n"
-        f"{project_name} projesine davet edildiniz\n\n"
-        f"{inviter_name} sizi Keywise uzerinde {project_name} projesine davet etti.\n"
+        f"{name} {target} davet edildiniz\n\n"
+        f"{inviter_name} sizi Keywise üzerinde {name} {target} davet etti.\n"
+        "Davetin gönderildiği e-posta adresini kullanın.\n"
         f"Baglanti: {join_link}\n\n"
         f"Bu davet {expire_hours} saat boyunca gecerlidir ve yalnizca bir kez"
         f" kullanilabilir.\n"
@@ -188,12 +191,22 @@ def _build_invite_email_text(
 def send_project_invite_email(
     email: str, *, invite_code: str, project_name: str, inviter_name: str, expire_hours: int
 ) -> None:
-    """Proje davet baglantisini gonderir. Basarisizlikta EmailSendError firlatir."""
+    _send_invite(email, invite_code, project_name, inviter_name, expire_hours, team=False)
+
+
+def send_team_invite_email(
+    email: str, *, invite_code: str, team_name: str, inviter_name: str, expire_hours: int
+) -> None:
+    _send_invite(email, invite_code, team_name, inviter_name, expire_hours, team=True)
+
+
+def _send_invite(email, invite_code, name, inviter_name, expire_hours, *, team):
     settings = get_settings()
     join_link = f"{settings.FRONTEND_URL.rstrip('/')}/join?code={quote(invite_code, safe='')}"
-    subject = f"{project_name} projesine davet edildiniz"
-    html = _build_invite_email_html(join_link, project_name, inviter_name, expire_hours)
-    text = _build_invite_email_text(join_link, project_name, inviter_name, expire_hours)
+    target = "ekibine" if team else "projesine"
+    subject = f"{name} {target} davet edildiniz"
+    html = _build_invite_email_html(join_link, name, inviter_name, expire_hours, team=team)
+    text = _build_invite_email_text(join_link, name, inviter_name, expire_hours, team=team)
     send_email(email, subject, html, text)
 
 

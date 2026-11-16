@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db.models import ProjectInvite, RefreshToken
-from app.db.repositories.invite_repo import create_project_invite_for_admin, join_project_by_invite
+from app.db.repositories.invite_repo import create_project_invite_for_admin, join_by_invite
 from app.services.email.base import EmailSendError
 from app.services.email.smtp_provider import SmtpEmailProvider
 from tests.conftest import _auth_header, _login, _make_user, _org_of
@@ -65,9 +65,9 @@ def test_user_creation_waits_for_callers_transaction_commit(db, admin_user):
 def test_single_use_invite_repeat_by_same_member_is_idempotent(db, admin_user, project_with_admin):
     created = create_project_invite_for_admin(db, user_id=str(admin_user.id), project_slug=project_with_admin.slug, max_uses=1)
     member = _make_user(db, email="invite-synthetic@test.com", organization=_org_of(db, admin_user))
-    join_project_by_invite(db, user=member, code=created["code"])
+    join_by_invite(db, user=member, code=created["code"])
     db.commit()
-    assert join_project_by_invite(db, user=member, code=created["code"]).id == project_with_admin.id
+    assert join_by_invite(db, user=member, code=created["code"]).target.id == project_with_admin.id
     invite = db.get(ProjectInvite, created["id"])
     assert invite.used_count == 1
 

@@ -1,7 +1,28 @@
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import create_engine, event, select
+from sqlalchemy.orm import Session, sessionmaker, with_loader_criteria
 
 from app.core.config import get_settings
+from app.db.models import Project, Secret
+
+
+@event.listens_for(Session, "do_orm_execute")
+def hide_trashed_resources(state):
+    if not state.is_select or state.execution_options.get("include_trashed"):
+        return
+    projects = Project.__table__
+    state.statement = state.statement.options(
+        with_loader_criteria(Project, Project.trashed_at.is_(None), include_aliases=True),
+        with_loader_criteria(
+            Secret,
+            lambda secret: secret.trashed_at.is_(None) & (
+                select(projects.c.id)
+                .where(projects.c.id == secret.project_id, projects.c.trashed_at.is_(None))
+                .correlate_except(projects)
+                .exists()
+            ),
+            include_aliases=True,
+        ),
+    )
 
 
 settings = get_settings()

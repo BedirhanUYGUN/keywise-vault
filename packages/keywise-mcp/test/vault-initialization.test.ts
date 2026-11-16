@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { generateProjectVaultKey, wrapProjectVaultKey } from "@keywise/crypto";
+import { generateProjectVaultKey, unwrapProjectVaultKey, wrapProjectVaultKey } from "@keywise/crypto";
 
 const mocks = vi.hoisted(() => ({
   projectVaultKey: vi.fn(), saveProjectVaultKey: vi.fn(), loadPrivateKey: vi.fn(), loadSession: vi.fn(), capabilities: vi.fn(),
+  me: vi.fn(), projectVaultInitialization: vi.fn(),
 }));
 vi.mock("../src/session.js", () => ({ ...mocks, saveSession: vi.fn() }));
 vi.mock("../src/api.js", () => ({
@@ -63,6 +64,22 @@ describe("project vault initialization integrity", () => {
     expect(mocks.projectVaultKey).toHaveBeenCalledTimes(1);
     expect(mocks.saveProjectVaultKey).toHaveBeenCalledTimes(1);
     expect((await Promise.all(keys.map(key => sameKey(key, keys[0])))).every(Boolean)).toBe(true);
+  });
+
+  it("persists a company administrator envelope with the first CLI key", async () => {
+    const admin = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey"]);
+    const adminPublicKey = await crypto.subtle.exportKey("jwk", admin.publicKey);
+    mocks.projectVaultKey.mockRejectedValue(new ApiError("missing", 404));
+    mocks.capabilities.mockResolvedValue({ projectVaultKeyInitialization: true, companyVaultProvisioning: true });
+    mocks.me.mockResolvedValue({ accountType: "company" });
+    mocks.projectVaultInitialization.mockResolvedValue([{ userId: "u2", publicKey: adminPublicKey }]);
+
+    const actual = await getProjectKey("company-project", { allowCreate: true });
+
+    const grant = mocks.saveProjectVaultKey.mock.calls[0][3];
+    expect(grant.adminEnvelopes[0].userId).toBe("u2");
+    const opened = await unwrapProjectVaultKey(grant.adminEnvelopes[0].encryptedProjectKey, admin.privateKey);
+    expect(await sameKey(actual, opened)).toBe(true);
   });
 
   it("unwraps the persisted winning key after another client initializes first", async () => {

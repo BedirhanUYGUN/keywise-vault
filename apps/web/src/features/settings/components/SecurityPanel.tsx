@@ -2,6 +2,7 @@ import { ArrowRight, KeyRound, LockKeyhole, Monitor, ShieldCheck } from "lucide-
 import { Button } from "@core/ui/Button";
 import { Select } from "@core/ui/Select";
 import type { SettingsModel } from "../hooks/useSettings";
+import { CompanyVaultTransfer } from "./CompanyVaultTransfer";
 
 export function SecurityPanel({ model: m }: { model: SettingsModel }) {
   const unlocked = m.vaultStatus === "unlocked";
@@ -25,6 +26,7 @@ export function SecurityPanel({ model: m }: { model: SettingsModel }) {
       {m.vaultError && <div className="settings-error" role="alert">{m.vaultError} <button type="button" onClick={() => void m.loadVault()}>Tekrar dene</button></div>}
       {m.vault && !m.vault.configured && !m.vaultError && <p className="settings-note">Kasa henüz kurulmamış. Kayıt ekleme akışında kasa kurulumunu tamamla.</p>}
     </section>
+    {m.user?.accountType === "company" && <CompanyVaultTransfer />}
     <button className="settings-session-shortcut" type="button" onClick={() => m.setSection("sessions")}><Monitor /><span><strong>Açık oturumlar</strong><small>{m.sessionsError ? "Oturumlar şu an kontrol edilemiyor." : m.sessionsLoaded ? `${m.sessions.length} açık oturum. Girişlerini kontrol et, kullanmadıklarını kapat.` : "Oturumlar kontrol ediliyor…"}</small></span><ArrowRight /></button>
     <p className="settings-footnote"><ShieldCheck /> Kayıtların şifrelenir; kasa anahtarın sunucuya gönderilmez.</p>
   </div>;

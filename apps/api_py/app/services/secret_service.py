@@ -11,6 +11,7 @@ ve FastAPI exception handler bu hatalari HTTP yanitlarina cevirir.
 
 from contextlib import contextmanager
 from typing import Dict, List, Optional
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -22,7 +23,7 @@ from app.core.errors import (
     NotFoundAppError,
     ValidationAppError,
 )
-from app.db.models import Environment, Secret
+from app.db.models import AccountTypeEnum, Environment, Secret
 from app.db.repositories.audit_repo import add_audit_event
 from app.db.repositories.domain_repo import LegacySecretMigrationRequired, resolve_project_slug
 from app.db.repositories.organization_repo import organization_id_for_project
@@ -40,6 +41,7 @@ from app.db.repositories.secret_repo import (
 from app.services.policies import QuotaPolicy
 from app.services.policies.project_access_policy import ProjectAccessPolicy
 from app.services.policies.resource_budget_policy import ResourceBudgetPolicy
+from app.services.trash_service import TrashService
 
 # (environment_id, key_name) benzersizligi: normalizasyon sonrasi iki kayit ayni
 # ada dusebilir. 500 yerine net bir 409 don.
@@ -64,6 +66,7 @@ class SecretService:
         budget = ResourceBudgetPolicy(self.db)
         try:
             before = budget.begin(organization_id)
+            policy.assert_can_write_env(user_id, project_slug, env)
             if secret_id is not None:
                 # The row may have changed while another transaction held the
                 # admission mutex. Never mutate a pre-lock identity-map copy.
@@ -86,6 +89,8 @@ class SecretService:
         secret_type: Optional[str] = None,
         limit: int = 20,
         offset: int = 0,
+        include_encrypted: bool = True,
+        require_export_permission: bool = False,
     ) -> Dict:
         return list_secrets(
             self.db,
@@ -97,6 +102,8 @@ class SecretService:
             secret_type=secret_type,
             limit=limit,
             offset=offset,
+            include_encrypted=include_encrypted,
+            require_export_permission=require_export_permission,
         )
 
     def create(
@@ -163,9 +170,17 @@ class SecretService:
     def delete(
         self,
         *,
-        user_id: str,
+        actor,
         secret_id: str,
     ) -> None:
+        if actor.account_type == AccountTypeEnum.company:
+            try:
+                target = UUID(secret_id)
+            except ValueError as exc:
+                raise NotFoundAppError(public_message="Kayıt bulunamadı.") from exc
+            TrashService(self.db).move_secret(actor, target)
+            return
+        user_id = str(actor.id)
         secret = get_secret_for_user(self.db, user_id, secret_id)
         if secret is None:
             raise NotFoundAppError(public_message="Secret not found")

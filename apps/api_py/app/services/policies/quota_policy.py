@@ -66,6 +66,7 @@ def count_secrets(db: Session, organization_id) -> int:
             select(func.count(Secret.id))
             .join(Project, Project.id == Secret.project_id)
             .where(Project.organization_id == organization_id)
+            .execution_options(include_trashed=True)
         )
         or 0
     )

@@ -7,7 +7,7 @@ import { Button } from "@core/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/ui/Card";
 import { Spinner } from "@core/ui/Spinner";
 
-type Durum = "hazirlaniyor" | "katiliyor" | "katildi" | "hata" | "giris-gerekli";
+type Durum = "hazirlaniyor" | "katiliyor" | "katildi" | "hata" | "giris-gerekli" | "dogrulama-bekliyor";
 
 /**
  * Davet baglantisinin acildigi sayfa (`/join?code=...`).
@@ -18,12 +18,12 @@ type Durum = "hazirlaniyor" | "katiliyor" | "katildi" | "hata" | "giris-gerekli"
 export function JoinPage() {
   const [searchParams] = useSearchParams();
   const code = searchParams.get("code")?.trim() ?? "";
-  const { isAuthenticated, initializing, refreshUser } = useAuth();
+  const { isAuthenticated, initializing, refreshUser, logout } = useAuth();
   const navigate = useNavigate();
 
   const [durum, setDurum] = useState<Durum>("hazirlaniyor");
   const [hata, setHata] = useState("");
-  const [projeAdi, setProjeAdi] = useState("");
+  const [target, setTarget] = useState<{ name: string; team: boolean } | null>(null);
   const denendi = useRef(false);
 
   useEffect(() => {
@@ -45,7 +45,11 @@ export function JoinPage() {
     void (async () => {
       try {
         const sonuc = await acceptOrganizationInvite(code);
-        setProjeAdi(sonuc.projectName);
+        setTarget({ name: sonuc.teamName ?? sonuc.projectName ?? "", team: Boolean(sonuc.teamName) });
+        if (sonuc.pendingVerification) {
+          setDurum("dogrulama-bekliyor");
+          return;
+        }
         setDurum("katildi");
         // Yeni proje uyeligi oturum bilgisine yansisin (nav ve yetkiler).
         await refreshUser?.();
@@ -59,6 +63,8 @@ export function JoinPage() {
       }
     })();
   }, [code, initializing, isAuthenticated, refreshUser]);
+
+  const loginLink = `/login?next=${encodeURIComponent(`/join?code=${encodeURIComponent(code)}`)}`;
 
   return (
     <div className="flex min-h-screen items-center justify-center p-6">
@@ -77,14 +83,12 @@ export function JoinPage() {
           {durum === "giris-gerekli" && (
             <>
               <p className="text-sm text-[var(--muted-foreground)]">
-                Davete katılmak için hesabınıza giriş yapın. Hesabınız yoksa bu davetle
+                Davetin gönderildiği e-posta adresiyle giriş yapın. Hesabınız yoksa bu davetle
                 yeni bir hesap oluşturabilirsiniz.
               </p>
               <div className="flex gap-2">
                 <Button
-                  onClick={() =>
-                    navigate(`/login?next=${encodeURIComponent(`/join?code=${code}`)}`)
-                  }
+                  onClick={() => navigate(loginLink)}
                 >
                   Giriş yap
                 </Button>
@@ -98,17 +102,24 @@ export function JoinPage() {
             </>
           )}
 
-          {durum === "katildi" && (
+          {durum === "dogrulama-bekliyor" && (
+            <p role="status" className="text-sm text-[var(--foreground)]">
+              Daveti tamamlamak için e-postanıza gönderilen doğrulama bağlantısını açın.
+            </p>
+          )}
+
+          {durum === "katildi" && target && (
             <>
               <div className="flex items-start gap-3">
                 <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-brand-400" />
                 <p className="text-sm text-[var(--foreground)]">
-                  <strong>{projeAdi}</strong> projesine katıldınız.
+                  <strong>{target.name}</strong> {target.team ? "ekibine katıldınız." : "projesine katıldınız."}
                 </p>
               </div>
               <p className="text-sm text-[var(--muted-foreground)]">
-                Değerleri görebilmeniz için proje yöneticisinin kasa erişimini sizin için
-                bir kez paylaşması gerekiyor. Paylaşılana kadar liste boş görünür.
+                {target.team
+                  ? "Ekibe atanan projeleri izinlerinize göre görebilirsiniz. Kayıt değerlerini açmak için yöneticinizin kasa erişimini paylaşması gerekebilir."
+                  : "Değerleri görebilmeniz için proje yöneticisinin kasa erişimini sizin için bir kez paylaşması gerekiyor."}
               </p>
               <Button onClick={() => navigate("/projects", { replace: true })}>
                 Projelere git
@@ -125,6 +136,12 @@ export function JoinPage() {
               <Button variant="outline" onClick={() => navigate("/projects")}>
                 Projelere dön
               </Button>
+              {code && isAuthenticated && hata.includes("başka bir e-posta adresine") && (
+                <Button className="ml-2" onClick={async () => {
+                  try { await logout(); navigate(loginLink, { replace: true }); }
+                  catch { setHata("Oturum kapatılamadı. Tekrar deneyin."); }
+                }}>Başka hesapla giriş yap</Button>
+              )}
             </>
           )}
         </CardContent>

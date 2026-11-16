@@ -26,19 +26,18 @@ describe("visibleNavItemsFor", () => {
     expect(items).not.toContain("/audit");
   });
 
-  it("org sahibi + proje admin'i tum sayfalari gorur", () => {
-    // Gating artik global role degil, org sahipligine ve proje uyeligine bakar.
+  it("şirket yöneticisi proje ataması olmadan şirket ekranlarını görür", () => {
     const items = visibleNavItemsFor(
       makeUser({
         accountType: "company",
-        isOwner: true,
-        assignments: [{ projectId: "p1", prodAccess: true, role: "admin" }],
+        companyRole: "admin",
       }),
     ).map((i) => i.to);
     expect(items).toEqual([
       "/",
       "/projects",
       "/team-access",
+      "/trash",
       "/activity",
       "/settings",
       "/users",
@@ -46,17 +45,18 @@ describe("visibleNavItemsFor", () => {
     ]);
   });
 
-  it("proje admin'i ekip sayfasini gorur ama org sayfalarini gormez", () => {
+  it("eski proje yöneticisi şirket üyesiyse yalnız kendi silme taleplerini görür", () => {
     const items = visibleNavItemsFor(
       makeUser({
         accountType: "company",
-        isOwner: false,
+        companyRole: "member",
         assignments: [{ projectId: "p1", prodAccess: false, role: "admin" }],
       }),
-    ).map((i) => i.to);
-    expect(items).toContain("/team-access");
-    expect(items).not.toContain("/users");
-    expect(items).not.toContain("/audit");
+    );
+    expect(items.find((item) => item.to === "/trash")?.label).toBe("Silme taleplerim");
+    expect(items.map((item) => item.to)).not.toContain("/team-access");
+    expect(items.map((item) => item.to)).not.toContain("/users");
+    expect(items.map((item) => item.to)).not.toContain("/audit");
   });
 
   it("hicbir projede admin olmayan uye ekip sayfasini gormez", () => {

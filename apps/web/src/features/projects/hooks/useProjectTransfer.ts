@@ -6,7 +6,7 @@ import {
   fetchProjectSecrets,
   type ImportCommitResponse,
 } from "@core/api/client";
-import { encryptSecretValue } from "@core/crypto/vaultCrypto";
+import { decryptSecretValue, encryptSecretValue } from "@core/crypto/vaultCrypto";
 import { getProjectVaultKey } from "@core/crypto/vaultSession";
 import { assertVaultGeneration, getVaultGeneration } from "@core/crypto/vaultLifecycle";
 import { formatSecretExport, type ImportSecretPair, type SecretExportRow } from "@core/crypto/secretTransfer";
@@ -123,7 +123,10 @@ export function useProjectTransfer({
     async (params: { scope: "current" | "all"; env: Environment; format: "env" | "json"; tag?: string }) => {
       if (!activeProject || !userId) throw new Error("Aktif proje bulunamadı.");
       const generation = getVaultGeneration();
-      const environments = params.scope === "all" ? ALL_ENVIRONMENTS : [params.env];
+      const requested = params.scope === "all" ? ALL_ENVIRONMENTS : [params.env];
+      const allowed = activeProject.exportEnvironments;
+      const environments = allowed ? requested.filter(env => allowed.includes(env)) : requested;
+      if (environments.length === 0) throw new Error("Bu ortam için dışa aktarma iznin yok.");
       const rows: SecretExportRow[] = [];
       const skippedKeys: string[] = [];
       // Cok alanli kayitlar ve dosya sirlari tek satirlik ENV/JSON ciktisina
@@ -137,6 +140,7 @@ export function useProjectTransfer({
           const page = await fetchProjectSecrets({
             projectId: activeProject.id,
             env,
+            forExport: true,
             tag: params.tag,
             limit: 100,
             offset,
@@ -144,7 +148,17 @@ export function useProjectTransfer({
           assertVaultGeneration(generation);
           for (const secret of page.items) {
             try {
-              const value = await readSecretValue(secret.id);
+              let value: string;
+              if (secret.encryptedValue) {
+                const key = await getProjectVaultKey({ projectId: activeProject.id, userId, allowCreate: false }, requestVaultPassword);
+                assertVaultGeneration(generation);
+                value = await decryptSecretValue(secret.encryptedValue, key);
+              } else if (activeProject.exportEnvironments == null) {
+                value = await readSecretValue(secret.id);
+              } else {
+                skippedKeys.push(secret.keyName);
+                continue;
+              }
               assertVaultGeneration(generation);
               if (decodeSecretValue(value).kind !== "single") {
                 structuredKeys.push(secret.keyName);
@@ -189,7 +203,7 @@ export function useProjectTransfer({
 
       return formatSecretExport(rows, params.format, params.scope);
     },
-    [activeProject, userId, readSecretValue, showToast],
+    [activeProject, userId, requestVaultPassword, readSecretValue, showToast],
   );
 
   return { importEncryptedPairs, buildClientSideExport };

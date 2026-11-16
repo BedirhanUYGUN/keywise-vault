@@ -1,8 +1,10 @@
 import re
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, EmailStr, field_validator
+
+from app.schemas.vault import AdminVaultPromotion
 
 
 def _validate_password_strength(password: str) -> str:
@@ -25,6 +27,7 @@ class UserOut(BaseModel):
     displayName: str
     isActive: bool
     createdAt: datetime
+    companyRole: Literal["admin", "member"] | None = None
 
 
 class UserCreateRequest(BaseModel):
@@ -42,6 +45,8 @@ class UserUpdateRequest(BaseModel):
     displayName: Optional[str] = None
     isActive: Optional[bool] = None
     password: Optional[str] = None
+    companyRole: Literal["admin", "member"] | None = None
+    adminVault: AdminVaultPromotion | None = None
 
     @field_validator("password")
     @classmethod

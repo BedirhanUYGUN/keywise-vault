@@ -89,9 +89,10 @@ async function loadProjectKey(slug: string, allowCreate: boolean): Promise<Crypt
   }
 }
 
-/** Projenin ilk vault anahtarini uretir ve kendi acik anahtarimizla sarar. */
+/** Save the first project key and the administrator envelopes together. */
 async function createProjectKey(slug: string, privateKey: CryptoKey): Promise<CryptoKey> {
-  if ((await api.capabilities()).projectVaultKeyInitialization !== true) {
+  const capabilities = await api.capabilities();
+  if (capabilities.projectVaultKeyInitialization !== true) {
     throw new Error("Keywise API güncellemesi gerekiyor. Güvenli ilk kasa kurulumu bu API sürümünde desteklenmiyor.");
   }
   const session = loadSession();
@@ -100,7 +101,19 @@ async function createProjectKey(slug: string, privateKey: CryptoKey): Promise<Cr
   const encryptedProjectKey = await wrapProjectVaultKey(projectKey, session.publicKey);
   let accepted;
   try {
-    accepted = await api.saveProjectVaultKey(slug, session.userId, encryptedProjectKey);
+    if (capabilities.companyVaultProvisioning && (await api.me()).accountType === "company") {
+      const recipients = await api.projectVaultInitialization(slug);
+      const adminEnvelopes = await Promise.all(recipients.map(async recipient => ({
+        ...recipient,
+        encryptedProjectKey: await wrapProjectVaultKey(projectKey, recipient.publicKey),
+      })));
+      accepted = await api.saveProjectVaultKey(slug, session.userId, encryptedProjectKey, {
+        creatorPublicKey: session.publicKey,
+        adminEnvelopes,
+      });
+    } else {
+      accepted = await api.saveProjectVaultKey(slug, session.userId, encryptedProjectKey);
+    }
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 409) throw error;
     try {
@@ -109,7 +122,10 @@ async function createProjectKey(slug: string, privateKey: CryptoKey): Promise<Cr
       // for sharing rather than trying initialization again.
       accepted = await api.projectVaultKey(slug);
     } catch (readError) {
-      if (readError instanceof ApiError && readError.status === 404) throw sharingRequired();
+      if (readError instanceof ApiError && readError.status === 404) {
+        if (error.code?.startsWith("COMPANY_")) throw error;
+        throw sharingRequired();
+      }
       throw readError;
     }
   }

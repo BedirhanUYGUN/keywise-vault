@@ -24,6 +24,7 @@ class Secret(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
     )

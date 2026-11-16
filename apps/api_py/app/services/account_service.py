@@ -26,6 +26,8 @@ from app.db.models import (
     UserVaultProfile,
 )
 from app.db.models.enums import EnvironmentEnum
+from app.db.repositories.membership_repo import get_assignments
+from app.db.repositories.project_repo import list_project_ids_for_user
 from app.services.policies.project_access_policy import ProjectAccessPolicy
 from app.services.policies.resource_budget_policy import ResourceBudgetPolicy
 
@@ -85,13 +87,15 @@ class AccountService:
             },
         }
         yield encode(header)[:-1] + b',"projects":['
+        project_ids = list_project_ids_for_user(self.db, str(user.id))
+        roles = {assignment["projectId"]: assignment["role"] for assignment in get_assignments(self.db, str(user.id))}
         project_cursor = None
         first_project = True
         while True:
             query = (
-                select(ProjectMember, Project)
-                .join(Project, Project.id == ProjectMember.project_id)
-                .where(ProjectMember.user_id == user.id)
+                select(ProjectMember, Project).select_from(Project)
+                .outerjoin(ProjectMember, and_(ProjectMember.project_id == Project.id, ProjectMember.user_id == user.id))
+                .where(Project.id.in_(project_ids))
                 .order_by(Project.id)
                 .limit(25)
             )
@@ -101,6 +105,8 @@ class AccountService:
             if not memberships:
                 break
             for membership, project in memberships:
+                if project.slug not in roles:
+                    continue
                 allowed_envs = [
                     env
                     for env in EnvironmentEnum
@@ -116,8 +122,8 @@ class AccountService:
                             "slug": project.slug,
                             "name": project.name,
                             "description": project.description,
-                            "myRole": membership.role.value,
-                            "joinedAt": _iso(membership.created_at),
+                            "myRole": roles[project.slug],
+                            "joinedAt": _iso(membership.created_at) if membership else None,
                         }
                     )[:-1]
                     + b',"secrets":['
@@ -250,13 +256,13 @@ class AccountService:
         if sahip_mi and organization is not None:
             project_ids = list(
                 self.db.execute(
-                    select(Project.id).where(Project.organization_id == organization.id)
+                    select(Project.id).where(Project.organization_id == organization.id).execution_options(include_trashed=True)
                 ).scalars()
             )
             if project_ids:
                 silinen["secrets"] = (
                     self.db.scalar(
-                        select(func.count(Secret.id)).where(Secret.project_id.in_(project_ids))
+                        select(func.count(Secret.id)).where(Secret.project_id.in_(project_ids)).execution_options(include_trashed=True)
                     )
                     or 0
                 )

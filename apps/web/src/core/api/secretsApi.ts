@@ -50,6 +50,7 @@ export type SecretMutationPayload = {
 };
 
 export function fetchProjectSecrets(params: {
+  forExport?: boolean;
   projectId: string;
   env?: Environment;
   provider?: string;
@@ -62,6 +63,7 @@ export function fetchProjectSecrets(params: {
   return request<PaginatedResponse<Secret>>(`/projects/${params.projectId}/secrets`, {
     query: {
       env: params.env,
+      forExport: params.forExport ? "true" : undefined,
       provider: params.provider,
       tag: params.tag,
       type: params.type,

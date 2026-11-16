@@ -5,7 +5,9 @@ import path from "node:path";
 import { encryptSecretValue } from "@keywise/crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ reveal: vi.fn(), listSecrets: vi.fn(), getProjectKey: vi.fn(), trackCopy: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  reveal: vi.fn(), listSecrets: vi.fn(), getProjectKey: vi.fn(), trackCopy: vi.fn(), assertBulkExportSupported: vi.fn(),
+}));
 vi.mock("../src/api.js", () => ({ api: mocks }));
 vi.mock("../src/vault.js", () => ({ getProjectKey: mocks.getProjectKey }));
 vi.mock("../src/config.js", () => ({ readConfig: () => ({}) }));
@@ -64,8 +66,9 @@ beforeEach(async () => {
   const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   mocks.getProjectKey.mockResolvedValue(key);
   mocks.trackCopy.mockResolvedValue(undefined);
-  mocks.reveal.mockResolvedValue({ projectId: project.id, encryptionMode: "client", encryptedValue: await encryptSecretValue(value, key) });
-  mocks.listSecrets.mockResolvedValue({ items: [record], hasMore: false });
+  const encryptedValue = await encryptSecretValue(value, key);
+  mocks.reveal.mockResolvedValue({ projectId: project.id, encryptionMode: "client", encryptedValue });
+  mocks.listSecrets.mockResolvedValue({ items: [{ ...record, encryptedValue }], hasMore: false });
   fs.writeFileSync(path.join(directory, "expected.json"), JSON.stringify({
     hash: createHash("sha256").update(value).digest("hex"), args: publicArgs, cwd: directory, exitCode: 42,
   }));
@@ -94,6 +97,7 @@ describe("actual command launch argument boundary", () => {
     expect(result.output).toContain("PUBLIC_LAUNCH_STDOUT");
     expect(result.output).toContain("PUBLIC_LAUNCH_STDERR");
     expect(result.injected).toEqual(["SELECTED_VALUE"]);
+    expect(mocks.reveal).not.toHaveBeenCalled();
     expect(result.skipped).toEqual([]);
     expect(witness()).toEqual({ hashMatches: true, argumentsExact: true, cwdExact: true, siblingAbsent: true });
   });
