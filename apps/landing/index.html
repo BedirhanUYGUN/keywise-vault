@@ -222,7 +222,7 @@ npm run build -w packages/keywise-mcp
 npm link -w packages/keywise-mcp</code></pre>
               </li>
               <li>Yerel terminalinizde <code>kw login</code> komutuyla hesabınıza giriş yapın. Bu işlem MCP istemcisinin kullanacağı yerel oturumu açar.</li>
-              <li>Claude Code, Keywise deposundaki <code>.mcp.json</code> kaydını kullanabilir. Farklı bir projede, stdio yapılandırmasında komut olarak <code>node</code> ve argüman olarak aşağıdaki dosyanın mutlak yolunu ve <code>mcp</code> verin. Codex CLI örneği:
+              <li>Claude Code için projenizde bir <code>.mcp.json</code> dosyası oluşturun. Stdio yapılandırmasında komut olarak <code>node</code> ve argüman olarak aşağıdaki dosyanın mutlak yolunu ve <code>mcp</code> verin. Codex CLI örneği:
                 <pre><code>codex mcp add keywise -- node "/yol/Keywise/packages/keywise-mcp/dist/cli.js" mcp</code></pre>
               </li>
               <li>İstemciyi yeniden bağlayın. <code>keywise_status</code> ile oturumu ve proje erişimini kontrol edin.</li>

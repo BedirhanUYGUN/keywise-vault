@@ -117,7 +117,7 @@ Dosya kayıtları en fazla 512 KB'dır; dosya çıkışı `600` izin tercihiyle 
 
 ## MCP istemcisine bağlama
 
-Repo kökündeki `.mcp.json`, Claude Code için şu stdio kaydını içerir:
+Claude Code için proje kökünde `.mcp.json` dosyası oluşturup şu stdio kaydını ekleyin:
 
 ```json
 {

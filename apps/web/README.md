@@ -96,4 +96,3 @@ Yerel Vite sunucusu 127.0.0.1:5173 uzerinde calisir ve /api isteklerini 127.0.0.
 
 - [Hesap türü ve ekran erişimi](../../docs/adr/008-account-type-personal-company-split.md)
 - [İstemcide şifreleme](../../docs/adr/004-zero-knowledge-secret-architecture-and-backup.md)
-- [Proje haritası](../../docs/project-map.md) ve [modül haritası](../../docs/module-map.md)

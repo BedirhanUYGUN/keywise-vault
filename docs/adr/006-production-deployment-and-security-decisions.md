@@ -4,7 +4,7 @@
 
 Kabul edildi - 2026-05-25
 
-Güncel üretim topolojisi paylaşılan Caddy, VPS üzerindeki Docker Compose ve tanıtım sitesi için Cloudflare Pages kullanır. Bu ADR ilk dağıtım kararlarını kaydeder. [Güncel VPS işletimi](../runbooks/self-host-vps.md)
+Bu ADR ilk dağıtım kararlarını kaydeder.
 
 ## Baglam
 

@@ -80,7 +80,7 @@ python -m pytest tests/test_team_access.py tests/test_company_vault_access.py te
 
 ## Yerel test hesabı
 
-Posta yapılandırmasıyla API ve web çalışırken uygulamanın kayıt sayfasından bir hesap açın. Şirket erişimini denemek için bir şirket oluşturun ve ikinci test hesabını e-posta davetiyle ekleyin. `scripts/seed_dev.py` kaldırılmış kullanıcı rolü alanına bağımlıdır. [Şirket hesabı](../../docs/guides/company-quickstart.md)
+Posta yapılandırmasıyla API ve web çalışırken uygulamanın kayıt sayfasından bir hesap açın. Şirket erişimini denemek için bir şirket oluşturun ve ikinci test hesabını e-posta davetiyle ekleyin. [Şirket hesabı](../../docs/guides/company-quickstart.md)
 
 ## Yeni Endpoint Eklerken
 
@@ -97,4 +97,3 @@ Posta yapılandırmasıyla API ve web çalışırken uygulamanın kayıt sayfas�
 - [API kılavuzu](../../docs/guides/api-quickstart.md)
 - [Servis ve yetki mimarisi](../../docs/adr/007-service-layer-and-policy-object-refactor.md)
 - [Şirket rolleri ve Çöp Kutusu](../../docs/adr/020-company-roles-and-trash.md)
-- [Modül sahipliği](../../docs/module-map.md)

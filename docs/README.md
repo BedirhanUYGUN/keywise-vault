@@ -2,23 +2,17 @@
 
 ## Kullanım ve geliştirme
 
-- [Ana README](../README.md) ürün özeti ve yerel kurulum
+- [Ana README](../README.md) ürün özeti ve yerel kurulum (İngilizce) · [Türkçe](../README.tr.md)
+- [Güvenlik modeli](../SECURITY.md) tehdit modeli, sınırlar ve açık bildirimi
 - [Şirket hesabı ve ekipler](guides/company-quickstart.md) davet, izinler, kasa paylaşımı ve Çöp Kutusu
 - [API kılavuzu](guides/api-quickstart.md) oturum, kayıtlar ve yönetim uçları
 - [Agent kullanım kılavuzu](guides/agent-quickstart.md) güvenli kurulum, arama ve kayıt kullanımı
 - [Kayıt türleri ve MCP](guides/kayit-turleri-ve-mcp.html) etkileşimli referans
 - [API geliştirme](../apps/api_py/README.md), [web geliştirme](../apps/web/README.md) ve [CLI/MCP](../packages/keywise-mcp/README.md)
-- [Proje haritası](project-map.md), [modül haritası](module-map.md), [değişiklik kontrol listesi](change-impact-checklist.md) ve [backlog](BACKLOG.md)
 
-## Üretim işletimi
+## İşletim
 
-- [VPS işletim kılavuzu](runbooks/self-host-vps.md)
-- [Yayın kontrol listesi](runbooks/release-checklist.md)
-- [Yedek ve geri yükleme](runbooks/backup-restore.md)
 - [Anahtar rotasyonu](runbooks/key-rotation.md)
-- [Denetim kaydı ve oturum saklama süresi](runbooks/audit-retention.md)
-- [HTTPS ve alan adı geçişi](runbooks/https-domain-migration.md)
-- [Gözlem ve hata inceleme](runbooks/observability.md)
 
 ## Mimari kararlar
 
@@ -37,9 +31,7 @@
 | [010](adr/010-organization-tenant-and-single-authority.md) | Organizasyon sınırı ve yetki kaynağı |
 | [011](adr/011-agent-context-and-output-boundary.md) | Aranabilir bağlam ve MCP çıktı sınırı |
 | [012](adr/012-project-key-initialization-and-command-launch.md) | İlk kasa anahtarı ve komut çalıştırma |
-| [013](adr/013-backup-publication-and-build-context.md) | Atomik yedek ve Docker build kapsamı |
 | [014](adr/014-jwt-library-migration.md) | PyJWT geçişi |
-| [015](adr/015-opt-in-server-hardening-and-private-telemetry.md) | Sunucu koruması ve gizli verisiz gözlem |
 | [016](adr/016-personal-keys-screen.md) | Anahtarlar ekranı |
 | [017](adr/017-projects-screen.md) | Projeler ekranı |
 | [018](adr/018-settings-security-and-sessions-screen.md) | Güvenlik ayarları ve oturumlar |
@@ -49,14 +41,4 @@
 | [022](adr/022-email-bound-invites-and-bulk-export.md) | Alıcıya bağlı davet ve toplu dışa aktarma |
 | [023](adr/023-company-project-operation-permissions.md) | Proje işlemi izinleri |
 
-## Tarihli kayıtlar
-
-Bu belgelerdeki ölçümler, açık işler ve komutlar kendi yayın tarihlerine aittir. Güncel yayın ve geri dönüş için yukarıdaki işletim kılavuzlarını kullanın.
-
-- **16 Kasım 2026** · [Şirket akışları yayını](runbooks/release-2026-11-16.md)
-- **9 Kasım 2026** · [Kimlik deneyimi düzeltmesi](runbooks/auth-experience-repair-2026-11-09.md) · [Güvenlik paketi](runbooks/security-package-2026-11-09.md) · [Paket doğrulaması](runbooks/security-package-validation-2026-11-09.md) · [Güvenlik yayını ve profil geçişi](runbooks/security-release-2026-11-09.md)
-- **8 Kasım 2026** · [Uygulama yayını](runbooks/release-2026-11-08.md) · [Sunucu koruma planı](plans/2026-11-08-server-hardening-package.md) · [Koruma paketi](runbooks/server-hardening-2026-11-08.md) · [Koruma doğrulaması](runbooks/server-hardening-validation-2026-11-08.md) · [Etkinleştirme ve geri alma](runbooks/security-activation-2026-11-08.md) · [Konteyner dosya izinleri](runbooks/source-permissions-2026-11-08.md)
-- **25–26 Ekim 2026** · [Yayın hazırlığı](runbooks/pre-release-2026-10-25.md) · [Ön kontrol](runbooks/preflight-2026-10-26.md)
-- **Eylül 2026** · [UX sadeleştirme](plans/2026-09-01-ux-sadelestirme-plani.html) · [Kiracı ve rol modeli](plans/2026-09-06-faz1-kiraci-ve-rol-modeli.html) · [SaaS hazırlığı](plans/2026-09-06-saas-hazirlik-analizi.html) · [Kayıt taşıma planı](plans/2026-09-06-secrets-keywise-tasima-plani.html)
-
-Kod değiştiğinde ilgili kılavuzu ve haritayı aynı değişiklikte güncelleyin. Yeni bir belgeyi bu dizine, tamamlanmamış işleri backlog’a ekleyin. Tarihli kanıtlarda ölçümün geçerli olduğu sürümü ve kapsamı belirtin.
+Kod değiştiğinde ilgili kılavuzu aynı değişiklikte güncelleyin. Yeni bir belgeyi bu dizine ekleyin. ADR 013 ve 015 yalnız belirli bir sunucunun kurulumunu anlattığı için bu depoda yer almaz.

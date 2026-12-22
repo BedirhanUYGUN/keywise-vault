@@ -47,14 +47,19 @@ services:
       ALLOW_OPEN_REGISTRATION: ${ALLOW_OPEN_REGISTRATION:-true}
     command: ["python", "scripts/migrate.py"]
 
+  # Local inbox for verification, invite and password-reset e-mails. Development only.
+  mailpit:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+    mem_limit: 128m
+
   api:
     build: *api-build
     image: secret-dashboard-api:local
     restart: unless-stopped
-    # Ayni sunucuda baska bir compose projesi de `api` adli bir servis
-    # calistirabilir; paylasilan `edge` agina bagli olan web container'i o
-    # zaman yanlis `api`ye cozer (2026-09-06'da yasandi, /api 502 verdi).
-    # Nginx bu benzersiz takma adi kullanir.
+    # Nginx API'yi bu benzersiz takma adla cozer.
     networks:
       default:
         aliases:
@@ -74,6 +79,15 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       COOKIE_SAMESITE: ${COOKIE_SAMESITE:-lax}
       ALLOW_OPEN_REGISTRATION: ${ALLOW_OPEN_REGISTRATION:-true}
+      # Sign-up requires e-mail verification. Without other settings, messages land
+      # in the local Mailpit inbox: http://localhost:8025
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-false}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-keywise@localhost.localdomain}
       RESOURCE_MAX_SECRETS_PER_ORG: ${RESOURCE_MAX_SECRETS_PER_ORG:-10000}
       RESOURCE_MAX_BYTES_PER_ORG: ${RESOURCE_MAX_BYTES_PER_ORG:-268435456}
       RESOURCE_MAX_TOTAL_BYTES: ${RESOURCE_MAX_TOTAL_BYTES:-2147483648}

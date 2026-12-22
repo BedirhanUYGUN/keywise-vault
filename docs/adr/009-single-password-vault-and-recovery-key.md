@@ -15,11 +15,11 @@ login sifresi (sunucu Argon2 ile hash'ler) ve **vault sifresi** (client'ta
 PBKDF2 ile private key'i sarar). Vault sifresi yalnizca bellekte tutuldugu
 icin her sayfa yenilemede ve 60 dk hareketsizlikte yeniden soruluyordu.
 
-Sonuc: uygulama guvenliydi ama kullanilmiyordu. Tek kullanicisi (Bedirhan)
+Sonuc: uygulama guvenliydi ama kullanilmiyordu. Tek kullanicisi
 "API key kaydetmek icin siteyi ac, login ol, proje sec, ortam sec, 7 alan
 doldur, vault sifresini gir" yolculugunu cok uzun buldu ve key'leri baska
 yerlerde tutup surekli yeniden uretmeye basladi. UX sadelestirme planinin
-(docs/plans/2026-09-01-ux-sadelestirme-plani.html) birinci fazi bu ADR'dir;
+birinci fazi bu ADR'dir;
 diger her sey "vault zaten acik" varsayimina yaslanir.
 
 Ek kisitlar:

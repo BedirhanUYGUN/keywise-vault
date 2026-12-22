@@ -24,7 +24,7 @@ describe("security headers & markup", () => {
   });
 
   it("nginx CSP keeps the hardened directives", () => {
-    const nginx = readFileSync(path.join(webRoot, "nginx.conf"), "utf8");
+    const nginx = readFileSync(path.join(webRoot, "nginx-security-headers.conf"), "utf8");
     const cspLine = nginx.split("\n").find((line) => line.includes("Content-Security-Policy"));
     expect(cspLine).toBeDefined();
     const csp = cspLine as string;
@@ -45,5 +45,22 @@ describe("security headers & markup", () => {
     expect(nginx).toContain('X-Frame-Options "DENY"');
     expect(nginx).toContain('X-Content-Type-Options "nosniff"');
     expect(nginx).toContain('Referrer-Policy "no-referrer"');
+  });
+
+  it("every nginx block that defines add_header also includes the security headers", () => {
+    // nginx, kendi add_header'i olan bir location'da ustten gelenlerin tamamini dusurur.
+    const nginx = readFileSync(path.join(webRoot, "nginx.conf"), "utf8");
+    const include = "include /etc/nginx/keywise/security-headers.conf;";
+    const locations = [...nginx.matchAll(/^ {2}location [^{]*\{[\s\S]*?^ {2}\}/gm)].map(([block]) => block);
+    expect(locations.length).toBeGreaterThan(0);
+    const withOwnHeaders = locations.filter((block) => block.includes("add_header"));
+    expect(withOwnHeaders.length).toBeGreaterThan(0);
+    for (const block of withOwnHeaders) expect(block).toContain(include);
+    expect(nginx.replace(/^ {2}location [^{]*\{[\s\S]*?^ {2}\}/gm, "")).toContain(include);
+  });
+
+  it("stylesheet loads nothing from another origin", () => {
+    const css = readFileSync(path.join(webRoot, "src/index.css"), "utf8");
+    expect(css).not.toMatch(/(@import|url\()[^;]*https?:/i);
   });
 });

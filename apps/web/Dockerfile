@@ -31,8 +31,7 @@ RUN npm run build -w apps/web \
 FROM nginxinc/nginx-unprivileged:1.27-alpine
 
 COPY --chmod=0644 apps/web/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --chmod=0644 apps/web/nginx-hardening.conf /etc/nginx/keywise/hardening.conf
-COPY --chmod=0644 apps/web/nginx-security-policy.conf /etc/nginx/keywise/security-policy.conf
+COPY --chmod=0644 apps/web/nginx-security-headers.conf /etc/nginx/keywise/security-headers.conf
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 
 USER root

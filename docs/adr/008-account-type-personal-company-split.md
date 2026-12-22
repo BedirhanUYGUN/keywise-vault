@@ -17,7 +17,7 @@ idi ve menuyu bu belirliyordu.
 Sonuc: bireysel (tek kisilik) kullanan birine de "Ekip & Erisim" sayfasi,
 rol rozetleri ("MEMBER", "Duzenleme aktif"), davet kodlari, ortam erisim
 kisitlamalari gibi yalnizca ekip baglaminda anlamli ogeler gosteriliyordu.
-Bedirhan'in geri bildirimi: bireysel kullanici company yuku gormemeli.
+Kullanici geri bildirimi: bireysel kullanici company yuku gormemeli.
 
 Ek olarak "organizasyon" gercek bir varlik degildi; perde arkasinda her
 organizasyon yalnizca bir projeydi (davetler proje daveti, uyelik proje

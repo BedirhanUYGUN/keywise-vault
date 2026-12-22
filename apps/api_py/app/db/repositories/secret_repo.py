@@ -310,7 +310,7 @@ def get_legacy_secret_value_for_upgrade(
 ) -> Optional[Dict]:
     """Yalnizca `encryption_mode='backend'` kayitlar icin sunucu anahtariyla
     cozulmus degeri dondurur; client bunu proje anahtariyla yeniden sifreleyip
-    PATCH eder (zero-knowledge'a tek seferlik yukseltme, BACKLOG maddesi).
+    PATCH eder (zero-knowledge'a tek seferlik yukseltme).
 
     None: yok / erisim yok. ValueError: kayit zaten client modunda.
     """

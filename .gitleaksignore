@@ -1,8 +1,15 @@
-# Synthetic palette input copied from the pre-existing main test fixture.
-# Only this historical commit/path/rule/line is suppressed; no path/rule allowlist.
-f6820a681964e4df98efadb64957a9604271dfdc:apps/web/src/test/CommandPalette.test.tsx:stripe-access-token:152
-
-# Fixed AES test fixture, reachable only after the named disposable PostgreSQL
-# guard; decoded value contains an explicit test marker. No production key.
-# Suppress only this historical finding, never the file or generic-api-key rule.
-e461e9f0d27173c958088d413944f0d14badf6f2:apps/api_py/tests/resource_postgres_validation.py:generic-api-key:30
+# Reviewed false positives in old commits: HKDF label constants, placeholder keys
+# such as sk_live_51Hxxxx, and synthetic test fixtures. Each entry names one exact
+# commit, file, rule and line, so new findings are never hidden.
+0588a73fec9c38754ef0a73ec7197bcd0b239322:apps/web/src/core/crypto/vaultIdentity.ts:generic-api-key:11
+0588a73fec9c38754ef0a73ec7197bcd0b239322:apps/web/src/test/CommandPalette.test.tsx:stripe-access-token:148
+0588a73fec9c38754ef0a73ec7197bcd0b239322:apps/web/src/test/CommandPalette.test.tsx:stripe-access-token:180
+0588a73fec9c38754ef0a73ec7197bcd0b239322:apps/web/src/test/VaultGate.test.tsx:generic-api-key:37
+0588a73fec9c38754ef0a73ec7197bcd0b239322:apps/web/src/test/detectProvider.test.ts:stripe-access-token:11
+0588a73fec9c38754ef0a73ec7197bcd0b239322:apps/web/src/test/detectProvider.test.ts:stripe-access-token:68
+0588a73fec9c38754ef0a73ec7197bcd0b239322:apps/web/src/test/detectProvider.test.ts:stripe-access-token:69
+27581ba0259c0197847904c03153fa8d120fedd6:apps/web/src/test/CommandPalette.test.tsx:stripe-access-token:152
+61267933fd58dde05bef1c93c787f7183b7dcbf4:packages/crypto/src/vaultIdentity.ts:generic-api-key:11
+91c7a64133dbb7633540585eb1f19339184a33ff:apps/api_py/tests/test_authorization.py:generic-api-key:132
+95c5bbc7885495be2935d7a790d4608cdba4227e:apps/api_py/tests/resource_postgres_validation.py:generic-api-key:30
+af49093f9ce3d7133318ee3d81f57185b1a103a5:README.md:generic-api-key:80

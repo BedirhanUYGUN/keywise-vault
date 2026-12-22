@@ -43,11 +43,15 @@ Thumbs.db
 
 # AI ajanlari / yerel araclar
 .agent/
+.agents/
 .codex/
-.claude/settings.local.json
+.claude/
+.mcp.json
+.impeccable.md
+CLAUDE.md
 AGENTS.md
 skills-lock.json
-project-agent-setup-rewritten.skill
+*.skill
 
 # Python
 __pycache__/

@@ -27,7 +27,7 @@ kw projects
 
 E-posta ve şifreyi etkileşimli isteme girin. Giriş şifresini agent'a vermeyin; sohbet mesajına, MCP argümanına veya agent'ın çalıştırdığı komuta yazmayın. Hesabın tek şifreli kasa modeline (`zkn-v2`) geçmiş olması gerekir; eski hesapta önce web'den geçiş tamamlanır. Oturum yerel cihazda tutulur; geçerli olduğu sürece her ekleme için web'e giriş gerekmez. `kw logout` yerel oturumu kaldırır.
 
-Repo kökündeki `.mcp.json`, `node packages/keywise-mcp/dist/cli.js mcp` çalıştırır. Başka bir projede MCP istemcisinin yapılandırmasına `dist/cli.js` için mutlak dosya yolu verin. İstemciyi yeniden bağladıktan sonra `keywise_status` ile hesap ve proje erişimini kontrol edin. Giriş başarılı olmadan MCP araçları kullanılamaz.
+MCP istemcinizin yapılandırmasında (Claude Code için `.mcp.json`) komut olarak `node packages/keywise-mcp/dist/cli.js mcp` tanımlayın. Başka bir projede `dist/cli.js` için mutlak dosya yolu verin. İstemciyi yeniden bağladıktan sonra `keywise_status` ile hesap ve proje erişimini kontrol edin. Giriş başarılı olmadan MCP araçları kullanılamaz.
 
 Claude Code'da repo kaydı kullanılabilir. Başka stdio MCP istemcilerinde aynı `command` ve `args` değerlerini istemcinin sunucu ayarlarına ekleyin:
 

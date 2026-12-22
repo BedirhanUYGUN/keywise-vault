@@ -1,8 +1,14 @@
 {
-  "name": "keywise",
+  "name": "keywise-vault",
   "private": true,
   "version": "0.1.0",
+  "description": "Self-hosted, end-to-end encrypted vault for API keys, with a CLI and an MCP server that never hands secret values to the model.",
   "license": "MIT",
+  "author": "Bedirhan Uygun",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BedirhanUYGUN/keywise-vault.git"
+  },
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -14,9 +20,7 @@
     "build:web": "npm run build -w apps/web",
     "typecheck": "npm run typecheck -w apps/web",
     "db:migrate:api:py": "python apps/api_py/scripts/migrate.py",
-    "db:seed:api:py": "python apps/api_py/scripts/seed_dev.py",
     "db:migrate:api": "python apps/api_py/scripts/migrate.py",
-    "db:seed:api": "python apps/api_py/scripts/seed_dev.py",
     "build:crypto": "npm run build -w packages/crypto",
     "typecheck:crypto": "npm run typecheck -w packages/crypto"
   }

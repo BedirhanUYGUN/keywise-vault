@@ -89,6 +89,3 @@ Plan'in `Faz 3.3 — ProjectsPage hooklara bolme` icinde sadece `useSecretsList`
 
 ## Iliskili Belgeler
 - `docs/planning/oop-refactor-execution-plan.md` (silindi; ilerleme notlari git gecmisinde mevcut)
-- `docs/BACKLOG.md` (eksik kalan Faz 3.3-3.6 maddeleri buraya tasindi)
-- `docs/module-map.md` (yeni modul snapshot'i)
-- `docs/project-map.md` (katman haritasi guncel hali)

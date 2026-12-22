@@ -1,0 +1,167 @@
+name: CI
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+# One run per ref; superseded pull request runs are cancelled.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  backend-tests:
+    name: Backend Tests (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install backend dependencies
+        run: python -m pip install --upgrade pip && pip install -e .[dev]
+        working-directory: apps/api_py
+
+      - name: Ruff lint (non-blocking)
+        continue-on-error: true
+        run: python -m ruff check app tests
+        working-directory: apps/api_py
+
+      - name: Run backend tests
+        run: pytest
+        working-directory: apps/api_py
+
+  vendor-fixity:
+    name: Landing Vendor Fixity (SHA256)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Verify vendored JS bundles against CHECKSUMS.sha256
+        working-directory: apps/landing/vendor
+        run: sha256sum -c CHECKSUMS.sha256
+
+  web-quality:
+    name: Web Lint/Test/Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run web lint
+        run: npm run lint -w apps/web
+
+      - name: Run web typecheck
+        run: npm run typecheck -w apps/web
+
+      - name: Run web tests
+        working-directory: apps/web
+        run: npx vitest run
+
+      - name: Build web
+        run: npm run build -w apps/web
+
+      - name: Build shared crypto + MCP/CLI package
+        run: |
+          npm run build -w packages/crypto
+          npm run typecheck -w packages/keywise-mcp
+          npm run build -w packages/keywise-mcp
+
+      - name: MCP zero-visibility tests
+        run: npx vitest run
+        working-directory: packages/keywise-mcp
+
+  docker-build:
+    name: Docker Images Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Build API image
+        run: docker build -t keywise-api:ci .
+
+      - name: Build web image
+        run: docker build -f apps/web/Dockerfile -t keywise-web:ci .
+
+      - name: Web image serves the security headers on every kind of page
+        run: |
+          docker run -d --name web -p 8080:8080 --add-host keywise-api:127.0.0.1 keywise-web:ci
+          for i in $(seq 1 20); do curl -fsS -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
+          asset=$(curl -fsS http://127.0.0.1:8080/ | grep -oE '/assets/[^"]+\.js' | head -1)
+          for path in / /login "$asset"; do
+            curl -fsS -o /dev/null -D - "http://127.0.0.1:8080$path" | grep -qi '^content-security-policy:' \
+              || { echo "::error::Content-Security-Policy missing on $path"; exit 1; }
+          done
+
+  security:
+    name: Security Scans
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # gitleaks-action, pull_request olaylarinda taranacak commit araligini
+    # bulmak icin PR'in commit listesini okur. Varsayilan token bu izne sahip
+    # olmadigi icin adim 403 ile dusuyordu (ilk PR kosumunda ortaya cikti).
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          # On push events gitleaks-action scans the pushed commit range (not
+          # the full history); fetch-depth: 0 is required so that diff range
+          # is available locally.
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Audit Python dependencies (pip-audit)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "apps/api_py[dev]" pip-audit
+          # setuptools is only a build tool here; pull the patched release so the
+          # audit reflects what we ship, not the runner's default.
+          pip install --upgrade "setuptools>=83.0.0"
+          pip-audit
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Audit npm dependencies
+        run: |
+          npm ci
+          npm audit --audit-level=high
+
+      - name: Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
